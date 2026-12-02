@@ -42,9 +42,10 @@
         <div class="sidebar-title">教程目录</div>
         <m3e-search-bar class="search-bar" clearable>
           <span slot="leading" class="material-symbols-rounded">search</span>
-          <input slot="input" id="searchInput" placeholder="搜索课程或知识点…" spellcheck="false">
+          <input slot="input" id="searchInput" placeholder="搜索主题、函数、方法或 API…" spellcheck="false">
         </m3e-search-bar>
 
+        <div id="searchResults" class="search-results" hidden></div>
         <m3e-tree id="tree"></m3e-tree>
       </m3e-content-pane>
       <!-- 定位当前主题 FAB（源码同款） -->

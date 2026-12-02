@@ -31,6 +31,110 @@ function allTopics() {
 const TOPICS = allTopics();
 const topicById = (id) => TOPICS.find(t => t.id === id);
 
+/* ---------- 教程搜索索引（主题 + 表格派生的函数 / 方法 / API，与桌面端 searchIndex 同一套规则） ---------- */
+const KIND_LABELS = {
+  function: '函数', method: '方法', module: '模块',
+  keyword: '关键字', exception: '异常', command: '命令', api: 'API'
+};
+
+const kindFromHeader = (header) => {
+  if (header.includes('方法')) return 'method';
+  if (header.includes('函数')) return 'function';
+  if (header.includes('关键字')) return 'keyword';
+  if (header.includes('异常')) return 'exception';
+  if (header.includes('模块')) return 'module';
+  if (header.includes('命令') || header.includes('子命令') || header.includes('开关')) return 'command';
+  return 'api';
+};
+
+const stripInlineCode = (s) => String(s || '').replace(/`/g, '').trim();
+const NAME_LIKE = /^[\w.[\](){}'"<>=+\-*/%:,!?|&^~@ ]{1,42}$/;
+const looksLikeName = (s) => NAME_LIKE.test(s) && /[A-Za-z_]/.test(s) && !/[一-鿿]/.test(s);
+const TOKEN_LIKE = /^[A-Za-z_][\w.]*$/;
+const splitNameList = (cell) => {
+  const tokens = cell.split(',').map(t => t.trim()).filter(Boolean);
+  return tokens.length >= 2 && tokens.every(t => TOKEN_LIKE.test(t)) ? tokens : [];
+};
+
+const buildSearchIndex = () => {
+  const apis = [];
+  const topics = [];
+  const seen = new Set();
+  for (const series of SERIES) {
+    for (const stage of series.stages) {
+      const list = [];
+      if (stage.topics) list.push(...stage.topics);
+      for (const sub of stage.subcategories || []) list.push(...sub.topics);
+      for (const topic of list) {
+        const entry = {
+          topicId: topic.id,
+          title: topic.title,
+          summary: topic.summary || '',
+          seriesTitle: series.title,
+          stageTitle: stage.title
+        };
+        topics.push(entry);
+        const addApi = (name, kind, detail, sectionIndex, rowIndex) => {
+          const key = entry.topicId + '|' + name.toLowerCase();
+          if (seen.has(key)) return;
+          seen.add(key);
+          apis.push({ name, kind, detail, ...entry, sectionIndex, rowIndex });
+        };
+        (topic.content?.sections || []).forEach((section, sectionIndex) => {
+          const table = section.table;
+          if (!table || !table.rows || !table.rows.length) return;
+          const kind = kindFromHeader(table.headers?.[0] || '');
+          table.rows.forEach((row, rowIndex) => {
+            const first = stripInlineCode(row[0]);
+            const detail = stripInlineCode(row[row.length - 1]);
+            if (looksLikeName(first)) {
+              addApi(first, kind, detail, sectionIndex, rowIndex);
+              return;
+            }
+            for (const token of splitNameList(stripInlineCode(row[1] || ''))) {
+              addApi(token, kind, detail, sectionIndex, rowIndex);
+            }
+          });
+        });
+      }
+    }
+  }
+  return { apis, topics };
+};
+
+const SEARCH_INDEX = buildSearchIndex();
+
+const nameScore = (name, q) => {
+  const n = name.toLowerCase();
+  if (n === q) return 0;
+  if (n.startsWith(q)) return 1;
+  if (n.includes(q)) return 2;
+  return -1;
+};
+
+function searchTutor(query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return { apis: [], topics: [], total: 0 };
+  const apis = SEARCH_INDEX.apis
+    .map(e => ({ e, score: nameScore(e.name, q) }))
+    .filter(x => x.score >= 0)
+    .sort((a, b) => a.score - b.score || a.e.name.length - b.e.name.length)
+    .slice(0, 40)
+    .map(x => x.e);
+  const topics = SEARCH_INDEX.topics
+    .map(t => {
+      const title = t.title.toLowerCase();
+      const summary = t.summary.toLowerCase();
+      const score = title.startsWith(q) ? 0 : title.includes(q) ? 1 : summary.includes(q) ? 2 : -1;
+      return { t, score };
+    })
+    .filter(x => x.score >= 0)
+    .sort((a, b) => a.score - b.score || a.t.title.length - b.t.title.length)
+    .slice(0, 40)
+    .map(x => x.t);
+  return { apis, topics, total: apis.length + topics.length };
+}
+
 /* ---------- 轻量 Python 语法高亮（正则，无外部依赖） ---------- */
 const KEYWORDS = new Set(['and','as','assert','async','await','break','class','continue','def','del','elif','else','except','False','finally','for','from','global','if','import','in','is','lambda','None','nonlocal','not','or','pass','raise','return','True','try','while','with','yield']);
 const BUILTINS = new Set(['abs','all','any','bin','bool','bytearray','bytes','chr','complex','dict','dir','divmod','enumerate','eval','exec','filter','float','format','frozenset','getattr','globals','hasattr','hash','help','hex','id','input','int','isinstance','issubclass','iter','len','list','locals','map','max','memoryview','min','next','object','oct','open','ord','pow','print','range','repr','reversed','round','set','setattr','slice','sorted','staticmethod','str','sum','super','tuple','type','vars','zip','__import__']);
@@ -241,6 +345,20 @@ function codeBlockHtml(code, extraActions = '') {
   </div>`;
 }
 
+const plainText = (s) => String(s || '').replace(/`/g, '');
+const CALLOUT_ICONS = { primary: 'psychology', secondary: 'info', tertiary: 'lightbulb', error: 'warning' };
+
+function calloutHtml(callout) {
+  const variant = CALLOUT_ICONS[callout.variant] ? callout.variant : 'primary';
+  return `<div class="callout callout-${variant}">
+    <span class="callout-icon material-symbols-rounded">${CALLOUT_ICONS[variant]}</span>
+    <div class="callout-body">
+      ${callout.label ? `<div class="callout-label">${inline(callout.label)}</div>` : ''}
+      <div class="callout-text">${inline(callout.content || '')}</div>
+    </div>
+  </div>`;
+}
+
 function renderContent(topic) {
   const c = topic.content;
   let html = '';
@@ -252,17 +370,20 @@ function renderContent(topic) {
   const isReference = topic.kind === 'reference';
   for (let si = 0; si < c.sections.length; si++) {
     const sec = c.sections[si];
+    html += `<div class="section-block" id="section-${topic.id}-${si}">`;
     if (sec.heading && !isReference) html += `<h2 class="sec-heading" id="sec-${si}">${esc(sec.heading)}</h2>`;
     if (sec.text) html += `<div class="sec-text">${inline(sec.text)}</div>`;
     if (sec.table) {
       html += `<div class="sec-table-wrap"><table class="sec-table"><thead><tr>${sec.table.headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>`;
-      for (const row of sec.table.rows) {
-        html += `<tr>${row.map(cell => `<td>${inline(cell)}</td>`).join('')}</tr>`;
-      }
+      sec.table.rows.forEach((row, ri) => {
+        html += `<tr id="api-${topic.id}-${si}-${ri}">${row.map(cell => `<td>${inline(cell)}</td>`).join('')}</tr>`;
+      });
       html += `</tbody></table></div>`;
     }
     if (sec.code) html += codeBlockHtml(sec.code);
     if (sec.notes) html += `<div class="sec-notes">${inline(sec.notes)}</div>`;
+    for (const callout of sec.callouts || []) html += calloutHtml(callout);
+    html += `</div>`;
   }
 
   if (c.codeExample) {
@@ -688,7 +809,7 @@ function markTopicDone(topicId) {
     if (!done.includes(topicId)) {
       done.push(topicId);
       save(DONE_KEY, done);
-      renderTree();
+      refreshNav();
     }
   }
 }
@@ -781,24 +902,103 @@ treeEl.addEventListener('click', (e) => {
   styleSelectedItem(item);
 });
 
-function selectTopic(id) {
+const searchResultsEl = $('#searchResults');
+
+function renderSearchResults(query) {
+  const results = searchTutor(query);
+  treeEl.style.display = 'none';
+  searchResultsEl.hidden = false;
+
+  if (!results.total) {
+    searchResultsEl.innerHTML = `<div class="search-empty">
+      <span class="material-symbols-rounded">search_off</span>
+      <p>没有找到匹配的教程内容</p>
+    </div>`;
+    return;
+  }
+
+  let html = '';
+  if (results.apis.length) {
+    html += `<div class="search-group-title">函数 / 方法 / API（${results.apis.length}）</div>`;
+    for (const entry of results.apis) {
+      html += `<button type="button" class="search-result" data-topic="${esc(entry.topicId)}"
+        data-sec="${entry.sectionIndex}" data-row="${entry.rowIndex}">
+        <span class="search-result-main">
+          <span class="kind-chip">${KIND_LABELS[entry.kind] || 'API'}</span>
+          <span class="search-result-name">${esc(entry.name)}</span>
+        </span>
+        <span class="search-result-detail">${inline(entry.detail)}</span>
+        <span class="search-result-where">${esc(entry.seriesTitle)} · ${esc(plainText(entry.topicTitle))}</span>
+      </button>`;
+    }
+  }
+  if (results.topics.length) {
+    html += `<div class="search-group-title">主题（${results.topics.length}）</div>`;
+    for (const entry of results.topics) {
+      html += `<button type="button" class="search-result" data-topic="${esc(entry.topicId)}">
+        <span class="search-result-main">
+          <span class="search-result-name is-topic">${inline(entry.title)}</span>
+        </span>
+        <span class="search-result-detail">${inline(entry.summary)}</span>
+        <span class="search-result-where">${esc(entry.seriesTitle)} · ${esc(plainText(entry.stageTitle))}</span>
+      </button>`;
+    }
+  }
+  searchResultsEl.innerHTML = html;
+  searchResultsEl.querySelectorAll('.search-result').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sectionIndex = btn.dataset.sec === undefined ? undefined : Number(btn.dataset.sec);
+      const rowIndex = btn.dataset.row === undefined ? undefined : Number(btn.dataset.row);
+      selectTopic(
+        btn.dataset.topic,
+        sectionIndex === undefined ? undefined : { sectionIndex, rowIndex }
+      );
+    });
+  });
+}
+
+function refreshNav() {
+  const q = $('#searchInput').value.trim();
+  if (q) {
+    renderSearchResults(q);
+    return;
+  }
+  searchResultsEl.hidden = true;
+  searchResultsEl.innerHTML = '';
+  treeEl.style.display = '';
+  renderTree();
+}
+
+function scrollToSearchTarget(topicId, target) {
+  const rowId = target.rowIndex !== undefined ? `api-${topicId}-${target.sectionIndex}-${target.rowIndex}` : '';
+  const el = (rowId && document.getElementById(rowId))
+    || document.getElementById(`section-${topicId}-${target.sectionIndex}`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.add('search-target');
+  setTimeout(() => el.classList.remove('search-target'), 2400);
+}
+
+function selectTopic(id, target) {
   const topic = topicById(id);
   if (!topic) return;
   currentTopicId = id;
-  renderTree($('#searchInput').value);
+  save('tutor_last_topic', id);
+  refreshNav();
   renderContent(topic);
   // 选中主题后自动收起目录抽屉
   closeDrawer();
+  if (target && target.sectionIndex !== undefined) {
+    setTimeout(() => scrollToSearchTarget(topic.id, target), 0);
+  }
 }
 
 /* ---------- 顶栏交互 ---------- */
-$('#searchInput').addEventListener('input', (e) => {
-  renderTree(e.target.value);
-});
+$('#searchInput').addEventListener('input', refreshNav);
 // m3e-search-bar 的清除按钮事件
 document.querySelector('m3e-search-bar').addEventListener('clear', () => {
   $('#searchInput').value = '';
-  renderTree('');
+  refreshNav();
 });
 
 // 主题切换（m3e-icon-button + material-symbols 图标）
@@ -910,8 +1110,10 @@ function init() {
 
 print("Hello, Python You!")`);
   renderTree();
-  // 默认打开第一个主题
-  const first = STAGES[0].topics?.[0] || STAGES[0].subcategories?.[0]?.topics?.[0];
+  // 恢复上次阅读的主题；没有记录时打开第一个主题
+  const lastId = load('tutor_last_topic', null);
+  const fallback = STAGES[0].topics?.[0] || STAGES[0].subcategories?.[0]?.topics?.[0];
+  const first = (lastId && topicById(lastId)) ? { id: lastId } : fallback;
   if (first) selectTopic(first.id);
 
   // 初始化完成：淡出遮罩

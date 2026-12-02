@@ -1425,3 +1425,190 @@ table.sec-table {
   height: 24px;
   flex-shrink: 0;
 }
+/* v0.3.9: tutorial callouts */
+.section-block {
+  scroll-margin-top: 24px;
+}
+
+.callout {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 12px 0 20px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  color: var(--text-color);
+}
+
+.callout-icon {
+  font-size: 20px;
+  line-height: 1;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.callout-body {
+  min-width: 0;
+}
+
+.callout-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.callout-text {
+  font-size: 0.9rem;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.callout-primary {
+  background: var(--primary-container);
+  color: var(--on-primary-container, var(--text-color));
+}
+
+.callout-secondary {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container, var(--text-color));
+}
+
+.callout-tertiary {
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container, var(--text-color));
+}
+
+.callout-error {
+  background: var(--error-container);
+  color: var(--on-error-container, var(--text-color));
+}
+
+.callout .inline-code {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-color: color-mix(in srgb, currentColor 24%, transparent);
+}
+
+/* 搜索命中：小节 / 表格行闪烁几次，帮助确认落点 */
+.section-block.search-target {
+  border-radius: 12px;
+  animation: docs-section-blink 0.5s ease-in-out 4;
+}
+
+tr.search-target td {
+  animation: docs-row-blink 0.5s ease-in-out 4;
+}
+
+@keyframes docs-section-blink {
+  0%, 100% { background-color: transparent; }
+  50% { background-color: color-mix(in srgb, var(--primary) 12%, transparent); }
+}
+
+@keyframes docs-row-blink {
+  0%, 100% { background-color: transparent; }
+  50% { background-color: color-mix(in srgb, var(--primary) 28%, transparent); }
+}
+
+/* v0.3.9: tutorial search */
+.search-results {
+  max-height: calc(100vh - 230px);
+  overflow-y: auto;
+  padding: 0 4px 12px;
+  scrollbar-width: thin;
+}
+
+.search-results[hidden] {
+  display: none;
+}
+
+.search-group-title {
+  padding: 8px 8px 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-color);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.search-result:hover {
+  background-color: var(--surface-variant);
+}
+
+.search-result-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.search-result-name {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-result-name.is-topic {
+  font-family: inherit;
+  font-size: 0.8125rem;
+}
+
+.search-result-detail,
+.search-result-where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-result-detail {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.search-result-where {
+  font-size: 0.6875rem;
+  color: var(--text-tertiary);
+}
+
+.kind-chip {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: var(--surface-variant);
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+  line-height: 16px;
+}
+
+.search-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 12px;
+  color: var(--text-tertiary);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.search-empty .material-symbols-rounded {
+  font-size: 1.75rem;
+}
+
+.search-empty p {
+  margin: 0;
+}
