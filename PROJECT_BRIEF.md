@@ -89,6 +89,7 @@
 - `docs/` 是**第二套独立前端**（原生 JS + 生成好的数据文件），不是桌面端构建产物。
 - v0.3.8 新增**插件系统**（本地 `plugins/` 目录、`plugin.json`、教程注入、导航面板、主题、CSS、Blob 模块脚本）。
 - v0.3.9 新增**全局底部状态栏**、设置页分类导航与对比度、本地数据总览；插件支持移除与文件变化自动重扫；教程内容整体重写。
+- 教程网站（`docs/`）已同步：callout 渲染、主题 / 函数 / 方法 / API 搜索（可定位小节与表格行）、上次阅读位置恢复。
 - 当前健康度：`pnpm typecheck` 通过；本地测试 **151 通过 / 3 失败**（失败均为期望未跟上 v0.3.8 文案或行模型）；架构不变量检查 **7 处违规**（全部是 `@tauri-apps` 桥接）；`docs/build-tutorial-data.mjs` 已修复，重新生成成功。
 - 产品变更已提交为 `99ede54`；本文档作为独立的文档提交维护。
 
@@ -482,8 +483,9 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 - 运行方式：任意静态服务器；Pyodide 走 CDN（`cdn.jsdelivr.net/pyodide/v0.26.4/full/`），不能直接 `file://` 双击（除组件库/字体已本地化）。
 - 数据生成：`node docs/build-tutorial-data.mjs` 用 Vite lib 模式把 TS 数据打成内存 ESM，再 `import(data:text/javascript;base64,...)`，最后写 `docs/tutorial-data.js`。
 - **已修复 v0.3.8 时的失败**：该次 `build()` 传 `configFile: false`，并设置 `rollupOptions.output.inlineDynamicImports: true / manualChunks: undefined`，避免应用侧分包产生相对依赖。2026-12-02 实测成功：6 系列 / 18 阶段 / 125 主题 / 75 组 283 题，产物约 489 KB。
-- `docs/README.md` 严重过期：写 43 主题 / 117 题，引用不存在的 `docs/tutor/`、`build-style.mjs`、`build-vendor.mjs`。
-- `docs/` 与 `src/` 是两套代码（L-13），教程 UI 的改动不会自动同步到网页版。
+- `docs/README.md` 已更新为 6 系列 / 18 阶段 / 125 主题 / 75 组 283 题，并移除了失效的 `docs/tutor/`、`build-style.mjs`、`build-vendor.mjs` 说明。
+- 网页版已同步 callout 渲染、主题 / 函数 / 方法 / API 搜索（可定位到小节与表格行）以及上次阅读位置恢复；教程数据仍由生成脚本从 `src` 同步。
+- `docs/` 与 `src/` 仍是两套代码（L-13）：数据自动同步，桌面端教程 UI 的交互与样式改动仍需手工维护。
 
 ---
 
@@ -527,7 +529,6 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 | L-13 | `docs/` 与 `src/` 双代码库 | 两套教程渲染 | 功能/文案漂移 | 明确同步流程或抽共享层 |
 | D-1 | README 教程数字过期 | README 写 5 系列/15 阶段/114 主题 | 对外信息错误 | 改为 6/18/125 |
 | D-2 | REQUIREMENTS 停在 v0.3.72 | 缺插件、搜索、通知、状态栏、对比度等 | 需求追溯失真 | 补 v0.3.8 / v0.3.9 变更 |
-| D-3 | docs/README 严重过期 | 43 主题/117 题、失效路径 | 维护误导 | 重写 |
 | T-1 | 3 个测试失败 | 见 §14 | 回归信号被噪声掩盖 | 对齐 v0.3.8 后清零 |
 | A-1 | `src/types.ts` 的 `BackendCapabilities` 死类型 | 无引用 | 契约漂移隐患 | 删除或统一 |
 | A-2 | 文档/注释与实际不一致 | `docs/README`、`REQUIREMENTS` 等旧描述 | 误导后续会话 | 随代码修正 |
@@ -568,7 +569,7 @@ pnpm build
 
 | 工作流 | 范围 | 输入 | 输出/验收 |
 |---|---|---|---|
-| A. 文档校准 | `README.md`、`docs/README.md`、`REQUIREMENTS.md`、`problem.md` | 本文 §9/§10/§14 | 数字与现状一致；失效路径/脚本删除或改正；不夸大插件能力 |
+| A. 文档校准 | `README.md`、`REQUIREMENTS.md`、`problem.md` | 本文 §9/§10/§14 | 数字与现状一致；`docs/README` 已更新，剩余 README 教程数字与 REQUIREMENTS |
 | B. 测试对齐 | `tests/consoleLines.case.mjs`、`tests/registry.case.mjs` | 本文 §13/§14 | 3 个失败用例归零（先判定行为对错）；数据脚本已修复 |
 | C. 插件系统收口 | `PluginManager.vue`、`pluginManager.ts`、`App.vue` 主题 watch、README 插件章节 | 本文 §10 | 基本完成；剩余 `snippets/commands` 接入与本地信任边界文档化 |
 | D. 性能与编辑器 | `CodeEditor.vue`、`consoleLines`/`TerminalPanel`、`pythonIndent.ts` | P-4/P-5/P-6 | 有可量化对比（大文件输入、长输出、回车延迟） |
@@ -587,7 +588,7 @@ pnpm build
 优先级从高到低：
 
 1. **B（测试对齐）**：3 个失败用例仍未归零；数据脚本已修复。
-2. **A（文档校准）**：README 教程数字、`docs/README`、`REQUIREMENTS` 仍过期。
+2. **A（文档校准）**：README 教程数字与 `REQUIREMENTS` 仍过期；`docs/README` 已修。
 3. **D/E**：性能与架构目标需要先定；插件收口已基本完成。
 
 ---
