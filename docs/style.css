@@ -1425,7 +1425,7 @@ table.sec-table {
   height: 24px;
   flex-shrink: 0;
 }
-/* v0.3.9: tutorial callouts */
+/* v0.4.1: tutorial callouts */
 .section-block {
   scroll-margin-top: 24px;
 }
@@ -1508,7 +1508,7 @@ tr.search-target td {
   50% { background-color: color-mix(in srgb, var(--primary) 28%, transparent); }
 }
 
-/* v0.3.9: tutorial search */
+/* v0.4.1: tutorial search */
 .search-results {
   max-height: calc(100vh - 230px);
   overflow-y: auto;

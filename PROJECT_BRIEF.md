@@ -75,7 +75,7 @@
 
 # Python You 项目交接简报
 
-> 基线：`main` / `99ede54` / v0.3.9（代码提交；`package.json` 等版本号仍为 0.3.8）/ 2026-12-02。
+> 基线：`main` / v0.4.1（代码基线 `99ede54`，版本号已统一）/ 2026-12-02。
 > 本文是**当前仓库的实测认知**，供主规划会话与各分对话直接复用；不是需求文档，也不替代 `REQUIREMENTS.md`。
 > 文中所有数字、文件位置、行为都以本仓库当前代码为准；改动前请先复核对应文件。
 
@@ -88,7 +88,7 @@
 - 内容侧内置 **6 个教程系列 / 18 个阶段 / 125 个主题** 和 **75 组 / 283 道测验题**；教程数据同时供桌面端与 `docs/` 静态网页版使用。
 - `docs/` 是**第二套独立前端**（原生 JS + 生成好的数据文件），不是桌面端构建产物。
 - v0.3.8 新增**插件系统**（本地 `plugins/` 目录、`plugin.json`、教程注入、导航面板、主题、CSS、Blob 模块脚本）。
-- v0.3.9 新增**全局底部状态栏**、设置页分类导航与对比度、本地数据总览；插件支持移除与文件变化自动重扫；教程内容整体重写。
+- v0.4.1 新增**全局底部状态栏**、设置页分类导航与对比度、本地数据总览；插件支持移除与文件变化自动重扫；教程内容整体重写。
 - 教程网站（`docs/`）已同步：callout 渲染、主题 / 函数 / 方法 / API 搜索（可定位小节与表格行）、上次阅读位置恢复。
 - 当前健康度：`pnpm typecheck` 通过；本地测试 **151 通过 / 3 失败**（失败均为期望未跟上 v0.3.8 文案或行模型）；架构不变量检查 **7 处违规**（全部是 `@tauri-apps` 桥接）；`docs/build-tutorial-data.mjs` 已修复，重新生成成功。
 - 产品变更已提交为 `99ede54`；本文档作为独立的文档提交维护。
@@ -471,7 +471,7 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 
 ### 版本号同步点
 
-`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 三处必须一致；`Cargo.lock` / `pnpm-lock.yaml` 会随安装/构建更新。当前三处仍为 `0.3.8`；提交 `99ede54` 以 v0.3.9 命名，但版本号未 bump，发布前需统一修改。
+`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 三处必须一致；`Cargo.lock` / `pnpm-lock.yaml` 会随安装/构建更新。当前三处已统一为 `0.4.1`（`Cargo.lock` 的 `python-you` 条目同步）。
 
 ### 字体体积
 
@@ -498,7 +498,7 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 | `node tests\invariants.mjs` | ❌ 7 处违规 | ① 7 处；②③ 通过；④ 只报告 |
 | `cargo test` | 未重跑 | 存在 17 个 `#[test]` |
 | `node docs\build-tutorial-data.mjs` | ✅ 通过 | 6/18/125、75/283；产物约 489 KB |
-| git 工作区 | ✅ 干净 | 产品变更已提交为 `99ede54`（54 文件） |
+| git 工作区 | ✅ 干净 | 产品变更已提交（`99ede54` 起），版本号统一为 `0.4.1` |
 
 ### 3 个失败用例（仍更像测试期望未跟上 v0.3.8）
 
@@ -528,7 +528,7 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 | L-12 | `.vue` 不参与 `tsc` 类型检查 | `typecheck` 只跑 `tsc` | 模板/ Props 错误漏检 | 加 `vue-tsc --noEmit`（依赖已装） |
 | L-13 | `docs/` 与 `src/` 双代码库 | 两套教程渲染 | 功能/文案漂移 | 明确同步流程或抽共享层 |
 | D-1 | README 教程数字过期 | README 写 5 系列/15 阶段/114 主题 | 对外信息错误 | 改为 6/18/125 |
-| D-2 | REQUIREMENTS 停在 v0.3.72 | 缺插件、搜索、通知、状态栏、对比度等 | 需求追溯失真 | 补 v0.3.8 / v0.3.9 变更 |
+| D-2 | REQUIREMENTS 停在 v0.3.72 | 缺插件、搜索、通知、状态栏、对比度等 | 需求追溯失真 | 补 v0.3.8–v0.4.1 变更 |
 | T-1 | 3 个测试失败 | 见 §14 | 回归信号被噪声掩盖 | 对齐 v0.3.8 后清零 |
 | A-1 | `src/types.ts` 的 `BackendCapabilities` 死类型 | 无引用 | 契约漂移隐患 | 删除或统一 |
 | A-2 | 文档/注释与实际不一致 | `docs/README`、`REQUIREMENTS` 等旧描述 | 误导后续会话 | 随代码修正 |
@@ -550,7 +550,7 @@ pnpm build
 
 约束：
 
-- 产品变更已提交为 `99ede54`；后续会话不要回退状态栏、插件自动重扫、教程重写等 v0.3.9 行为。
+- 产品变更已提交为 `99ede54`；后续会话不要回退状态栏、插件自动重扫、教程重写等 v0.3.9/v0.4.1 行为。
 - `tests/**/*.mjs` 被 `.gitignore` 的 `*.mjs` 规则忽略（`docs/*.mjs` 有例外）；新增测试默认不会进 git，这是现状，不要擅自改 `.gitignore`。
 - `plugins/`、`promo/`、`REQUIREMENTS.md`、`problem.md`、`*.txt`、`*.ps1`、`*.cjs` 都被忽略；不要以为 `git status` 干净就代表这些文件没改。
 - `dist/`、`src-tauri/target/`、`node_modules/` 都是生成物。
