@@ -1,58 +1,12 @@
-export type TutorialCalloutVariant = 'primary' | 'secondary' | 'tertiary' | 'error';
-
-export interface TutorialCallout {
-  variant: TutorialCalloutVariant;
-  label?: string;
-  content: string;
-}
-
-export interface TutorialTopic {
-  id: string;
-  title: string;
-  stage: string;
-  /** 'reference' = 参考手册：只渲染正文与表格（不出小节标题、不显示代码与贴士） */
-  kind?: 'reference';
-  summary: string;
-  content: {
-    overview: string;
-    sections: {
-      /** 参考手册（kind: 'reference'）只分段不出标题，故标题可选；两端渲染均按存在与否判断 */
-      heading?: string;
-      text: string;
-      table?: {
-        headers: string[];
-        rows: string[][];
-      };
-      code?: string;
-      notes?: string;
-      callouts?: TutorialCallout[];
-    }[];
-    codeExample?: string;
-    takeaways?: string[];
-    tips?: string[];
-  };
-}
-
-export interface TutorialStage {
-  id: string;
-  title: string;
-  icon?: string;
-  subcategories?: {
-    id: string;
-    title: string;
-    topics: TutorialTopic[];
-  }[];
-  topics?: TutorialTopic[];
-}
-
-// 文章系列：学习页首页的五个入口，各系列下挂自己的阶段
-export interface TutorialSeries {
-  id: string;
-  title: string;
-  icon: string;
-  summary: string;
-  stages: TutorialStage[];
-}
+// 类型定义在 src/types/tutorial.ts：插件清单与 utils 层也要引用，避免依赖组件目录
+import type { TutorialStage, TutorialSeries } from '../../types/tutorial';
+export type {
+  TutorialCallout,
+  TutorialCalloutVariant,
+  TutorialStage,
+  TutorialSeries,
+  TutorialTopic,
+} from '../../types/tutorial';
 
 // 文章数据按系列分目录：data/<系列 id>/{index,stageN}.ts
 import { pythonStages } from './data/python';

@@ -164,10 +164,11 @@ const clearLogs = () => {
           <button v-if="isCollapsible(line.out)" class="repl-detail-toggle" type="button"
             @click="toggleLogDetail(line.out.id)">
             <span class="material-symbols-rounded">{{ expandedLogs.has(line.out.id) ? 'expand_less' : 'expand_more'
-              }}</span>
+            }}</span>
             <span>{{ expandedLogs.has(line.out.id) ? t('tracebackCollapse') : t('tracebackExpand') }}</span>
           </button>
-          <pre v-if="!isImage(line.out)" v-show="!isCollapsible(line.out) || expandedLogs.has(line.out.id)">{{ displayTextOf(line) }}</pre>
+          <pre v-if="!isImage(line.out)"
+            v-show="!isCollapsible(line.out) || expandedLogs.has(line.out.id)">{{ displayTextOf(line) }}</pre>
           <img v-else class="repl-img" :src="line.out.image" alt="matplotlib chart" />
         </div>
 
@@ -191,8 +192,9 @@ const clearLogs = () => {
   height: 100%;
   /* 主体卡片外边距区域与标题栏同为 surface 色（与工作区背景一致） */
   background-color: var(--surface-color);
-  font-family: var(--font-terminal);
   transition: background-color var(--motion-effects), color var(--motion-effects);
+
+  font-weight: 600;
 }
 
 /* 主题背景/前景：index.css 的全局 .theme-* 规则负责主样式（!important 优先）；
@@ -200,14 +202,45 @@ const clearLogs = () => {
    不会回退到应用底色（--bg-color/--surface-color）。两者同值，互不冲突。
    背景绘制在 content-pane 的 shadow 内，须经 --m3e-content-pane-container-color 传入；
    color 为前景色，host 上直接继承给 slot 内容。 */
-.repl-body.theme-github-dark { --m3e-content-pane-container-color: #0d1117; color: #c9d1d9; }
-.repl-body.theme-monokai { --m3e-content-pane-container-color: #272822; color: #f8f8f2; }
-.repl-body.theme-one-dark { --m3e-content-pane-container-color: #282c34; color: #abb2bf; }
-.repl-body.theme-vs-code { --m3e-content-pane-container-color: #1e1e1e; color: #d4d4d4; }
-.repl-body.theme-github-light { --m3e-content-pane-container-color: #ffffff; color: #24292e; }
-.repl-body.theme-one-light { --m3e-content-pane-container-color: #fafafa; color: #383a42; }
-.repl-body.theme-vs-code-light { --m3e-content-pane-container-color: #ffffff; color: #000000; }
-.repl-body.theme-solarized-light { --m3e-content-pane-container-color: #fdf6e3; color: #657b83; }
+.repl-body.theme-github-dark {
+  --m3e-content-pane-container-color: #0d1117;
+  color: #c9d1d9;
+}
+
+.repl-body.theme-monokai {
+  --m3e-content-pane-container-color: #272822;
+  color: #f8f8f2;
+}
+
+.repl-body.theme-one-dark {
+  --m3e-content-pane-container-color: #282c34;
+  color: #abb2bf;
+}
+
+.repl-body.theme-vs-code {
+  --m3e-content-pane-container-color: #1e1e1e;
+  color: #d4d4d4;
+}
+
+.repl-body.theme-github-light {
+  --m3e-content-pane-container-color: #ffffff;
+  color: #24292e;
+}
+
+.repl-body.theme-one-light {
+  --m3e-content-pane-container-color: #fafafa;
+  color: #383a42;
+}
+
+.repl-body.theme-vs-code-light {
+  --m3e-content-pane-container-color: #ffffff;
+  color: #000000;
+}
+
+.repl-body.theme-solarized-light {
+  --m3e-content-pane-container-color: #fdf6e3;
+  color: #657b83;
+}
 
 .repl-header {
   height: 42px;
@@ -313,7 +346,7 @@ const clearLogs = () => {
 .repl-body.theme-vs-code {
   --log-input-color: #ffd54f;
   --log-stdout-color: #81c784;
-  --log-system-color: #60a5fa;
+  --log-system-color: var(--secondary);
   --log-warning-color: #f59e0b;
   --log-error-color: #ffb4ab;
 }
@@ -324,7 +357,7 @@ const clearLogs = () => {
 .repl-body.theme-solarized-light {
   --log-input-color: #7d4e00;
   --log-stdout-color: #1a7f37;
-  --log-system-color: #1d4ed8;
+  --log-system-color: var(--secondary);
   --log-warning-color: #b45309;
   --log-error-color: #ba1a1a;
 }
@@ -332,7 +365,7 @@ const clearLogs = () => {
 .repl-body.theme-solarized-light {
   --log-input-color: #b58900;
   --log-stdout-color: #859900;
-  --log-system-color: #268bd2;
+  --log-system-color: var(--secondary);
   --log-warning-color: #cb4b16;
   --log-error-color: #dc322f;
 }
@@ -348,7 +381,7 @@ const clearLogs = () => {
 
 /* 与输出终端的 .log-system / .log-warning 同一套语义色 */
 .log-system {
-  color: var(--log-system-color, #3b82f6);
+  color: var(--log-system-color, var(--secondary));
   font-weight: 600;
 }
 

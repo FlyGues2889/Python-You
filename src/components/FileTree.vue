@@ -1,19 +1,16 @@
 ﻿<script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onBeforeUnmount, onMounted } from 'vue';
 import { FSItem } from '../types';
 import FileTreeNode from './FileTreeNode.vue';
 import { useI18n } from '../utils/i18n';
 
 import { vAutofocus, isOverlayCloseBlur, focusInlineInput } from '../utils/inlineEdit';
+import { useScrollbarWidthVar } from '../utils/scrollbarGutter';
 
 const props = defineProps<{
   workspaceItems: FSItem[];
   activeFileId: string | null;
   workspaceRoot?: string | null;
-  backendStatusText: string;
-  backendBusy: boolean;
-  hasUpdate: boolean;
-  activeNotification: { message: string } | null;
 }>();
 
 const emit = defineEmits<{
@@ -27,13 +24,13 @@ const emit = defineEmits<{
   (e: 'download-file', item: FSItem): void;
   (e: 'contextmenu-filetree', event: MouseEvent, item: FSItem | null): void;
   (e: 'show-toast', msg: string): void;
-  (e: 'open-backend-tasks'): void;
-  (e: 'navigate-to-update'): void;
-  (e: 'dismiss-notification'): void;
 }>();
 
 const { t } = useI18n();
 const searchQuery = ref('');
+const listRef = ref<HTMLElement | null>(null);
+
+useScrollbarWidthVar(listRef, '--tree-scrollbar-width');
 
 
 // 原生本地工作区时，标题显示根目录名
@@ -165,6 +162,27 @@ const cancelInline = () => {
   rootNewName.value = '';
 };
 
+// 内联新建行在输入框没拿到焦点时不会触发 blur，点击别处会一直留着；这里兜底关闭。
+// 输入框已聚焦时交给 blur 的提交/取消逻辑，避免丢掉用户已输入的合法文件名。
+const onDocumentPointerDown = (e: PointerEvent) => {
+  if (!creatingState.value) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.tree-inline-create')) return;
+  const active = document.activeElement;
+  if (active instanceof HTMLInputElement && active.classList.contains('node-inline-input')) {
+    active.blur();
+    // 某些容器会 preventDefault 抢焦点，blur 事件不一定送达；下一拍仍未关闭就直接取消
+    setTimeout(() => {
+      if (creatingState.value) cancelInline();
+    }, 0);
+  } else {
+    cancelInline();
+  }
+};
+
+onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown, true));
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true));
+
 // 供父组件（App 的右键菜单“重命名”）触发内联重命名输入
 defineExpose({ startRename, startCreateFile, startCreateFolder });
 
@@ -195,7 +213,7 @@ const filteredItems = computed(() => {
   <div class="attached-file-tree">
     <div class="tree-content">
       <!-- Tree Header Bar -->
-      <m3e-list-item>
+      <m3e-list-item class="tree-header-item">
         <span slot="overline">{{ t('explorerLabel') }}</span>
         {{ rootName || t('workspace') }}
       </m3e-list-item>
@@ -209,56 +227,36 @@ const filteredItems = computed(() => {
       </div>
 
       <!-- File Tree Node List -->
-      <m3e-content-pane class="tree-node-list" @contextmenu.prevent="(e: MouseEvent) => emit('contextmenu-filetree', e, null)">
-        <!-- Inline Create Row at Root Level -->
-        <div v-if="creatingState && creatingState.parentId === null" class="tree-node-item"
-          style="padding-left: 12px;">
-          <span class="node-spacer"></span>
-          <span class="material-symbols-rounded node-icon"
-            :style="{ color: creatingState.isFolder ? 'var(--accent-amber-text)' : 'var(--text-secondary)' }">
-            {{ creatingState.isFolder ? 'folder' : 'code_blocks' }}
-          </span>
-          <input v-autofocus v-model="rootNewName" type="text" class="node-inline-input"
-            :placeholder="creatingState.isFolder ? t('folderNamePlaceholder') : t('fileNamePlaceholder')"
-            @keyup.enter="handleConfirmCreateRoot" @keyup.esc="cancelInline" @blur="onRootCreateBlur"
-            @click.stop />
-        </div>
+      <div ref="listRef" class="tree-node-list" @contextmenu.prevent="(e: MouseEvent) => emit('contextmenu-filetree', e, null)">
+        <m3e-action-list class="tree-action-list">
+          <!-- Inline Create Row at Root Level -->
+          <m3e-list-item v-if="creatingState && creatingState.parentId === null" class="tree-inline-create">
+            <span slot="leading" class="material-symbols-rounded-fill"
+              :style="{ color: creatingState.isFolder ? 'var(--accent-amber-text)' : 'var(--text-secondary)' }">{{ creatingState.isFolder ? 'folder' : 'code_blocks' }}</span>
+            <input v-autofocus v-model="rootNewName" type="text" class="node-inline-input"
+              :placeholder="creatingState.isFolder ? t('folderNamePlaceholder') : t('fileNamePlaceholder')"
+              @keyup.enter="handleConfirmCreateRoot" @keyup.esc="cancelInline" @blur="onRootCreateBlur"
+              @click.stop @mousedown.stop @keydown.stop />
+          </m3e-list-item>
 
-        <div v-if="filteredItems.length === 0 && (!creatingState || creatingState.parentId !== null)"
-          class="empty-tree-state">
-          <span class="material-symbols-rounded empty-icon">folder_off</span>
-          <p>{{ t('noMatchingFiles') }}</p>
-        </div>
-
-        <FileTreeNode v-for="item in filteredItems" :key="item.id" :item="item" :active-file-id="activeFileId"
-          :depth="0" :editing-item-id="editingItemId"
-          :creating-parent-id="creatingState ? creatingState.parentId : null"
-          :creating-is-folder="creatingState ? creatingState.isFolder : false"
-          @select-file="f => emit('select-file', f)" @toggle-folder="f => emit('toggle-folder', f)"
-          @start-create-file="p => startCreateFile(p)" @start-create-folder="p => startCreateFolder(p)"
-          @start-rename="f => startRename(f)" @confirm-create="(p, n, isF) => handleConfirmCreate(p, n, isF)"
-          @confirm-rename="(f, n) => handleConfirmRename(f, n)" @cancel-inline="cancelInline"
-          @delete-item="f => emit('delete-item', f)" @run-file="f => emit('run-file', f)"
-          @download-file="f => emit('download-file', f)"
-          @contextmenu-item="(e, f) => emit('contextmenu-filetree', e, f)" />
-      </m3e-content-pane>
-
-      <div class="tree-bottom-bar">
-        <m3e-button class="tree-backend-status" :class="{ 'has-update': hasUpdate }" variant="outlined" size="small" @click="emit('open-backend-tasks')">
-          <m3e-loading-indicator v-show="backendBusy" class="tree-loading-indicator" slot="icon"></m3e-loading-indicator>
-          <span class="tree-status-text">{{ backendStatusText }}</span>
-        </m3e-button>
-        <m3e-icon-button v-if="hasUpdate"variant="tonal" size="small"
-          :title="t('updateAvailableShort')" @click="emit('navigate-to-update')">
-          <span class="material-symbols-rounded">install_desktop</span>
-        </m3e-icon-button>
-
-        <Transition name="notify-fade">
-          <div v-if="activeNotification" class="tree-notification" @click="emit('dismiss-notification')">
-            <span class="material-symbols-rounded tree-notification-icon">notifications</span>
-            <span class="tree-notification-text">{{ activeNotification.message }}</span>
+          <div v-if="filteredItems.length === 0 && (!creatingState || creatingState.parentId !== null)"
+            class="empty-tree-state">
+            <span class="material-symbols-rounded empty-icon">folder_off</span>
+            <p>{{ t('noMatchingFiles') }}</p>
           </div>
-        </Transition>
+
+          <FileTreeNode v-for="item in filteredItems" :key="item.id" :item="item" :active-file-id="activeFileId"
+            :editing-item-id="editingItemId"
+            :creating-parent-id="creatingState ? creatingState.parentId : null"
+            :creating-is-folder="creatingState ? creatingState.isFolder : false"
+            @select-file="f => emit('select-file', f)" @toggle-folder="f => emit('toggle-folder', f)"
+            @start-create-file="p => startCreateFile(p)" @start-create-folder="p => startCreateFolder(p)"
+            @start-rename="f => startRename(f)" @confirm-create="(p, n, isF) => handleConfirmCreate(p, n, isF)"
+            @confirm-rename="(f, n) => handleConfirmRename(f, n)" @cancel-inline="cancelInline"
+            @delete-item="f => emit('delete-item', f)" @run-file="f => emit('run-file', f)"
+            @download-file="f => emit('download-file', f)"
+            @contextmenu-item="(e, f) => emit('contextmenu-filetree', e, f)" />
+        </m3e-action-list>
       </div>
 
     </div>
@@ -300,13 +298,32 @@ const filteredItems = computed(() => {
 .tree-node-list {
   flex: 1;
   min-height: 0;
-  /* host 自身 overflow 为 visible 时 flex item 的 min-height:auto 会取内容高度，
-     把 host 撑高导致 shadow 内滚动容器失去滚动空间 → 必须显式归零 */
-  /* 背景/内边距由 m3e-content-pane 的 shadow 内元素绘制，经变量控制
-     （与父级同色 surface；树列表无圆角） */
-  --m3e-content-pane-container-padding: 4px;
-  --m3e-content-pane-container-shape: 0;
-  --m3e-content-pane-container-color: var(--surface-color);
+  /* 始终显示滚动条：避免列表高度变化时行宽/右边距跟着跳。
+     滚动条宽度实测后写进 --tree-scrollbar-width，右侧内边距扣掉它，
+     让内容左右两侧的视觉边距同为 12px（与搜索框/头部一致）。 */
+  overflow-y: scroll;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--outline) 40%, transparent) transparent;
+  padding: 4px 12px;
+  padding-right: max(0px, calc(12px - var(--tree-scrollbar-width, 0px)));
+}
+
+/* M3E 动作列表 */
+.tree-action-list {
+  overflow: visible;
+  --m3e-list-item-one-line-height: 2rem;
+  --m3e-list-item-one-line-top-space: 0px;
+  --m3e-list-item-one-line-bottom-space: 0px;
+  --m3e-list-item-font-size: 0.8125rem;
+  --m3e-list-item-icon-size: 18px;
+  --m3e-list-item-leading-space: 8px;
+  --m3e-list-item-trailing-space: 8px;
+  --m3e-list-item-between-space: 6px;
+  --m3e-list-item-container-color: transparent;
+  --m3e-list-item-container-shape: 4px;
+  --m3e-list-item-hover-container-shape: 8px;
+  --m3e-list-item-focus-container-shape: 8px;
 }
 
 .empty-tree-state {
@@ -324,35 +341,16 @@ const filteredItems = computed(() => {
   margin-bottom: 8px;
 }
 
-.tree-node-item {
-  display: flex;
-  align-items: center;
-  height: 32px;
-  padding-right: 8px;
-  border-radius: 8px;
-  margin: 1px 4px;
-  user-select: none;
-  font-size: 0.875rem;
-  color: var(--text-color);
-  position: relative;
+.tree-inline-create {
+  --m3e-list-item-leading-color: var(--text-secondary);
 }
 
-.node-spacer {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-}
-
-.node-icon {
-  font-size: 1.125rem;
-  margin-right: 6px;
-  flex-shrink: 0;
+.tree-inline-create [slot="leading"] {
+  font-size: 18px;
 }
 
 .node-inline-input {
-  flex: 1;
-  /* input 的固有宽度（默认 20 字符）会让「min-width:auto」拒绝收缩，重命名框在深层级
-     或窄面板里顶出可视范围 —— 显式归零让它跟着行宽收缩 */
+  width: 100%;
   min-width: 0;
   height: 26px;
   padding: 0 8px;
@@ -364,7 +362,6 @@ const filteredItems = computed(() => {
   color: var(--text-color);
   outline: none;
   box-sizing: border-box;
-  margin-right: 4px;
   transition: border-color var(--motion-effects-fast), border-width var(--motion-effects-fast), background-color var(--motion-effects-fast);
 }
 
@@ -376,77 +373,9 @@ const filteredItems = computed(() => {
 }
 
 
-m3e-list-item {
+.tree-header-item {
   margin-top: -0.2rem;
   --md-sys-density-scale: -2;
   --m3e-list-item-container-color: var(--surface-color);
-}
-
-.tree-bottom-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 8px;
-  flex-shrink: 0;
-  position: relative;
-}
-
-.tree-notification {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  background-color: var(--surface-color);
-  z-index: 1;
-  cursor: pointer;
-  border-radius: 8px;
-}
-
-.tree-notification-icon {
-  font-size: 1rem;
-  color: var(--primary);
-  flex-shrink: 0;
-}
-
-.tree-notification-text {
-  font-size: 0.8125rem;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.notify-fade-enter-active,
-.notify-fade-leave-active {
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
-
-.notify-fade-enter-from,
-.notify-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
-
-.tree-backend-status {
-  --m3e-text-button-label-text-color: var(--text-tertiary);
-  width: 100%;
-}
-
-.tree-backend-status.has-update {
-  max-width: calc(100% - 36px);
-}
-
-.tree-status-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tree-loading-indicator {
-  --m3e-loading-indicator-container-size: 1.4rem;
-  --m3e-loading-indicator-size: 1.4rem;
-  flex-shrink: 0;
 }
 </style>

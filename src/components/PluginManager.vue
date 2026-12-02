@@ -6,6 +6,8 @@ import {
   plugins,
   scanPlugins,
   togglePlugin,
+  uninstallPlugin,
+  type InstalledPlugin,
 } from '../utils/pluginManager';
 import { addBackendTask, removeBackendTask } from '../utils/backendTasks';
 
@@ -23,6 +25,7 @@ const { t, tf } = useI18n();
 const filterQuery = ref('');
 const importError = ref('');
 const isScanning = ref(false);
+const pendingRemoval = ref<InstalledPlugin | null>(null);
 
 const filteredPlugins = computed(() => {
   const q = filterQuery.value.trim().toLowerCase();
@@ -30,7 +33,7 @@ const filteredPlugins = computed(() => {
   return plugins.value.filter(
     (p) =>
       p.manifest.name.toLowerCase().includes(q) ||
-      p.manifest.description.toLowerCase().includes(q)
+      (p.manifest.description || '').toLowerCase().includes(q)
   );
 });
 
@@ -47,7 +50,9 @@ const handleScanPlugins = async () => {
   try {
     const result = await scanPlugins();
     if (result.ok) {
-      emit('show-toast', tf('pluginScanned', { count: result.count }));
+      emit('show-toast', result.skipped > 0
+        ? tf('pluginScannedWithSkipped', { count: result.count, skipped: result.skipped })
+        : tf('pluginScanned', { count: result.count }));
     } else {
       const msg = tf('pluginScanFailed', { error: result.error || '' });
       importError.value = msg;
@@ -62,6 +67,20 @@ const handleScanPlugins = async () => {
 
 const handleToggle = (id: string, enabled: boolean) => {
   togglePlugin(id, enabled);
+};
+
+const requestRemove = (plugin: InstalledPlugin) => {
+  pendingRemoval.value = plugin;
+};
+
+// 只从列表移除，插件文件夹保留在工作区，后续可再次扫描添加
+const confirmRemove = () => {
+  const plugin = pendingRemoval.value;
+  if (!plugin) return;
+  if (uninstallPlugin(plugin.manifest.id)) {
+    emit('show-toast', tf('pluginUninstalled', { name: plugin.manifest.name }));
+  }
+  pendingRemoval.value = null;
 };
 </script>
 
@@ -80,13 +99,17 @@ const handleToggle = (id: string, enabled: boolean) => {
       <p v-if="importError" class="plugin-import-error">{{ importError }}</p>
 
       <div class="plugin-list-section">
-        <m3e-list v-if="filteredPlugins.length > 0" class="plugin-m3e-list">
+        <m3e-list v-if="filteredPlugins.length > 0" variant="segmented">
           <m3e-list-item v-for="p in filteredPlugins" :key="p.manifest.id">
+            <span slot="overline">v{{ p.manifest.version }}</span>
             <span slot="leading" class="material-symbols-rounded">{{ p.manifest.icon || 'extension' }}</span>
             {{ p.manifest.name }}
             <span slot="supporting-text">{{ p.manifest.description }}</span>
             <div slot="trailing" class="plugin-item-actions">
-              <span class="plugin-version">v{{ p.manifest.version }}</span>
+              <m3e-icon-button variant="standard" size="extra-small" :title="t('pluginRemove')"
+                :disabled="isScanning" @click="requestRemove(p)">
+                <span class="material-symbols-rounded">delete</span>
+              </m3e-icon-button>
               <m3e-switch :checked="p.enabled" :disabled="isScanning" @change="(e: Event) => handleToggle(p.manifest.id, !!(e.target as any).checked)" />
             </div>
           </m3e-list-item>
@@ -101,6 +124,18 @@ const handleToggle = (id: string, enabled: boolean) => {
         {{ t('pluginScan') }}
       </m3e-button>
       <m3e-button variant="filled" size="small" @click="emit('closed')">{{ t('closeTitle') }}</m3e-button>
+    </div>
+  </m3e-dialog>
+
+  <m3e-dialog :open="!!pendingRemoval" @cancel="pendingRemoval = null" @closed="pendingRemoval = null">
+    <span slot="header" class="m3e-dialog-title-row">
+      <span class="material-symbols-rounded m3e-dialog-icon is-danger">extension_off</span>
+      <span class="m3e-dialog-title">{{ t('pluginRemoveTitle') }}</span>
+    </span>
+    <p class="plugin-remove-desc">{{ tf('pluginRemoveConfirm', { name: pendingRemoval?.manifest.name || '' }) }}</p>
+    <div slot="actions" class="m3e-dialog-actions">
+      <m3e-button variant="text" size="small" @click="pendingRemoval = null">{{ t('cancel') }}</m3e-button>
+      <m3e-button variant="filled" size="small" @click="confirmRemove">{{ t('pluginRemove') }}</m3e-button>
     </div>
   </m3e-dialog>
 </template>
@@ -134,10 +169,6 @@ const handleToggle = (id: string, enabled: boolean) => {
   gap: 4px;
 }
 
-.plugin-m3e-list {
-  --m3e-list-item-container-shape: 24px;
-}
-
 .plugin-item-actions {
   display: flex;
   align-items: center;
@@ -166,6 +197,17 @@ const handleToggle = (id: string, enabled: boolean) => {
 .m3e-dialog-icon {
   font-size: 1.25rem;
   color: var(--primary);
+}
+
+.m3e-dialog-icon.is-danger {
+  color: var(--error);
+}
+
+.plugin-remove-desc {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
 }
 
 .m3e-dialog-title {

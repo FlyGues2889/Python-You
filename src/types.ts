@@ -74,6 +74,8 @@ export interface AppConfig {
   autoSave: boolean;
   showLineNumbers: boolean;
   codeTheme?: string;
+  /** 界面文字与边框的对比度等级（低为当前默认样式） */
+  contrastLevel?: 'low' | 'medium' | 'high';
   enableWheelZoom?: boolean;
   autoPairQuotes?: boolean;
   demoMode?: boolean;

@@ -55,7 +55,6 @@ const currentThemeClass = computed(() => {
 
 <style scoped>
 .editor-preview-container {
-  border: 1px solid var(--border-color-muted);
   border-radius: 12px;
   overflow: hidden;
   margin: 12px 16px 16px 16px;

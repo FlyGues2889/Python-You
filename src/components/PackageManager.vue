@@ -387,7 +387,7 @@ const handleUninstall = async (pkgName: string) => {
             <span>{{ t('pkgListLoading') }}</span>
           </div>
           <template v-else>
-            <m3e-list v-if="recentPackages.length > 0" class="pkg-m3e-list">
+            <m3e-list v-if="recentPackages.length > 0" variant="segmented">
               <m3e-list-item v-for="pkg in recentPackages" :key="pkg.name">
                 <span slot="leading" class="material-symbols-rounded">extension</span>
                 {{ pkg.name }}
@@ -417,7 +417,7 @@ const handleUninstall = async (pkgName: string) => {
             <span>{{ t('pkgListLoading') }}</span>
           </div>
           <template v-else>
-            <m3e-list v-if="availablePackages.length > 0" class="pkg-m3e-list">
+            <m3e-list v-if="availablePackages.length > 0" variant="segmented">
               <m3e-list-item v-for="pkg in availablePackages" :key="pkg.name">
                 <span slot="leading" class="material-symbols-rounded">extension</span>
                 {{ pkg.name }}
@@ -453,7 +453,7 @@ const handleUninstall = async (pkgName: string) => {
             <span>{{ t('pkgListLoading') }}</span>
           </div>
           <template v-else>
-            <m3e-list v-if="installedPackages.length > 0" class="pkg-m3e-list">
+            <m3e-list v-if="installedPackages.length > 0" variant="segmented">
               <m3e-list-item v-for="pkg in installedPackages" :key="pkg.name">
                 <span slot="leading" class="material-symbols-rounded">extension</span>
                 {{ pkg.name }}
@@ -577,11 +577,6 @@ const handleUninstall = async (pkgName: string) => {
   font-size: 0.75rem;
   font-weight: 500;
   color: var(--text-tertiary);
-}
-
-/* m3e-list 列表：行间距与卡片圆角统一由组件库绘制；已安装组 selected 高亮 */
-.pkg-m3e-list {
-  --m3e-list-item-container-shape: 24px;
 }
 
 .empty-category-hint {

@@ -25,17 +25,17 @@ export const refStage1: TutorialStage = {
                 ['%', '7 % 2 → 1', '取余数'],
                 ['**', '2 ** 10 → 1024', '幂运算'],
                 ['+= -= *= /=', 'a += 1', '运算后赋值；另有 //= %= **='],
-                [':=', 'if (n := len(a)) > 2:', '海象运算符：赋值并返回该值（3.8+）']
+                [':=', '`if (n := len(a)) > 2:`', '海象运算符：赋值并返回该值（3.8+）']
               ]
             }
           },
           {
-            text: '比较与逻辑运算符（结果都是 True / False）：',
+            text: '比较与逻辑运算符（结果都是 `True` / `False`）：',
             table: {
               headers: ['运算符', '写法示例', '说明'],
               rows: [
-                ['== !=', 'a == b', '相等 / 不相等（比较值）'],
-                ['> < >= <=', 'a >= b', '大小比较（可用于字符串、列表按字典序）'],
+                ['== !=', '`a == b`', '相等 / 不相等（比较值）'],
+                ['> < >= <=', '`a >= b`', '大小比较（可用于字符串、列表按字典序）'],
                 ['is / is not', 'a is None', '是否是同一个对象（判断 None 一律用 is）'],
                 ['in / not in', 'x in [1, 2]', '成员检测：元素在容器 / 字符串里'],
                 ['and or not', 'a and b', '逻辑与 / 或 / 非，支持短路求值']
@@ -68,7 +68,7 @@ export const refStage1: TutorialStage = {
       kind: 'reference',
       summary: '关键字是 Python 的「规定动作」，37 个词先混个眼熟。',
       content: {
-        overview: '关键字（Keywords）是 Python 预留的特殊单词，比如 if、for、while、def。它们有固定的语法含义，不能拿来当变量名或函数名。按下方分类合计共有 37 个。',
+        overview: '关键字（Keywords）是 Python 预留的特殊单词，比如 `if`、`for`、`while`、`def`。它们有固定的语法含义，不能拿来当变量名或函数名。按下方分类合计共有 37 个。',
         sections: [
           {
             text: '通过 `import keyword; print(keyword.kwlist)` 可实时获取完整列表，按功能分类如下：',
@@ -90,7 +90,7 @@ export const refStage1: TutorialStage = {
             }
           },
           {
-            text: '关键字是 Python 保留词，不能当变量名；常用关键字：if、for、while、def、return、import、class；用 `keyword.kwlist` 可以查看全部 37 个。'
+            text: '关键字是 Python 保留词，不能当变量名；常用关键字：`if`、`for`、`while`、`def`、`return`、`import`、`class`；用 `keyword.kwlist` 可以查看全部 37 个。'
           }
         ]
       }
@@ -102,7 +102,7 @@ export const refStage1: TutorialStage = {
       kind: 'reference',
       summary: '内建函数是 Python 自带的「常用工具」，开箱即用。',
       content: {
-        overview: '内置函数（Built-in Functions）是 Python 启动时就准备好的工具函数，不用 import 直接用，比如 print()、len()、int()、max()。',
+        overview: '内置函数（Built-in Functions）是 Python 启动时就准备好的工具函数，不用 `import` 直接用，比如 `print()`、`len()`、`int()`、`max()`。',
         sections: [
           {
             text: '按功能领域分类整理最常用的内置函数：',
@@ -126,7 +126,7 @@ export const refStage1: TutorialStage = {
             text: '安全警告：`eval()` 和 `exec()` 会把字符串当作 Python 代码直接执行。不要对不可信输入使用，有代码注入风险——只要字符串来自用户、文件或网络，攻击者就可以借它执行任意代码。学习调试时只在自己写死的字符串上使用。'
           },
           {
-            text: 'print() 输出、len() 长度、type() 查类型、int()/str() 转换、max()/min() 求最值；全部内置函数用 `dir(builtins)` 或 `help()` 查看。'
+            text: '`print()` 输出、`len()` 长度、`type()` 查类型、`int()` / `str()` 转换、`max()` / `min()` 求最值；全部内置函数用 `dir(builtins)` 或 `help()` 查看。'
           }
         ]
       }
@@ -138,7 +138,7 @@ export const refStage1: TutorialStage = {
       kind: 'reference',
       summary: '报错信息里的异常名在这里查：是什么错、通常由什么引起。',
       content: {
-        overview: '程序报错时，最后一行给出异常类型和说明。所有内建异常都继承自 BaseException，平时捕获用的是它的子类 Exception。下表按出现频率列出常见异常。',
+        overview: '程序报错时，最后一行给出异常类型和说明。所有内建异常都继承自 `BaseException`，平时捕获用的是它的子类 `Exception`。下表按出现频率列出常见异常。',
         sections: [
           {
             text: '最常遇到的异常：',
@@ -148,24 +148,24 @@ export const refStage1: TutorialStage = {
                 ['SyntaxError', '代码写法不合法，如括号没闭合、缺冒号', '按提示行号改语法，无法被 try 捕获'],
                 ['IndentationError', '缩进不一致或多/少空格', '统一用 4 个空格，检查报错行的上一行'],
                 ['NameError', '用了未定义的变量或函数名', '检查拼写、是否忘记赋值或 import'],
-                ['TypeError', '类型不匹配，如 "1" + 1', '先转换类型：int("1") + 1'],
-                ['ValueError', '类型对但值不对，如 int("abc")', '校验输入内容，或改用带默认值的转换'],
-                ['KeyError', '字典取了不存在的键', '用 dict.get(key, 默认值) 或先 in 判断'],
+                ['TypeError', '类型不匹配，如 "1" + 1', '先转换类型：`int("1")` + 1'],
+                ['ValueError', '类型对但值不对，如 `int("abc")`', '校验输入内容，或改用带默认值的转换'],
+                ['KeyError', '字典取了不存在的键', '用 `dict.get(key, 默认值)` 或先 in 判断'],
                 ['IndexError', '列表下标越界', '检查长度，或用切片 / 负索引'],
                 ['AttributeError', '对象没有这个属性或方法', '检查对象类型与方法名拼写'],
                 ['ZeroDivisionError', '除以 0 或取余 0', '计算前判断分母是否为 0'],
-                ['FileNotFoundError', '打开不存在的文件', '先检查路径，或用 os.path.exists 判断'],
+                ['FileNotFoundError', '打开不存在的文件', '先检查路径，或用 `os.path.exists` 判断'],
                 ['ModuleNotFoundError', 'import 了未安装的模块', 'pip install 对应包，或检查模块名'],
                 ['ImportError', '模块存在但导入的成员不存在', '检查 from … import 的成员名'],
                 ['PermissionError', '没有权限读写目标文件', '换路径、以管理员运行或检查文件占用'],
-                ['UnicodeDecodeError', '解码文本时编码不符', 'open(..., encoding="utf-8") 明确指定编码'],
-                ['json.JSONDecodeError', 'JSON 字符串解析失败（ValueError 子类）', '先校验字符串，或用 try 包住解析'],
+                ['UnicodeDecodeError', '解码文本时编码不符', '`open(..., encoding="utf-8")` 明确指定编码'],
+                ['`json.JSONDecodeError`', 'JSON 字符串解析失败（ValueError 子类）', '先校验字符串，或用 try 包住解析'],
                 ['KeyboardInterrupt', '用户按 Ctrl+C 中断程序', '一般不必捕获，交给程序退出']
               ]
             }
           },
           {
-            text: '异常层级（常用部分）：BaseException → Exception → （ArithmeticError → ZeroDivisionError、LookupError → IndexError / KeyError、OSError → FileNotFoundError / PermissionError、ValueError → UnicodeError）。捕获时优先写具体异常名，最后才用 `except Exception` 兜底。'
+            text: '异常层级（常用部分）：`BaseException` → `Exception` → （`ArithmeticError` → `ZeroDivisionError`、`LookupError` → `IndexError` / `KeyError`、`OSError` → `FileNotFoundError` / `PermissionError`、`ValueError` → `UnicodeError`）。捕获时优先写具体异常名，最后才用 `except Exception` 兜底。'
           }
         ]
       }

@@ -1,15 +1,18 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
-import { type TutorialStage, type TutorialTopic } from './tutorialData';
-import { getTopicQuizScore, type QuizScore } from './quizData';
+import { getTutorialSeries, type TutorialSeries, type TutorialStage, type TutorialTopic } from './tutorialData';
+import { getTopicQuiz, getTopicQuizScore, type QuizScore } from './quizData';
 import { useI18n } from '../../utils/i18n';
-import { paneScroller } from '../../utils/contentPane';
+import { useScrollbarWidthVar } from '../../utils/scrollbarGutter';
 import TutorSearchResults from './TutorSearchResults.vue';
+import type { TopicTarget } from './searchIndex';
 
 const { t, tf } = useI18n();
 
 // 树列表的滚动容器（用于把当前主题滚进视野，见 scrollToActiveTopic）
 const treeListRef = ref<HTMLElement | null>(null);
+
+useScrollbarWidthVar(treeListRef, '--tree-scrollbar-width');
 
 const props = defineProps<{
   activeTopicId: string;
@@ -18,14 +21,21 @@ const props = defineProps<{
   quizStats?: Record<string, { correct: number; total: number }>;
   /** 当前系列下的阶段（由 TutorialView 传入，目录只展示该系列） */
   stages?: TutorialStage[];
-  seriesTitle?: string;
+  /** 当前系列 id：顶部下拉框用来标记选中项 */
+  seriesId?: string;
   /** 'quiz' = 侧栏改列该系列的测验目录（做题时用），默认列文章目录 */
   mode?: 'article' | 'quiz';
 }>();
 
 const emit = defineEmits<{
   (e: 'select-topic', topicId: string): void;
+  /** 搜索结果：带上小节/表格行位置，打开后由正文滚动到对应条目 */
+  (e: 'open-topic', target: TopicTarget): void;
   (e: 'open-quiz', topicId: string): void;
+  /** 顶部「测验」视图切换：打开本系列的测验目录 */
+  (e: 'open-quiz-directory'): void;
+  /** 顶部下拉框：切换到另一个板块（系列） */
+  (e: 'select-series', seriesId: string): void;
   (e: 'toggle-collapse'): void;
   (e: 'back-to-tutorial'): void;
 }>();
@@ -38,6 +48,17 @@ const quizDone = (topicId: string): boolean => {
 };
 
 const stages = computed<TutorialStage[]>(() => props.stages || []);
+
+// 顶部的板块选择：列出所有已有内容的系列（未编写内容的系列不出现）
+const seriesOptions = computed<TutorialSeries[]>(() =>
+  getTutorialSeries().filter(series => series.stages.length > 0)
+);
+
+const onSeriesSelect = (e: Event) => {
+  const seriesId = (e.target as HTMLElement & { value?: string }).value;
+  if (!seriesId || seriesId === props.seriesId) return;
+  emit('select-series', seriesId);
+};
 
 // FR-6.6 全局学习进度：课程主题总数 / 已完成数（数据由父级传入，仅统计仍在目录中的主题）
 const allTopicIds = computed(() => {
@@ -94,8 +115,46 @@ const quizTotalCount = computed(() =>
   quizStages.value.reduce((acc, { rows }) => acc + rows.length, 0)
 );
 
-// 本系列有没有测验（quizStages 已排除参考手册主题）
-const hasQuizzes = computed(() => quizStages.value.length > 0);
+// 文章目录行尾的测验入口：只给真正有题目的主题显示
+const quizTopicIds = computed(() => {
+  const ids = new Set<string>();
+  for (const stage of stages.value) {
+    for (const topic of stage.topics || []) {
+      if (getTopicQuiz(topic.id)) ids.add(topic.id);
+    }
+    for (const sub of stage.subcategories || []) {
+      for (const topic of sub.topics) {
+        if (getTopicQuiz(topic.id)) ids.add(topic.id);
+      }
+    }
+  }
+  return ids;
+});
+
+// 本系列至少有一道课后测验，才显示「文章 / 测验」切换
+const hasQuizzes = computed(() => quizTopicIds.value.size > 0);
+
+const switchView = (view: 'article' | 'quiz') => {
+  // 搜索视图占据整个列表区，此时切到测验没有意义，也会把结果挤掉
+  if (view === 'quiz' && isSearching.value) return;
+  if (view === 'article' && isQuizMode.value) {
+    emit('back-to-tutorial');
+  } else if (view === 'quiz' && !isQuizMode.value) {
+    emit('open-quiz-directory');
+  }
+};
+
+// 单选按钮组：点已选中项会取消选中，强制恢复当前项，保持始终有一项选中
+const onViewChange = (e: Event) => {
+  const btn = e.target as HTMLElement & { selected?: boolean };
+  const view = btn.dataset.view as 'article' | 'quiz' | undefined;
+  if (!view) return;
+  if (!btn.selected) {
+    btn.selected = view === 'quiz' ? isQuizMode.value : !isQuizMode.value;
+    return;
+  }
+  switchView(view);
+};
 
 // 本系列有没有「可标完成」的主题（参考手册整册 kind: 'reference'，不标完成）
 const hasCompletableTopics = computed(() =>
@@ -107,33 +166,15 @@ const openQuiz = (topicId: string) => {
   emit('open-quiz', topicId);
 };
 
-// 键盘可达（无障碍）：Enter/Space 与点击同效
-const onQuizKeydown = (e: KeyboardEvent, topicId: string) => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  e.preventDefault();
-  openQuiz(topicId);
-};
-
-// 测验目录的搜索：阶段名命中就整段保留，否则只留标题命中的测验
-const filteredQuizStages = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase();
-  if (!q) return quizStages.value;
-  return quizStages.value
-    .map(({ stage, rows }) => ({
-      stage,
-      rows: stage.title.toLowerCase().includes(q)
-        ? rows
-        : rows.filter(topic => topic.title.toLowerCase().includes(q))
-    }))
-    .filter(item => item.rows.length > 0);
-});
-
+// 搜索结果里选中一条：清空输入回到目录（搜索视图只在输入时占据列表区），再跳到该主题
 const searchQuery = ref('');
 
-// 搜索结果里选中一条：清空输入回到目录（搜索视图只在输入时占据列表区），再跳到该主题
-const onOpenSearchResult = (topicId: string) => {
+// 搜索期间禁用「测验」切换：列表区已被结果占满，切过去看不到测验内容
+const isSearching = computed(() => searchQuery.value.trim().length > 0);
+
+const onOpenSearchResult = (target: TopicTarget) => {
   searchQuery.value = '';
-  emit('select-topic', topicId);
+  emit('open-topic', target);
 };
 
 // 阶段/子分类的展开状态。
@@ -166,31 +207,26 @@ const isStageOpen = (stageId: string): boolean => {
 const isSubOpen = (subId: string): boolean =>
   !!searchQuery.value || !collapsedSubs.value[subId];
 
-const toggleStage = (stageId: string) => {
-  collapsedStages.value[stageId] = isStageOpen(stageId);
+// 展开状态由组件内部先切换；事件回来时只在和当前折叠状态不一致时同步，
+// 避免搜索/定位触发的程序化展开被当成一次用户点击再翻回去。
+const onStageOpening = (stageId: string) => {
+  if (isSearching.value) return;
+  if (!isStageOpen(stageId)) collapsedStages.value[stageId] = false;
 };
 
-const toggleSub = (subId: string) => {
-  collapsedSubs.value[subId] = isSubOpen(subId);
+const onStageClosing = (stageId: string) => {
+  if (isSearching.value) return;
+  if (isStageOpen(stageId)) collapsedStages.value[stageId] = true;
 };
 
-// 键盘可达（无障碍）：Enter/Space 激活与点击相同的操作
-const onStageKeydown = (e: KeyboardEvent, stageId: string) => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  e.preventDefault();
-  toggleStage(stageId);
+const onSubOpening = (subId: string) => {
+  if (isSearching.value) return;
+  if (!isSubOpen(subId)) collapsedSubs.value[subId] = false;
 };
 
-const onSubKeydown = (e: KeyboardEvent, subId: string) => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  e.preventDefault();
-  toggleSub(subId);
-};
-
-const onTopicKeydown = (e: KeyboardEvent, topicId: string) => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  e.preventDefault();
-  emit('select-topic', topicId);
+const onSubClosing = (subId: string) => {
+  if (isSearching.value) return;
+  if (isSubOpen(subId)) collapsedSubs.value[subId] = true;
 };
 
 // Locate active topic in catalog
@@ -214,9 +250,8 @@ const scrollToActiveTopic = () => {
 
   nextTick(() => {
     setTimeout(() => {
-      const list = treeListRef.value;
-      const activeEl = list?.querySelector<HTMLElement>('.topic-item.is-active');
-      const sc = paneScroller(list);
+      const sc = treeListRef.value;
+      const activeEl = sc?.querySelector<HTMLElement>('.topic-item.is-active');
       if (!activeEl || !sc) return;
       // 只滚侧栏自己的滚动容器：scrollIntoView 会连带滚动所有可滚动祖先（含
       // overflow:hidden 的布局容器），把整块视图顶上去、裁掉面板上圆角
@@ -297,19 +332,143 @@ const filteredStages = computed(() => {
     </div>
 
     <div v-if="!collapsed" class="tree-content">
-      <!-- Header：面包屑（当前系列 [ / 测验 ]）。
+      <!-- Header：板块下拉框（切换后进入该系列上次读到的文章）。
            不放「学习」那一级：侧栏只有 280px，长系列名（如「爬虫和数据分析」）再加一级
            就会被挤掉半截；首页入口在正文与测验页各自的面包屑里都有，不缺这一处。
            测验目录入口已移到学习首页的系列卡片上，这里不再重复放置。 -->
       <div class="tree-header">
-        <m3e-breadcrumb class="tree-breadcrumb density-3">
-          <m3e-breadcrumb-item :class="{ 'is-link': isQuizMode }"
-            @click="isQuizMode && emit('back-to-tutorial')">{{ seriesTitle || t('tutorialCatalog')
-            }}</m3e-breadcrumb-item>
-          <m3e-breadcrumb-item v-if="isQuizMode" disabled>{{ t('quizShort') }}</m3e-breadcrumb-item>
-        </m3e-breadcrumb>
+        {{ t('tutorUrl') }}
+        <m3e-select class="series-select density-3" :value="seriesId || ''" @change="onSeriesSelect">
+          <m3e-option v-for="series in seriesOptions" :key="series.id" :value="series.id"
+            :selected="series.id === seriesId">{{ series.title }}</m3e-option>
+        </m3e-select>
       </div>
 
+      <!-- Search Input -->
+      <div class="search-box">
+        <m3e-search-bar class="tree-search-bar" clearable @clear="searchQuery = ''">
+          <span slot="leading" class="material-symbols-rounded">search</span>
+          <input slot="input" v-model="searchQuery" :placeholder="t('tutorialSearchPlaceholder')" />
+        </m3e-search-bar>
+      </div>
+
+      <m3e-button-group v-if="hasQuizzes" variant="connected" size="small" class="view-switch density-2">
+        <m3e-button toggle variant="tonal" shape="square" size="small" data-view="article"
+          :selected="!isQuizMode" @change="onViewChange">
+          <span class="material-symbols-rounded" slot="icon">article</span>
+          {{ t('viewArticles') }}
+        </m3e-button>
+        <m3e-button toggle variant="tonal" shape="square" size="small" data-view="quiz"
+          :selected="isQuizMode" :disabled="isSearching" @change="onViewChange">
+          <span class="material-symbols-rounded" slot="icon">fact_check</span>
+          {{ t('quizShort')}}
+          </m3e-button>
+      </m3e-button-group>
+
+      <!-- Tree Items List -->
+      <div ref="treeListRef" class="tree-nodes-scroll">
+        <!-- 搜索视图：文章与测验视图里都优先显示，输入即列命中（函数 / 方法 / API 与主题） -->
+        <TutorSearchResults v-if="searchQuery.trim()" :query="searchQuery" @open-topic="onOpenSearchResult" />
+
+        <m3e-action-list v-else class="tree-action-list">
+          <!-- 测验目录：做题时侧栏列本系列的测验（点一行直接换题） -->
+          <template v-if="isQuizMode">
+            <m3e-expandable-list-item v-for="({ stage, rows }) in quizStages" :key="stage.id" class="stage-item"
+              :open="isStageOpen(stage.id)" @opening="onStageOpening(stage.id)"
+              @closing="onStageClosing(stage.id)">
+              <span slot="leading" class="material-symbols-rounded-fill">folder</span>
+              <span class="stage-title-text">{{ stage.title }}</span>
+
+              <div slot="items" class="topic-items">
+                <m3e-list-action v-for="topic in rows" :key="topic.id" class="topic-item"
+                  :class="{ 'is-active': activeTopicId === topic.id }"
+                  :disabled="getScore(topic.id).total === 0" @click="openQuiz(topic.id)">
+                  <span slot="leading" class="material-symbols-rounded">fact_check</span>
+                  <span class="topic-title-text">{{ topic.title }}</span>
+                  <span slot="trailing" class="quiz-score-chip"
+                    :class="{ 'chip-none': getScore(topic.id).total === 0, 'chip-done': getScore(topic.id).total > 0 && getScore(topic.id).correct === getScore(topic.id).total }">
+                    <template v-if="getScore(topic.id).total === 0">{{ t('scoreNone') }}</template>
+                    <template v-else>
+                      <span v-if="getScore(topic.id).correct === getScore(topic.id).total"
+                        class="material-symbols-rounded chip-icon">check_circle</span>
+                      {{ getScore(topic.id).correct }}/{{ getScore(topic.id).total }}
+                    </template>
+                  </span>
+                </m3e-list-action>
+              </div>
+            </m3e-expandable-list-item>
+
+            <div v-if="quizStages.length === 0" class="empty-search-notice">
+              {{ t('noTutorialMatch') }}
+            </div>
+          </template>
+
+          <!-- 文章目录 -->
+          <template v-else>
+            <m3e-expandable-list-item v-for="stage in filteredStages" :key="stage.id" class="stage-item"
+              :open="isStageOpen(stage.id)" @opening="onStageOpening(stage.id)"
+              @closing="onStageClosing(stage.id)">
+              <span slot="leading" class="material-symbols-rounded-fill">folder</span>
+              <span class="stage-title-text">{{ stage.title }}</span>
+
+              <div slot="items" class="topic-items">
+                <!-- Stage Level Topics -->
+                <m3e-list-action v-for="topic in stage.topics" :key="topic.id" class="topic-item"
+                  :class="{ 'is-active': activeTopicId === topic.id }" @click="emit('select-topic', topic.id)">
+                  <span slot="leading"
+                    :class="activeTopicId === topic.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">article</span>
+                  <span class="topic-title-text">{{ topic.title }}</span>
+                  <div v-if="completedTopics?.has(topic.id) || quizTopicIds.has(topic.id)" slot="trailing"
+                    class="topic-trailing">
+                    <span v-if="completedTopics?.has(topic.id)"
+                      class="material-symbols-rounded completed-check">check_circle</span>
+                    <button v-if="quizTopicIds.has(topic.id)" type="button" class="quiz-entry-btn"
+                      :class="{ 'is-done': quizDone(topic.id) }"
+                      :title="quizDone(topic.id) ? t('quizDoneTitle') : t('completeQuizTitle')"
+                      @click.stop.prevent="openQuiz(topic.id)">
+                      <span :class="quizDone(topic.id) ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">{{ quizDone(topic.id) ? 'done_all' : 'quiz' }}</span>
+                    </button>
+                  </div>
+                </m3e-list-action>
+
+                <!-- Subcategories (e.g. Matplotlib) -->
+                <m3e-expandable-list-item v-for="sub in stage.subcategories" :key="sub.id" class="subcat-item"
+                  :open="isSubOpen(sub.id)" @opening="onSubOpening(sub.id)" @closing="onSubClosing(sub.id)">
+                  <span slot="leading" class="material-symbols-rounded-fill">folder_special</span>
+                  <span class="subcat-title-text">{{ sub.title }}</span>
+
+                  <div slot="items" class="topic-items">
+                    <m3e-list-action v-for="topic in sub.topics" :key="topic.id" class="topic-item"
+                      :class="{ 'is-active': activeTopicId === topic.id }"
+                      @click="emit('select-topic', topic.id)">
+                      <span slot="leading"
+                        :class="activeTopicId === topic.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">article</span>
+                      <span class="topic-title-text">{{ topic.title }}</span>
+                      <div v-if="completedTopics?.has(topic.id) || quizTopicIds.has(topic.id)" slot="trailing"
+                        class="topic-trailing">
+                        <span v-if="completedTopics?.has(topic.id)"
+                          class="material-symbols-rounded completed-check">check_circle</span>
+                        <button v-if="quizTopicIds.has(topic.id)" type="button" class="quiz-entry-btn"
+                          :class="{ 'is-done': quizDone(topic.id) }"
+                          :title="quizDone(topic.id) ? t('quizDoneTitle') : t('completeQuizTitle')"
+                          @click.stop.prevent="openQuiz(topic.id)">
+                          <span class="material-symbols-rounded">{{ quizDone(topic.id) ? 'done_all' : 'quiz' }}</span>
+                        </button>
+                      </div>
+                    </m3e-list-action>
+                  </div>
+                </m3e-expandable-list-item>
+              </div>
+            </m3e-expandable-list-item>
+
+            <div v-if="filteredStages.length === 0" class="empty-search-notice">
+              {{ t('noTutorialMatch') }}
+            </div>
+          </template>
+        </m3e-action-list>
+      </div>
+
+      
       <!-- 进度：文章目录看完成篇数 + 测验平均分；测验目录看已通过的测验数。
            参考手册整册是查阅材料：标不了完成、也没有测验，两个卡片都不出现 -->
       <div v-if="isQuizMode || hasCompletableTopics || hasQuizzes" class="progress-summary">
@@ -332,142 +491,6 @@ const filteredStages = computed(() => {
           </span>
         </template>
       </div>
-
-      <!-- Search Input -->
-      <div class="search-box">
-        <m3e-search-bar class="tree-search-bar" clearable @clear="searchQuery = ''">
-          <span slot="leading" class="material-symbols-rounded">search</span>
-          <input slot="input" v-model="searchQuery" :placeholder="t('tutorialSearchPlaceholder')" />
-        </m3e-search-bar>
-      </div>
-
-      <!-- Tree Items List -->
-      <m3e-content-pane ref="treeListRef" class="tree-nodes-list">
-        <!-- 测验目录：做题时侧栏列本系列的测验（点一行直接换题），行结构与文章目录一致便于复用样式 -->
-        <template v-if="isQuizMode">
-          <div v-for="({ stage, rows }) in filteredQuizStages" :key="stage.id" class="stage-block">
-            <div class="stage-header-item" role="button" tabindex="0" @click="toggleStage(stage.id)"
-              @keydown="onStageKeydown($event, stage.id)">
-              <span class="material-symbols-rounded folder-arrow"
-                :class="{ 'is-open': isStageOpen(stage.id) }">
-                chevron_right
-              </span>
-              <span class="material-symbols-rounded-fill folder-icon">folder</span>
-              <span class="stage-title-text">{{ stage.title }}</span>
-            </div>
-
-            <Transition name="expand">
-              <div v-if="isStageOpen(stage.id)" class="topic-group">
-                <div v-for="topic in rows" :key="topic.id" class="topic-item" role="button" tabindex="0"
-                  :class="{ 'is-active': activeTopicId === topic.id, 'is-disabled': getScore(topic.id).total === 0 }"
-                  @click="openQuiz(topic.id)" @keydown="onQuizKeydown($event, topic.id)">
-                  <span class="material-symbols-rounded topic-icon">fact_check</span>
-                  <span class="topic-title-text">{{ topic.title }}</span>
-                  <span v-if="getScore(topic.id).total === 0" class="quiz-score-chip chip-none">
-                    {{ t('scoreNone') }}
-                  </span>
-                  <span v-else-if="getScore(topic.id).correct === getScore(topic.id).total"
-                    class="quiz-score-chip chip-done" :title="t('quizDoneTitle')">
-                    <span class="material-symbols-rounded">check_circle</span>
-                    {{ getScore(topic.id).correct }}/{{ getScore(topic.id).total }}
-                  </span>
-                  <span v-else class="quiz-score-chip">
-                    {{ getScore(topic.id).correct }}/{{ getScore(topic.id).total }}
-                  </span>
-                </div>
-              </div>
-            </Transition>
-          </div>
-
-          <div v-if="filteredQuizStages.length === 0" class="empty-search-notice">
-            {{ t('noTutorialMatch') }}
-          </div>
-        </template>
-
-        <!-- 搜索视图：输入即列命中（函数 / 方法 / API 与主题），点一条跳过去 -->
-        <TutorSearchResults v-else-if="searchQuery.trim()" :query="searchQuery" @open-topic="onOpenSearchResult" />
-
-        <template v-else>
-        <div v-for="stage in filteredStages" :key="stage.id" class="stage-block">
-          <!-- Stage Header Folder -->
-          <div class="stage-header-item" role="button" tabindex="0" @click="toggleStage(stage.id)"
-            @keydown="onStageKeydown($event, stage.id)">
-            <span class="material-symbols-rounded folder-arrow"
-              :class="{ 'is-open': isStageOpen(stage.id) }">
-              chevron_right
-            </span>
-            <span class="material-symbols-rounded-fill folder-icon">folder</span>
-            <span class="stage-title-text">{{ stage.title }}</span>
-          </div>
-
-          <!-- Stage Level Topics -->
-          <Transition name="expand">
-            <div v-if="isStageOpen(stage.id) && stage.topics" class="topic-group">
-              <div v-for="topic in stage.topics" :key="topic.id" class="topic-item" role="button" tabindex="0"
-                :class="{ 'is-active': activeTopicId === topic.id }" @click="emit('select-topic', topic.id)"
-                @keydown="onTopicKeydown($event, topic.id)">
-                <span :class="[
-                  activeTopicId === topic.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded',
-                  'topic-icon'
-                ]">
-                  article
-                </span>
-                <span class="topic-title-text">{{ topic.title }}</span>
-                <span v-if="completedTopics?.has(topic.id)"
-                  class="material-symbols-rounded completed-check">check_circle</span>
-                <span v-if="quizStats?.[topic.id]?.total > 0" class="material-symbols-rounded quiz-state-icon"
-                  :class="{ 'is-done': quizDone(topic.id) }"
-                  :title="quizDone(topic.id) ? t('quizDoneTitle') : t('quizNotDoneTitle')">{{
-                    quizDone(topic.id) ? 'done_all' : 'quiz' }}</span>
-              </div>
-            </div>
-          </Transition>
-
-          <!-- Subcategories (e.g. Matplotlib) -->
-          <Transition name="expand">
-            <div v-if="isStageOpen(stage.id) && stage.subcategories" class="subcat-group">
-              <div v-for="sub in stage.subcategories" :key="sub.id" class="subcat-block">
-                <div class="subcat-header-item" role="button" tabindex="0" @click="toggleSub(sub.id)"
-                  @keydown="onSubKeydown($event, sub.id)">
-                  <span class="material-symbols-rounded folder-arrow"
-                    :class="{ 'is-open': isSubOpen(sub.id) }">
-                    chevron_right
-                  </span>
-                  <span class="material-symbols-rounded-fill folder-icon">folder_special</span>
-                  <span class="subcat-title-text">{{ sub.title }}</span>
-                </div>
-
-                <Transition name="expand">
-                  <div v-if="isSubOpen(sub.id) && sub.topics" class="topic-group indented">
-                    <div v-for="topic in sub.topics" :key="topic.id" class="topic-item" role="button" tabindex="0"
-                      :class="{ 'is-active': activeTopicId === topic.id }" @click="emit('select-topic', topic.id)"
-                      @keydown="onTopicKeydown($event, topic.id)">
-                      <span :class="[
-                        activeTopicId === topic.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded',
-                        'topic-icon'
-                      ]">
-                        article
-                      </span>
-                      <span class="topic-title-text">{{ topic.title }}</span>
-                      <span v-if="completedTopics?.has(topic.id)"
-                        class="material-symbols-rounded completed-check">check_circle</span>
-                      <span v-if="quizStats?.[topic.id]?.total > 0" class="material-symbols-rounded quiz-state-icon"
-                        :class="{ 'is-done': quizDone(topic.id) }"
-                        :title="quizDone(topic.id) ? t('quizDoneTitle') : t('quizNotDoneTitle')">{{
-                          quizDone(topic.id) ? 'done_all' : 'quiz' }}</span>
-                    </div>
-                  </div>
-                </Transition>
-              </div>
-            </div>
-          </Transition>
-        </div>
-
-        <div v-if="filteredStages.length === 0" class="empty-search-notice">
-          {{ t('noTutorialMatch') }}
-        </div>
-        </template>
-      </m3e-content-pane>
 
       <!-- FAB: Locate current topic -->
       <m3e-fab class="locate-fab" size="small" :title="t('locateCurrentTopic')" @click="scrollToActiveTopic">
@@ -532,21 +555,24 @@ const filteredStages = computed(() => {
   gap: 8px;
 }
 
-/* 面包屑（当前系列 [/ 测验]）：行高收紧到 32px。
-   字号取 13px（侧栏行文字同档，库默认是 14px 的 label-large），左右内边距从库默认的
-   12px 收到 6px——每项少 12px，长系列名才排得下不被截断 */
-.tree-breadcrumb {
+/* 板块下拉框：侧栏里用默认无边框样式，行高压到和原面包屑一致 */
+.series-select {
   flex: 1;
   min-width: 0;
-  --m3e-breadcrumb-item-container-height: 32px;
-  --m3e-breadcrumb-item-label-font-size: 0.8125rem;
-  --m3e-breadcrumb-item-label-padding-inline: 6px;
+  --m3e-select-container-shape: 8px;
+  --m3e-form-field-font-size: 0.8125rem;
 }
 
-/* 测验模式下这一级可以点回文章视图，给个可点的样子（不然和禁用项长得一样） */
-.tree-breadcrumb m3e-breadcrumb-item.is-link {
-  cursor: pointer;
-  --m3e-breadcrumb-item-label-color: var(--primary);
+/* 文章 / 测验 视图切换：按钮组撑满侧栏宽度，两段均分 */
+.view-switch {
+  display: flex;
+  width: calc(100% - 24px);
+  margin: 0 12px 6px;
+}
+
+.view-switch m3e-button {
+  flex: 1;
+  min-width: 0;
 }
 
 .search-box {
@@ -564,6 +590,7 @@ const filteredStages = computed(() => {
   align-items: center;
   gap: 8px;
   padding: 0 12px 8px;
+  margin-top: 0.25rem;
 }
 
 .progress-chip {
@@ -598,83 +625,69 @@ const filteredStages = computed(() => {
   flex: 1;
 }
 
-.tree-nodes-list {
+.tree-nodes-scroll {
   flex: 1;
   min-height: 0;
-  /* host 自身 overflow 为 visible 时 flex item 的 min-height:auto 会取内容高度，
-     把 host 撑高导致 shadow 内滚动容器失去滚动空间 → 必须显式归零 */
-  /* 背景/内边距由 m3e-content-pane 的 shadow 内元素绘制，经变量控制
-     （与父级同色 surface；树列表无圆角；定位当前主题只滚本容器，见 scrollToActiveTopic） */
-  --m3e-content-pane-container-padding: 4px;
-  --m3e-content-pane-container-shape: 0;
-  --m3e-content-pane-container-color: var(--surface-color);
+  /* 与文件树一致：滚动条常显、右边距扣掉滚动条宽度，两侧视觉边距保持 12px */
+  overflow-y: scroll;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--outline) 40%, transparent) transparent;
+  padding: 4px 12px;
+  padding-right: max(0px, calc(12px - var(--tree-scrollbar-width, 0px)));
 }
 
-/* 键盘焦点：侧栏这几行是自绘的 role="button" 的 div，组件库不会给它们画焦点环，
-   浏览器默认环又和主题色不搭 —— 只给这几行自己加一圈，别处一律不加
-   （m3e 组件自绘了焦点环，全局再加会叠成双描边）。 */
-.stage-header-item:focus-visible,
-.subcat-header-item:focus-visible,
-.topic-item:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
+/* M3E 动作列表：单行行高由 --m3e-list-item-one-line-height 控制，上下留白归零；
+   颜色/圆角交给列表项令牌 */
+.tree-action-list {
+  overflow: visible;
+  --m3e-list-item-one-line-height: 2.4rem;
+  --m3e-list-item-one-line-top-space: 0px;
+  --m3e-list-item-one-line-bottom-space: 0px;
+  --m3e-list-item-font-size: 0.8125rem;
+  --m3e-list-item-icon-size: 18px;
+  --m3e-list-item-leading-space: 8px;
+  --m3e-list-item-trailing-space: 8px;
+  --m3e-list-item-between-space: 6px;
+  --m3e-list-item-container-color: transparent;
+  --m3e-list-item-container-shape: 4px;
+  --m3e-list-item-hover-container-shape: 8px;
+  --m3e-list-item-focus-container-shape: 8px;
 }
 
-.stage-block {
-  margin-bottom: 4px;
+/* 阶段/子分类：展开项表头同样收成 32px，箭头图标缩到 18px */
+.stage-item,
+.subcat-item {
+  --m3e-list-item-leading-color: var(--secondary);
+  --m3e-expandable-list-item-toggle-icon-container-width: 24px;
+  --m3e-expandable-list-item-toggle-icon-size: 18px;
+  --m3e-expandable-list-item-expanded-toggle-icon-container-color: transparent;
+  --m3e-expandable-list-item-expanded-container-color: transparent;
 }
 
-.stage-header-item {
+.subcat-item {
+  --m3e-list-item-leading-color: var(--text-tertiary);
+}
+
+.tree-action-list [slot="leading"].material-symbols-rounded,
+.tree-action-list [slot="leading"].material-symbols-rounded-fill {
+  color: var(--m3e-list-item-leading-color, currentColor);
+}
+
+.topic-item[disabled] [slot="leading"].material-symbols-rounded,
+.topic-item[disabled] [slot="leading"].material-symbols-rounded-fill {
+  color: color-mix(in srgb, var(--m3e-list-item-disabled-leading-color, var(--text-tertiary)) var(--m3e-list-item-disabled-leading-opacity, 38%), transparent);
+}
+
+/* 子项容器：阶段下缩进 24px，子分类再缩进 24px，与 18px 图标尺寸拉开层级差 */
+.topic-items {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 4px; /* M3 List：未选中项 ItemContainerExpressiveShape = CornerExtraSmall */
-  cursor: pointer;
-  transition: background-color var(--motion-effects-fast);
-  min-width: 0;
-  white-space: nowrap;
+  flex-direction: column;
+  padding-left: 24px;
 }
 
-.stage-header-item:hover {
-  background-color: var(--surface-variant);
-}
-
-.folder-arrow {
-  font-size: 1.125rem;
-  color: var(--text-tertiary);
-  transition: transform var(--motion-spatial-fast);
-  flex-shrink: 0;
-}
-
-.folder-arrow.is-open {
-  transform: rotate(90deg);
-}
-
-/* Folder expand/collapse transition animation。
-   展开是尺寸+位移变化（spatial，允许过冲），淡入淡出是透明度（effects，不过冲），
-   两条曲线分开写；不用 transition: all —— 那会把 max-height/transform 之外的属性也带上。 */
-.expand-enter-active,
-.expand-leave-active {
-  transition: max-height var(--motion-spatial-fast), transform var(--motion-spatial-fast),
-    opacity var(--motion-effects-fast);
-  max-height: 800px;
-  opacity: 1;
-  overflow: hidden;
-}
-
-.expand-enter-from,
-.expand-leave-to {
-  max-height: 0;
-  opacity: 0;
-  transform: translateY(-4px);
-  overflow: hidden;
-}
-
-.folder-icon {
-  font-size: 1.125rem;
-  color: var(--secondary);
-  flex-shrink: 0;
+.subcat-item .topic-items {
+  padding-left: 24px;
 }
 
 .stage-title-text {
@@ -684,24 +697,7 @@ const filteredStages = computed(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex: 1;
-  min-width: 0;
-}
-
-.subcat-header-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 8px 5px 16px;
-  border-radius: 4px; /* M3 List：未选中项 ItemContainerExpressiveShape = CornerExtraSmall */
-  cursor: pointer;
-  transition: background-color var(--motion-effects-fast);
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.subcat-header-item:hover {
-  background-color: var(--surface-variant);
+  contain: inline-size;
 }
 
 .subcat-title-text {
@@ -711,67 +707,39 @@ const filteredStages = computed(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex: 1;
-  min-width: 0;
+  contain: inline-size;
 }
 
-.topic-group {
-  display: flex;
-  flex-direction: column;
-  padding-left: 20px;
-}
-
-.topic-group.indented {
-  padding-left: 32px;
-}
-
+/* 选中态按 M3 List 令牌走：secondary-container 填充 + on-secondary-container 文字，
+   形状取 ItemSelectedContainerShape = CornerLarge */
 .topic-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 4px; /* M3 List：未选中项 ItemContainerExpressiveShape = CornerExtraSmall */
-  cursor: pointer;
-  font-size: 0.8125rem;
-  color: var(--text-secondary);
-  transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast),
-    border-color var(--motion-effects-fast);
-  margin: 1px 0;
-  border: 1px solid transparent;
-  min-width: 0;
-  white-space: nowrap;
+  --m3e-list-item-label-text-color: var(--text-secondary);
+  --m3e-list-item-leading-color: var(--text-tertiary);
 }
 
-.topic-item:hover {
-  background-color: var(--surface-variant);
-  color: var(--text-color);
-}
-
-/* 选中态按 M3 List 令牌走：容器填 secondary-container、文字用配对的 on-secondary-container
-   （填充 = 选中、描边 = 未选中/聚焦，M3 的选中表达只有这一种），形状取 ItemSelectedContainerShape = CornerLarge */
 .topic-item.is-active {
-  background-color: var(--secondary-container);
-  color: var(--on-secondary-container);
-  font-weight: 600;
-  border-radius: 16px;
-}
-
-.topic-icon {
-  font-size: 1rem;
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-}
-
-.topic-item.is-active .topic-icon {
-  color: var(--on-secondary-container);
+  --m3e-list-item-container-color: var(--secondary-container);
+  /* 展开项会把内部容器的私有令牌设成 transparent 并继承下来，这里显式覆盖 */
+  --_list-item-container-color: var(--secondary-container);
+  --m3e-list-item-label-text-color: var(--on-secondary-container);
+  --m3e-list-item-leading-color: var(--on-secondary-container);
+  --m3e-list-item-container-shape: 16px;
+  --m3e-list-item-hover-container-shape: 16px;
+  --m3e-list-item-focus-container-shape: 16px;
+  --m3e-list-item-font-weight: 600;
 }
 
 .topic-title-text {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex: 1;
-  min-width: 0;
+  contain: inline-size;
+}
+
+.topic-trailing {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .empty-search-notice {
@@ -781,17 +749,7 @@ const filteredStages = computed(() => {
   color: var(--text-tertiary);
 }
 
-/* 测验目录模式的成绩小标签：无测验的行整行置灰不可点 */
-.topic-item.is-disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.topic-item.is-disabled:hover {
-  background-color: transparent;
-  color: var(--text-secondary);
-}
-
+/* 测验目录模式的成绩小标签 */
 .quiz-score-chip {
   display: inline-flex;
   align-items: center;
@@ -805,8 +763,8 @@ const filteredStages = computed(() => {
   color: var(--text-secondary);
 }
 
-.quiz-score-chip .material-symbols-rounded {
-  font-size: 0.75rem;
+.quiz-score-chip .chip-icon {
+  font-size: 12px;
 }
 
 .quiz-score-chip.chip-none {
@@ -820,26 +778,47 @@ const filteredStages = computed(() => {
   color: var(--on-secondary-container);
 }
 
-
-.completed-check {
+.topic-trailing .completed-check {
   font-size: 0.875rem;
   color: var(--primary);
   flex-shrink: 0;
 }
 
-.quiz-state-icon {
-  font-size: 0.9375rem;
+/* 行尾测验入口：点图标直接开始该节测验，不打断整行「打开文章」的点击 */
+.quiz-entry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
   color: var(--text-tertiary);
+  cursor: pointer;
   flex-shrink: 0;
+  transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
 }
 
-.quiz-state-icon.is-done {
+.quiz-entry-btn .material-symbols-rounded,
+.quiz-entry-btn .material-symbols-rounded-fill {
+  font-size: 0.9375rem !important;
+}
+
+.quiz-entry-btn:hover {
+  background-color: var(--surface-variant);
+  color: var(--secondary);
+}
+
+.quiz-entry-btn.is-done {
   color: var(--primary);
 }
 
 .locate-fab {
   position: absolute;
-  bottom: 16px;
+  bottom: 3rem;
   right: 16px;
   z-index: 10;
 

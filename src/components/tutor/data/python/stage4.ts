@@ -10,154 +10,359 @@ export const stage4: TutorialStage = {
       id: 'p4_functions',
       title: '函数定义',
       stage: 'Python 函数与对象',
-      summary: '函数是把重复代码「打包」成工具，随取随用。',
+      summary: '函数的定义、参数类型、参数传递、默认值与返回值。',
       content: {
-        overview: '函数就是把一段重复用的代码「打包」成一个工具：起个名字，需要时一调用就执行。就像厨房里的菜谱——按步骤做菜，想吃什么照着做就行，不用每次都重新发明。',
+        overview: '函数是把一段完成特定任务的代码封装起来的结构。定义一次后可以在不同位置反复调用，通过参数接收输入，通过返回值输出结果。函数让程序可以拆分、复用和单独测试，是组织代码的基本单位。',
         sections: [
-          { heading: '参数类型全解', text: '每天都要给好朋友发早安问候，与其每次都打一遍，不如定义一个函数 say_hi()，里面写好「你好呀！」。以后只要调用 say_hi()，问候就自动发出去了。\n\nPython 函数参数分为四大类，定义顺序必须遵守：位置参数 → 默认参数 → *args → **kwargs\n1. 位置参数：按顺序一一匹配，调用时必须传入\n2. 默认参数：有默认值，调用时可省略，必须放在位置参数之后\n3. 变长位置参数 `*args`：接收多余位置参数，打包成元组\n4. 变长关键字参数 `**kwargs`：接收多余关键字参数，打包成字典',
+          {
+            heading: '定义与调用',
+            text: '函数以 `def` 开头，后接函数名、圆括号和冒号，函数体缩进。函数名应使用小写加下划线的动词或动宾短语。函数第一行的字符串是文档字符串，可以通过 `__doc__` 或 `help()` 查看。`return` 结束函数并返回结果，没有 `return` 或 `return` 后没有表达式时返回 `None`。',
+            code: `def greet(name):
+    """返回带问候语的字符串。"""
+    return f"Hello, {name}!"
+
+message = greet("Alice")
+print(message)
+print(greet.__doc__)
+print(greet("Bob"))
+
+def log(message):
+    print("[LOG]", message)
+
+result = log("启动完成")
+print("返回值:", result)`
+          },
+          {
+            heading: '参数类型',
+            text: '函数参数分为位置参数、关键字参数、默认参数、可变位置参数和可变关键字参数。调用时位置参数按顺序匹配，关键字参数按名称匹配。默认参数必须在非默认参数之后。星号参数收集多余的位置参数为元组，双星号参数收集多余的关键字参数为字典。',
             table: {
-              headers: ['参数类型', '语法', '特点', '适用场景'],
+              headers: ['形式', '名称', '调用方式', '接收内容'],
               rows: [
-                ['位置参数', 'def f(a, b)', '必须按顺序传入', '必填参数'],
-                ['默认参数', 'def f(a, b=10)', '可省略，有默认值', '非必填参数'],
-                ['*args', 'def f(*args)', '接收任意多位置参数', '参数数量不确定'],
-                ['**kwargs', 'def f(**kwargs)', '接收任意多关键字参数', '动态键值参数']
+                ['def `f(a, b)`', '位置参数', '`f(1, 2)`', '按顺序绑定'],
+                ['def `f(a, b=2)`', '默认参数', '`f(1)`', '省略时使用默认值'],
+                ['def `f(*args)`', '可变位置参数', '`f(1, 2, 3)`', '元组 (1, 2, 3)'],
+                ['def `f(**kwargs)`', '可变关键字参数', '`f(x=1, y=2)`', '字典 {"x": 1, "y": 2}'],
+                ['def `f(a, *, b)`', '仅关键字参数', '`f(1, b=2)`', 'b 必须用关键字传入']
               ]
             },
-            code: `def build_user_profile(username, email, *args, **kwargs):\n    profile = {\n        "username": username,\n        "email": email,\n        "hobbies": args,\n        "metadata": kwargs\n    }\n    return profile\n\nuser = build_user_profile("alice", "alice@test.com", "coding", "reading", role="admin", level=5)\nprint("构造的用户字典:")\nprint(user)`
+            code: `def describe(name, age=18, *hobbies, city="Beijing", **extra):
+    print("姓名:", name)
+    print("年龄:", age)
+    print("爱好:", hobbies)
+    print("城市:", city)
+    print("其他:", extra)
+
+describe("Alice", 20, "reading", "cycling", city="Shanghai", email="a@example.com")
+describe("Bob")
+
+def total(*numbers):
+    return sum(numbers)
+
+print(total(1, 2, 3))
+print(total(*[4, 5, 6]))`
           },
           {
-            heading: '默认参数的经典坑',
-            text: '• 绝对不要使用可变对象（列表、字典）作为默认参数！\n默认参数只在函数定义时计算一次，多次调用会共享同一个对象，导致累积副作用。\n正确做法：用 None 作为默认值，函数内部延迟初始化。',
-            code: `# • 错误写法：可变默认参数\ndef add_item(item, lst=[]):\n    lst.append(item)\n    return lst\n\nprint(add_item(1))  # [1]\nprint(add_item(2))  # [1, 2] —— 累积了，不符合预期\n\n# • 正确写法：None 延迟初始化\ndef add_item_fixed(item, lst=None):\n    if lst is None:\n        lst = []\n    lst.append(item)\n    return lst\n\nprint(add_item_fixed(1))  # [1]\nprint(add_item_fixed(2))  # [2] —— 每次都是新列表`,
-            callouts: [
-              { variant: 'error', label: '经典陷阱', content: '可变对象作为默认参数只在定义时计算一次，多次调用会共享同一个对象；正确做法是用 None 作默认值，在函数内部延迟初始化。' }
-            ]
+            heading: '参数传递与可变对象',
+            text: 'Python 的参数传递是对象引用的传递。函数内部重新赋值只是让局部名称指向新对象，不会影响调用方的名称；修改传入的可变对象则会直接影响调用方看到的数据。需要避免副作用时，在函数内部创建副本，或在文档中明确说明会修改参数。',
+            code: `def rebind(value):
+    value = 100
+
+number = 1
+rebind(number)
+print("重新赋值后:", number)
+
+def append_item(items):
+    items.append(4)
+
+values = [1, 2, 3]
+append_item(values)
+print("修改可变对象后:", values)
+
+def append_safe(items):
+    result = items.copy()
+    result.append(4)
+    return result
+
+print("安全版本:", append_safe(values))
+print("原列表:", values)`
           },
           {
-            heading: '函数返回值',
-            text: '• 无 return 语句：默认返回 None\n• 单个 return：返回指定值\n• 多个返回值：本质是返回一个元组，可直接解包接收\n• return 会立即终止函数执行，后面的代码不会运行',
-            code: `def calculate(a, b):\n    sum_val = a + b\n    product = a * b\n    return sum_val, product  # 返回元组\n\ns, p = calculate(3, 4)\nprint("和:", s, "积:", p)`
+            heading: '默认参数的陷阱',
+            text: '默认参数在函数定义时求值一次，之后每次调用共享同一个对象。使用列表、字典等可变对象作为默认值，会在多次调用之间累积修改。正确做法是把默认值设为 `None`，在函数体内判断并创建新对象。',
+            code: `def bad_append(item, items=[]):
+    items.append(item)
+    return items
+
+print(bad_append(1))
+print(bad_append(2))
+
+def good_append(item, items=None):
+    if items is None:
+        items = []
+    items.append(item)
+    return items
+
+print(good_append(1))
+print(good_append(2))`
           },
           {
-            heading: '关键字参数调用方式',
-            text: '调用函数时，除了按位置传值，还可以写成 形参名=值 的形式，这叫关键字参数调用。好处是参数多的时候传参顺序无所谓，而且一眼看出每个值是给谁的。位置参数和关键字参数可以混用，但位置参数必须写在前面。',
-            code: `def describe_pet(name, animal="狗"):\n    print(f"{name} 是一只{animal}")\n\ndescribe_pet("旺财")                  # 按位置传参\ndescribe_pet(animal="猫", name="咪咪") # 关键字传参，顺序无所谓\ndescribe_pet("花花", animal="兔子")    # 位置与关键字混用`
-          },
-          {
-            heading: '文档字符串与 help()',
-            text: '在函数体第一行放一段三引号字符串，叫文档字符串（docstring），用来描述函数做什么、每个参数和返回值是什么。写好后，在交互式环境里调用 help(函数名) 就能看到这段说明，IDE 也会自动弹出提示。代码里也可以直接读取 函数名.__doc__。',
-            code: `def area_rectangle(width, height):\n    """返回矩形面积 = 宽 * 高。"""\n    return width * height\n\nprint("面积:", area_rectangle(3, 4))\nprint("--- 文档字符串内容 ---")\nprint(area_rectangle.__doc__)`
-          },
-          {
-            heading: '仅位置与仅关键字参数（进阶）',
-            text: '定义参数时，单个斜杠 / 之前的参数只能按位置传；单个星号 * 之后的参数必须按关键字传。这是更精细的接口控制，属于进阶内容，初学了解即可。',
-            code: `def user_info(name, /, city, *, age):\n    print(f"{name} 住在{city}，今年{age}岁")\n\n# name 只能位置传；city 两种都行；age 必须关键字传\nuser_info("小明", "上海", age=18)`
-          },
-          {
-            heading: '递归（进阶）',
-            text: '函数直接或间接调用自己叫递归。每次调用把问题缩小一点，直到碰到「基准情形」不再自我调用；如果没有基准情形，就会无限递归直到报错。阶乘是最经典的例子。',
-            code: `def factorial(n):\n    if n <= 1:          # 基准情形，停止递归\n        return 1\n    return n * factorial(n - 1)\n\nprint("5 的阶乘:", factorial(5))\nprint("0 的阶乘:", factorial(0))`,
-            callouts: [
-              { variant: 'error', label: '注意', content: '递归必须有基准情形否则会无限递归直到栈溢出；Python 默认递归深度限制 1000 层，超深递归需用 sys.setrecursionlimit 调整。' }
-            ]
-          },
+            heading: '返回值与文档',
+            text: '函数可以返回单个值，也可以返回元组、列表或字典。返回多个值时通常写成 `return a, b`，调用方可以直接解包。文档字符串应说明参数含义、返回值类型和可能抛出的异常，公开函数尤其需要。',
+            code: `def divide(a, b):
+    """返回 a 除以 b 的商和余数。
+
+    参数:
+        a: 被除数。
+        b: 除数，不能为 0。
+
+    返回:
+        (商, 余数) 元组。
+    """
+    if b == 0:
+        raise ValueError("除数不能为 0")
+    return a // b, a % b
+
+q, r = divide(17, 5)
+print(f"17 = 5 * {q} + {r}")
+
+print(divide(10, 3))
+
+try:
+    divide(1, 0)
+except ValueError as exc:
+    print("ValueError:", exc)`
+          }
         ],
-        codeExample: `def multiply_all(*args):\n    result = 1\n    for n in args:\n        result *= n\n    return result\n\nprint("变长乘积计算:", multiply_all(2, 3, 4, 5))`,
-        tips: [
-          '切勿使用可变对象（如列表或字典）作为函数的默认参数值，用 None 延迟初始化即可。',
-          '函数职责要单一，一个函数只做一件事，不要写几百行的大函数。'
-        ]
+        codeExample: `def summarize(scores):
+    """返回成绩的统计结果。"""
+    if not scores:
+        return {"count": 0, "average": None}
+    return {
+        "count": len(scores),
+        "average": round(sum(scores) / len(scores), 1),
+        "max": max(scores),
+        "min": min(scores),
+    }
+
+print(summarize([88, 92, 79]))
+print(summarize([]))`,
+        takeaways: [
+          '函数用 `def` 定义，通过 `return` 返回结果，没有返回值时为 `None`',
+          '参数分为位置、关键字、默认、可变位置和可变关键字几类',
+          '重新赋值参数不影响调用方，修改可变参数会影响调用方',
+          '可变对象不能直接作为默认值，应使用 `None` 并在函数内创建'
+        ],
+        tips: ['函数只做一件事，名称使用动词短语，参数不宜过多。', '公开函数写文档字符串，说明参数、返回值和异常。']
       }
     },
     {
       id: 'p4_first_class',
       title: '函数是一等对象',
       stage: 'Python 函数与对象',
-      summary: '函数能像数字一样被赋值、传参、当返回值。',
+      summary: '函数作为对象、高阶函数、分发表与装饰器基础。',
       content: {
-        overview: '在 Python 里，函数和整数、字符串地位一样，都是「对象」。所以函数能赋值给变量、当参数传给别的函数、还能当返回值返回。这种能力叫「一等公民」，装饰器、闭包、回调都建立在它之上。',
+        overview: 'Python 中的函数是一等对象，可以赋值给变量、存入容器、作为参数传递、作为返回值返回。这种特性让函数可以像普通数据一样被组合和传递，是回调、装饰器和高阶函数的基础。',
         sections: [
-          { heading: '把函数赋值给变量', text: '定义函数后，不加括号直接写函数名，拿到的是函数本身。把它赋给另一个变量，就能用新名字调用。记住：加括号是「调用」，不加括号是「把函数当东西传」。',
-            code: `def greet():\n    return "你好呀"\n\nsay = greet        # 不加括号，拿到函数对象本身\nprint(say())       # 用新名字调用\nprint("类型:", type(say))`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '函数名不加括号是函数对象本身，加括号是调用它；这是理解装饰器、回调、高阶函数的基础区别。' }
-            ]
+          {
+            heading: '函数是对象',
+            text: '定义函数后，函数名只是绑定到函数对象的名称。函数对象有类型、`id`、`__name__` 和 `__doc__` 等属性，也可以赋给其他名称。把函数赋给变量不会调用它，调用需要加圆括号。',
+            code: `def greet(name):
+    return f"Hello, {name}"
+
+print(type(greet).__name__)
+print(greet.__name__)
+print(id(greet))
+
+alias = greet
+print(alias("Alice"))
+print(alias is greet)
+
+functions = {"greet": greet}
+print(functions["greet"]("Bob"))`
           },
           {
-            heading: '把函数当参数传递',
-            text: '接收函数当参数的函数叫高阶函数。sorted、map、filter 都是这种——它们不关心你具体做什么，只负责把每个元素交给你传入的函数处理。',
-            code: `def apply_twice(func, value):\n    return func(func(value))\n\ndef add_one(x):\n    return x + 1\n\nprint("连续加两次一:", apply_twice(add_one, 10))`
+            heading: '作为参数与返回值',
+            text: '接收函数作为参数的函数称为高阶函数。`sorted()` 的 `key`、`map()` 的函数参数都是这种用法。函数也可以返回另一个函数，返回的是函数对象本身，调用返回结果时需要再加一对圆括号。',
+            code: `def apply_twice(function, value):
+    return function(function(value))
+
+def double(x):
+    return x * 2
+
+print(apply_twice(double, 3))
+
+words = ["Python", "C", "JavaScript"]
+print(sorted(words, key=len))
+
+from functools import partial
+
+def power(base, exponent):
+    return base ** exponent
+
+square = partial(power, exponent=2)
+print(square(5))
+print(square(9))`
           },
           {
-            heading: '把函数当返回值',
-            text: '函数内部再定义一个函数，然后把它 return 出来。外层函数相当于一个「函数工厂」，根据参数造出不同行为的函数。',
-            code: `def make_adder(n):\n    def adder(x):\n        return x + n\n    return adder\n\nadd5 = make_adder(5)\nadd100 = make_adder(100)\nprint("加 5:", add5(10))\nprint("加 100:", add100(10))`
+            heading: '函数作为数据结构',
+            text: '函数可以存入列表、字典和元组，用来实现分发表或命令表。相比一长串 `if-elif`，用字典把名称映射到函数，新增命令时只需注册一项，结构更清晰。',
+            code: `def add(a, b):
+    return a + b
+
+def subtract(a, b):
+    return a - b
+
+def multiply(a, b):
+    return a * b
+
+operations = {
+    "add": add,
+    "sub": subtract,
+    "mul": multiply,
+}
+
+for name in ("add", "sub", "mul"):
+    print(name, operations[name](6, 3))
+
+unknown = operations.get("div")
+print("未知操作:", unknown)`
           },
+          {
+            heading: '内省与装饰器基础',
+            text: '函数对象保存了参数签名、注解和闭包信息，可以通过 inspect 模块查看。装饰器本质上是接收函数并返回新函数的高阶函数，调用时用 @ 语法把原函数替换为包装后的版本。理解函数是一等对象，是理解装饰器的前提。',
+            code: `import inspect
+
+def greet(name: str, times: int = 1) -> str:
+    return f"Hello, {name}" * times
+
+print(inspect.signature(greet))
+print(greet.__annotations__)
+
+def trace(function):
+    def wrapper(*args, **kwargs):
+        print("调用:", function.__name__, args, kwargs)
+        return function(*args, **kwargs)
+    return wrapper
+
+@trace
+def add(a, b):
+    return a + b
+
+print(add(1, 2))`
+          }
         ],
-        codeExample: `def shout(text):\n    return text.upper() + "!"\n\nfuncs = [str.lower, shout, len]\nfor f in funcs:\n    print("调用结果:", f("Hello"))`,
-        tips: [
-          '函数不加括号才是函数本身，加了括号是调用它并拿返回值。',
-          '把函数当参数传递时，传的是函数本身，不要画蛇添足加上括号。'
-        ]
+        codeExample: `def make_formatter(prefix):
+    def formatter(text):
+        return f"{prefix}: {text}"
+    return formatter
+
+info = make_formatter("INFO")
+warning = make_formatter("WARN")
+
+print(info("启动完成"))
+print(warning("磁盘空间不足"))
+print(type(info).__name__)`,
+        takeaways: [
+          '函数是一等对象，可以赋值、传参、返回和存入容器',
+          '函数名只是绑定，调用需要加圆括号',
+          '高阶函数接收或返回函数，`sorted` 的 `key` 就是典型用法',
+          '装饰器建立在函数是一等对象的基础上'
+        ],
+        tips: ['回调函数尽量保持短小，复杂逻辑封装成具名函数。', '用字典分发命令比长串 `if-elif` 更容易扩展。']
       }
     },
     {
       id: 'p4_lambda',
       title: 'lambda 匿名函数',
       stage: 'Python 函数与对象',
-      summary: 'lambda 是「一句话」的小函数，适合临时用一下。',
+      summary: '`lambda` 的语法、排序筛选用法、延迟绑定与取舍。',
       content: {
-        overview: 'lambda 是一种「一句话写完」的小函数，不用起名字、不用写 def，适合临时用一下的简单逻辑。格式：lambda 参数: 返回值表达式。',
+        overview: '`lambda` 用于创建简短的匿名函数，语法为 `lambda` 参数: 表达式。它只能包含一个表达式，不能写语句或注解，适合作为排序键、过滤条件和简单的回调。复杂逻辑应使用 `def` 定义具名函数。',
         sections: [
-          { heading: 'lambda 与普通函数对比', text: '给一堆数字排序，想按「离 10 的距离」排：sorted(nums, key=lambda x: abs(x - 10))。这个小函数只干一件事——算出每个数离 10 多远，用完即弃，不用专门起名字。\n\n',
+          {
+            heading: '语法与限制',
+            text: '`lambda` 的参数规则与 `def` 类似，支持位置参数、默认参数和可变参数，但函数体只能是一个表达式，表达式的结果就是返回值。`lambda` 不能包含赋值语句、循环、`try` 或多个语句。给它命名并不会改变它是匿名函数的本质，反而降低可读性。',
+            code: `add = lambda a, b: a + b
+print(add(2, 3))
+
+square = lambda x: x ** 2
+print(square(5))
+
+print((lambda x, y=10: x + y)(5))
+print((lambda *args: sum(args))(1, 2, 3))
+
+print(add.__name__)`
+          },
+          {
+            heading: '排序与筛选',
+            text: '`lambda` 最常见的用途是给 `sorted()`、`min()`、`max()` 提供 `key`，或给 `filter()` 提供判断条件。`key` 函数只负责返回比较依据，不改变原元素。条件简单时也可以使用 `operator` 模块中的 `itemgetter`、`attrgetter`，性能更好。',
+            code: `records = [
+    {"name": "Alice", "score": 88},
+    {"name": "Bob", "score": 95},
+    {"name": "Cara", "score": 79},
+]
+
+ranked = sorted(records, key=lambda item: item["score"], reverse=True)
+for item in ranked:
+    print(item["name"], item["score"])
+
+from operator import itemgetter
+print(sorted(records, key=itemgetter("score")))
+
+numbers = [1, 2, 3, 4, 5, 6]
+print(list(filter(lambda x: x % 2 == 0, numbers)))`
+          },
+          {
+            heading: '闭包中的延迟绑定',
+            text: '`lambda` 在定义时不会立即计算表达式，而是在调用时查找变量。在循环中创建多个 `lambda` 并引用循环变量，所有函数最终都会看到循环结束后的值。需要固定当前值时，可以通过默认参数在定义时绑定。',
+            code: `functions = []
+for i in range(3):
+    functions.append(lambda: i)
+
+print([f() for f in functions])
+
+fixed = []
+for i in range(3):
+    fixed.append(lambda i=i: i)
+
+print([f() for f in fixed])`
+          },
+          {
+            heading: '使用建议',
+            text: '`lambda` 适合一行能表达清楚的简单逻辑。赋值给变量、包含复杂条件或需要文档字符串时，应改用 `def`。团队代码中，`lambda` 主要用于调用点的 `key` 和回调，不宜嵌套过深。',
             table: {
-              headers: ['对比项', 'def 普通函数', 'lambda 匿名函数'],
+              headers: ['场景', '推荐写法', '原因'],
               rows: [
-                ['语法', '多行完整定义', '单行表达式'],
-                ['函数名', '有函数名', '匿名，通常只使用一次'],
-                ['复杂度', '支持任意复杂逻辑', '只能有一个表达式'],
-                ['适用场景', '复杂逻辑、多次调用', '简单回调、临时使用']
+                ['排序键', '`key=lambda` x: `x[1]`', '短小，调用点清晰'],
+                ['简单过滤', 'filter(lambda x: `x > 0`, xs)', '条件只有一个表达式'],
+                ['复杂逻辑', 'def 定义函数', '可读、可测试、可写文档'],
+                ['复用函数', 'def 定义函数', 'lambda 命名后失去匿名优势']
               ]
             },
-            code: `# 等价的两种写法\ndef add_def(a, b):\n    return a + b\n\nadd_lambda = lambda a, b: a + b\n\nprint("def 函数:", add_def(3, 4))\nprint("lambda 函数:", add_lambda(3, 4))`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: 'lambda 只能写单个表达式不能写语句，适合临时简短逻辑；复杂逻辑用 def 更清晰，不要强行给 lambda 赋值命名。' }
-            ]
-          },
-          {
-            heading: '高阶函数搭配实战',
-            text: 'Lambda 最常用的三个场景：sorted 排序 key、map 映射、filter 过滤。',
-            code: `products = [\n    {"name": "Laptop", "price": 8999},\n    {"name": "Mouse", "price": 199},\n    {"name": "Keyboard", "price": 499}\n]\n\n# 1. 按价格排序（最常用场景）\nproducts.sort(key=lambda item: item["price"])\nprint("按价格升序排列:\\n", products)\n\n# 2. map 映射转换\nprices = list(map(lambda p: p["price"], products))\nprint("提取价格列表:", prices)\n\n# 3. filter 过滤筛选\ncheap = list(filter(lambda p: p["price"] < 500, products))\nprint("便宜商品:", cheap)`
-          },
-          {
-            heading: 'min / max 配合 key',
-            text: 'sorted 的 key 参数已经见过，min 和 max 也接受 key，用来指定「按什么标准」取最小或最大。lambda 在这里特别简洁。',
-            code: `students = [("小明", 85), ("小红", 92), ("小刚", 78)]\n\ntop = max(students, key=lambda s: s[1])\nlow = min(students, key=lambda s: s[1])\nprint("最高分:", top)\nprint("最低分:", low)\n\nby_name_len = sorted(students, key=lambda s: len(s[0]))\nprint("按名字长度排序:", by_name_len)`
-          },
-          {
-            heading: '闭包变量捕获陷阱（进阶）',
-            text: '在循环里写 lambda 并引用循环变量时，lambda 不会记住当时的值，而是记住变量本身。等真正调用时循环早已结束，变量停在最后一次的值。解决办法是用默认参数 i=i 在定义时立即绑定。',
-            code: `funcs_bad = []\nfor i in range(3):\n    funcs_bad.append(lambda: i)\nprint("陷阱：都返回最后的 i:", [f() for f in funcs_bad])\n\nfuncs_good = []\nfor i in range(3):\n    funcs_good.append(lambda i=i: i)\nprint("修复后:", [f() for f in funcs_good])`,
-            callouts: [
-              { variant: 'error', label: '经典陷阱', content: '循环内定义 lambda 引用循环变量时，lambda 记住的是变量本身而非当时的值，调用时变量已是最后值；用默认参数 i=i 在定义时立即绑定可修复。' }
-            ]
-          },
-          {
-            heading: 'functools.reduce（进阶）',
-            text: 'reduce 把一个二元函数「累积」地作用在序列上：先拿前两个算，结果再和第三个算，直到最后剩一个值。配合 lambda 可以做累加、累乘。',
-            code: `from functools import reduce\n\nnums = [1, 2, 3, 4]\ntotal = reduce(lambda a, b: a + b, nums)\nproduct = reduce(lambda a, b: a * b, nums)\nprint("累加:", total)\nprint("累乘:", product)`
-          },
-          {
-            heading: '使用建议与误区',
-            text: '• lambda 只适合简单逻辑，复杂逻辑请写普通 def 函数\n• 不要强行给 lambda 赋值命名，不如直接写 def\n• 大多数场景下，列表推导式比 map/filter+lambda 更易读',
-            code: `# 列表推导式 vs filter+lambda\nnums = [1, 2, 3, 4, 5, 6]\n\n# filter + lambda 写法\nevens1 = list(filter(lambda x: x % 2 == 0, nums))\n\n# 列表推导式写法（更推荐）\nevens2 = [x for x in nums if x % 2 == 0]\n\nprint("两种方式结果一致:", evens1 == evens2)`
-          },
+            code: `numbers = [-3, 1, 4, -1, 5]
+
+print(sorted(numbers, key=abs))
+print(sorted(numbers, key=lambda x: (x < 0, abs(x))))
+
+def is_positive(value):
+    return value > 0
+
+print(list(filter(is_positive, numbers)))`
+          }
         ],
-        codeExample: `numbers = [1, 2, 3, 4, 5, 6, 7, 8]\nevens = list(filter(lambda x: x % 2 == 0, numbers))\nsquared = list(map(lambda x: x ** 2, evens))\nprint("过滤偶数:", evens)\nprint("偶数平方映射:", squared)`,
+        codeExample: `students = [("Alice", 88), ("Bob", 95), ("Cara", 79)]
+ranked = sorted(students, key=lambda item: item[1], reverse=True)
+for name, score in ranked:
+    print(f"{name}: {score}")`,
+        takeaways: [
+          '`lambda` 只能包含一个表达式，表达式结果就是返回值',
+          '`lambda` 适合排序键、简单过滤和短回调',
+          '循环中创建的 `lambda` 会延迟绑定，必要时用默认参数固定值',
+          '复杂逻辑使用 `def`，可读性和可维护性更好'
+        ],
         tips: [
-          'Lambda 只能写单个表达式，不能写赋值语句或循环。',
-          '排序时指定 key 函数是 lambda 最经典的使用场景。'
+          '不要把 `lambda` 赋值给变量后到处复用，直接定义具名函数更清晰。',
+          '排序键只是取字段时，`operator.itemgetter` 比 `lambda` 更快。'
         ]
       }
     },
@@ -165,71 +370,210 @@ export const stage4: TutorialStage = {
       id: 'p4_closure',
       title: '闭包',
       stage: 'Python 函数与对象',
-      summary: '内层函数记住外层函数的变量，即使外层已经执行完。',
+      summary: '闭包的形成、`nonlocal`、循环绑定与常见用途。',
       content: {
-        overview: '闭包是一种「内层函数记住外层函数变量」的现象。外层函数执行完返回后，它的局部变量本应消失，但如果内层函数还引用着，这些变量就会被留住、继续可用。闭包常用来保存少量状态、做可配置的小工具。',
+        overview: '闭包是引用了外层函数变量的内层函数。外层函数返回后，内层函数仍然保留对这些变量的访问能力。闭包用于封装状态、生成配置化函数和实现装饰器，修改外层变量需要使用 `nonlocal`。',
         sections: [
-          { heading: '闭包长什么样', text: '外层函数定义一个变量，内层函数引用它，外层再把内层函数返回。之后每次调用返回的内层函数，都还能访问那个变量，仿佛它一直活着。在内层函数里修改外层变量要用 nonlocal 声明。',
-            code: `def make_counter():\n    count = 0\n    def counter():\n        nonlocal count\n        count += 1\n        return count\n    return counter\n\nc = make_counter()\nprint("第一次:", c())\nprint("第二次:", c())\nprint("第三次:", c())`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '闭包是内层函数记住外层函数变量的现象，即使外层已执行完，被引用的变量仍被保留；修改外层变量需用 nonlocal 声明。' }
-            ]
+          {
+            heading: '闭包的形成',
+            text: '内层函数引用外层函数的局部变量，并且外层函数把内层函数作为返回值返回时，就形成了闭包。外层函数的局部变量不会随函数返回而消失，而是保存在内层函数的 `__closure__` 属性中。每次调用外层函数都会创建一套独立的变量。',
+            code: `def make_multiplier(factor):
+    def multiply(value):
+        return value * factor
+    return multiply
+
+double = make_multiplier(2)
+triple = make_multiplier(3)
+
+print(double(10))
+print(triple(10))
+print(double.__closure__)
+print(double.__closure__[0].cell_contents)`
           },
           {
-            heading: '用闭包保存状态',
-            text: '每次调用 make_counter() 都会产生一份独立的 count，各个计数器互不干扰。这比到处用全局变量干净，因为状态被关在闭包里，外部碰不到。',
-            code: `c1 = make_counter()\nc2 = make_counter()\nc1()\nprint("c1 现在是:", c1())\nprint("c2 现在是:", c2())\nprint("c1 再数一次:", c1())`
+            heading: 'nonlocal 与状态',
+            text: '内层函数读取外层变量不需要声明；重新赋值时，Python 会把它当作内层局部变量，除非使用 `nonlocal` 声明。`nonlocal` 让内层函数修改最近一层外层函数中的变量。使用列表或字典等可变对象保存状态，可以避免 `nonlocal`，但语义不如显式声明清晰。',
+            code: `def make_counter():
+    count = 0
+
+    def increment():
+        nonlocal count
+        count += 1
+        return count
+
+    return increment
+
+counter = make_counter()
+print(counter())
+print(counter())
+print(counter())
+
+other = make_counter()
+print(other())
+print(counter())`
           },
+          {
+            heading: '循环中的闭包',
+            text: '闭包捕获的是变量本身，不是变量在某一时刻的值。在循环中创建多个闭包并引用循环变量，所有闭包最终都会看到循环结束后的值。需要为每个闭包固定一个值时，可以通过默认参数传入，或再套一层工厂函数。',
+            code: `functions = []
+for i in range(3):
+    functions.append(lambda: i)
+print([f() for f in functions])
+
+def make_function(value):
+    return lambda: value
+
+fixed = [make_function(i) for i in range(3)]
+print([f() for f in fixed])`
+          },
+          {
+            heading: '常见用途',
+            text: '闭包常用于生成带配置的函数、实现计数器、缓存和装饰器。与类相比，闭包更轻量，适合只保存少量状态且不需要多个方法的场景。状态较多或需要继承时，使用类更合适。',
+            code: `def make_logger(prefix):
+    def log(message):
+        print(f"[{prefix}] {message}")
+    return log
+
+info = make_logger("INFO")
+error = make_logger("ERROR")
+info("启动完成")
+error("连接失败")
+
+def cache(function):
+    store = {}
+
+    def wrapper(*args):
+        if args not in store:
+            store[args] = function(*args)
+        return store[args]
+
+    return wrapper
+
+@cache
+def slow_square(value):
+    print("计算", value)
+    return value ** 2
+
+print(slow_square(4))
+print(slow_square(4))`
+          }
         ],
-        codeExample: `def make_multiplier(n):\n    def multiply(x):\n        return x * n\n    return multiply\n\ndouble = make_multiplier(2)\ntriple = make_multiplier(3)\nprint("双倍:", double(10))\nprint("三倍:", triple(10))`,
-        tips: [
-          '闭包会记住外层变量，适合做需要保存少量状态的小工具。',
-          '在内层函数里修改外层函数变量时，要用 nonlocal 声明。'
-        ]
+        codeExample: `def make_account(balance):
+    def deposit(amount):
+        nonlocal balance
+        balance += amount
+        return balance
+    return deposit
+
+account = make_account(100)
+print(account(50))
+print(account(25))`,
+        takeaways: [
+          '闭包是引用外层变量的内层函数，外层返回后变量仍然保留',
+          '修改外层变量需要 `nonlocal` 声明',
+          '闭包捕获变量本身，循环中创建闭包要固定当前值',
+          '闭包适合轻量状态，复杂状态使用类'
+        ],
+        tips: ['闭包状态过多时改用类，属性和方法更清晰。', '调试闭包时可以查看 `__closure__` 中的 `cell_contents`。']
       }
     },
     {
       id: 'p4_array',
       title: 'array 紧凑数组',
       stage: 'Python 函数与对象',
-      summary: 'array 是「统一类型」的紧凑数组，存大量数字更省内存。',
+      summary: '`array` 的类型码、常用操作、内存对比与适用场景。',
       content: {
-        overview: '列表能装各种类型，很方便，但如果要存成千上万个同类型的数字，用标准库的 array 更省内存、更快。就像统一规格的货架比杂物筐更能装。',
+        overview: '`array` 模块提供只能存放同一种数值类型的紧凑数组。与列表相比，`array` 按固定字节宽度存储元素，内存占用更小，适合保存大量数字。代价是元素类型受限，操作不如列表灵活。',
         sections: [
-          { heading: 'array 与 list 核心对比', text: '存一万个整数：列表 list 像杂货筐，什么都能放但占地方；array 像整齐的格子货架，只放整数，紧凑又高效。数据量小用列表就行，量大再考虑 array。\n\n',
+          {
+            heading: '创建与类型码',
+            text: '`array(typecode, initializer)` 的第一个参数是类型码，决定元素的存储格式和字节宽度。常用类型码包括 b 有符号字符、i 有符号整数、l 长整数、f 单精度浮点、d 双精度浮点。初始化时传入可迭代对象，元素必须能转换为对应类型。',
             table: {
-              headers: ['对比项', 'list 列表', 'array 数组'],
+              headers: ['类型码', 'C 类型', '字节数', '取值范围或说明'],
               rows: [
-                ['元素类型', '任意混合类型', '必须是同类型数值'],
-                ['内存占用', '大（存对象引用）', '小（紧凑存储二进制）'],
-                ['功能', '丰富，支持增删改查', '较少，仅基础数值操作'],
-                ['适用场景', '通用场景、混合数据', '大规模数值计算、节省内存']
+                ['b', 'signed char', '1', '-128 到 127'],
+                ['B', 'unsigned char', '1', '0 到 255'],
+                ['i', 'signed int', '通常 4', '平台相关'],
+                ['l', 'signed long', '通常 8', '平台相关'],
+                ['f', 'float', '4', '单精度浮点'],
+                ['d', 'double', '8', '双精度浮点']
               ]
             },
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: 'array 只存同类型数值，内存紧凑但功能少；list 能装任意类型但占内存多。十万级以上同质数值数据才值得用 array，科学计算用 NumPy。' }
-            ]
+            code: `from array import array
+
+numbers = array("i", [1, 2, 3, 4])
+print(numbers)
+print("类型码:", numbers.typecode)
+print("元素字节数:", numbers.itemsize)
+print("总字节数:", len(numbers) * numbers.itemsize)
+
+floats = array("d", [1.5, 2.5, 3.5])
+print(floats)`
           },
           {
-            heading: '常用类型码 (Type Codes)',
-            text: '创建 array 时必须指定类型码，决定了存储的数值类型与占用字节数：\n• `"b"` / `"B"`：有符号/无符号 8 位整数\n• `"i"` / `"I"`：有符号/无符号 32 位整数\n• `"f"`：单精度浮点数（4 字节）\n• `"d"`：双精度浮点数（8 字节）',
-            code: `import array\n\n# 创建带符号整数数组\nint_array = array.array('i', [10, 20, 30, 40, 50])\nint_array.append(60)\nprint("数组元素:", int_array)\nprint("单个元素字节数:", int_array.itemsize)\nprint("总占用字节数:", int_array.buffer_info()[1] * int_array.itemsize)`
+            heading: '常用操作',
+            text: '`array` 支持索引、切片、`append`、`extend`、`insert`、`remove`、`pop` 和反转，接口与列表相似。切片赋值要求右侧也是同类型的 `array`，不能直接赋普通列表。`array` 还提供 `frombytes()`、`tobytes()` 与二进制数据互转。',
+            code: `from array import array
+
+values = array("i", [10, 20, 30])
+values.append(40)
+values.extend([50, 60])
+print(values)
+
+print(values[0], values[-1])
+print(values[1:4])
+
+values[1:3] = array("i", [200, 300])
+print(values)
+
+print(values.tobytes()[:8])
+print(len(values.tobytes()))`
           },
           {
-            heading: 'array 常用方法',
-            text: '支持 append、pop、insert、remove 等列表常用方法，还支持：\n• `.fromlist(lst)`：从列表批量添加\n• `.tolist()`：转为普通列表\n• `.byteswap()`：字节序转换',
-            code: `import array\narr = array.array('i', [1, 2, 3])\narr.fromlist([4, 5, 6])\nprint("批量添加后:", arr)\nprint("转回列表:", arr.tolist())`
+            heading: '与列表的内存对比',
+            text: '列表保存的是对象引用，每个整数都是独立的 Python 对象，内存开销较大。`array` 直接保存原始数值，同样数量的整数占用空间明显更小。数据量达到数十万以上时，差异会非常明显。需要频繁增删或保存混合类型时，仍应使用列表。',
+            code: `import sys
+from array import array
+
+count = 10000
+numbers_list = list(range(count))
+numbers_array = array("i", range(count))
+
+print("列表字节数:", sys.getsizeof(numbers_list))
+print("array 字节数:", sys.getsizeof(numbers_array))
+print("列表元素字节数:", sys.getsizeof(numbers_list[0]))
+print("array 元素字节数:", numbers_array.itemsize)`
           },
           {
-            heading: '索引、切片与基本读写',
-            text: 'array 支持和 list 几乎一样的下标访问、切片、len 长度和 extend 批量扩展。区别只是它只存同类型数字，不能塞字符串进去。',
-            code: `import array\narr = array.array('i', [10, 20, 30, 40, 50])\n\nprint("长度:", len(arr))\nprint("第一个元素:", arr[0])\nprint("切片 [1:4]:", arr[1:4])\narr[0] = 99\narr.extend([60, 70])\nprint("修改并扩展后:", arr)`
-          },
+            heading: '适用场景',
+            text: '`array` 适合保存传感器采样、音频样本、图像像素等大量同类型数值。需要向量化计算时，NumPy 的 ndarray 功能更完整；需要与 C 扩展或二进制文件交互时，`array` 和 `struct` 更直接。选择数据结构时先看元素类型和操作需求。',
+            code: `from array import array
+
+samples = array("f", [0.0, 0.5, 1.0, 0.5, 0.0])
+print("采样数:", len(samples))
+print("最大值:", max(samples))
+print("平均值:", sum(samples) / len(samples))
+
+normalized = array("f", (value / max(samples) for value in samples))
+print(normalized)`
+          }
         ],
-        codeExample: `import array\nfloats = array.array('d', [1.1, 2.2, 3.3])\nprint("双精度浮点数组:", floats)`,
+        codeExample: `from array import array
+
+temperatures = array("d", [21.5, 22.0, 20.8, 23.1])
+print("记录数:", len(temperatures))
+print("最高:", max(temperatures))
+print("最低:", min(temperatures))
+print("平均:", round(sum(temperatures) / len(temperatures), 2))`,
+        takeaways: [
+          '`array` 只保存同一种数值类型，按固定字节宽度存储',
+          '类型码决定元素格式和字节数，常用 i、f、d',
+          '`array` 支持索引、切片和增删，但切片赋值要求同类型',
+          '大量同类型数值用 `array` 省内存，复杂数据用列表或 NumPy'
+        ],
         tips: [
-          '大规模科学计算和多维矩阵运算用 NumPy。',
-          '普通小规模数据用 list 即可，array 适合十万级以上同质数值数据。'
+          '跨平台传输二进制数据时，注意类型码的字节宽度可能不同。',
+          '需要高性能数值计算时使用 NumPy，`array` 更适合紧凑存储。'
         ]
       }
     },
@@ -237,61 +581,134 @@ export const stage4: TutorialStage = {
       id: 'p4_class',
       title: '类与对象',
       stage: 'Python 函数与对象',
-      summary: '类是「设计图」，对象是照图做出来的「实物」。',
+      summary: '类的定义、实例化、类属性、`property` 与 `dataclass`。',
       content: {
-        overview: '面向对象编程（OOP）把程序看成「对象」的世界：类（Class）是设计图，对象（Object）是照图做出来的实物。比如「狗」是类，你家的「旺财」是对象。',
+        overview: '类描述一类对象的属性和行为，对象是类的实例。类通过 `class` 定义，`__init__` 负责初始化实例属性，self 指向当前实例。类属性由所有实例共享，实例属性各自独立。',
         sections: [
-          { heading: '面向对象核心概念', text: '蛋糕店：模具（类）可以反复使用，每个用模具烤出来的蛋糕（对象）都长得一样，但可以加不同的水果装饰。Python 里 class Dog: 定义模具，Dog() 做出对象。\n\n• 类（Class）：对象的模板，定义了共同的属性和方法\n• 对象/实例（Object/Instance）：根据类创建的具体实体\n• 属性（Attribute）：对象的数据、特征\n• 方法（Method）：对象的行为、功能\n• 封装：将数据和操作数据的方法绑定在一起，对外隐藏内部细节',
-            code: `# 定义一个银行账户类\nclass BankAccount:\n    def __init__(self, owner: str, balance: float = 0.0):\n        self.owner = owner          # 公开实例属性\n        self.__balance = balance    # 私有属性（双下划线开头）\n        \n    def deposit(self, amount: float):\n        \"\"\"存款方法\"\"\"\n        if amount > 0:\n            self.__balance += amount\n            print(f"成功存入 ￥{amount}, 当前余额: ￥{self.__balance}")\n    \n    def withdraw(self, amount: float):\n        \"\"\"取款方法\"\"\"\n        if 0 < amount <= self.__balance:\n            self.__balance -= amount\n            print(f"成功取出 ￥{amount}, 当前余额: ￥{self.__balance}")\n            return True\n        print("余额不足或金额无效")\n        return False\n            \n    def get_balance(self) -> float:\n        \"\"\"查询余额（只读访问）\"\"\"\n        return self.__balance\n\n# 创建实例对象\nacc = BankAccount("Alice", 1000.0)\nacc.deposit(500.0)\nacc.withdraw(300.0)\nprint("最终账户余额:", acc.get_balance())`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '类是对象的模板，对象是根据类创建的实例；__init__ 是构造方法在创建对象时自动调用，self 代表当前实例本身。' }
-            ]
+          {
+            heading: '定义类与创建实例',
+            text: '类名使用大驼峰命名法，类体缩进。`__init__` 在创建实例时自动调用，第一个参数是 self，后续参数由调用方传入。实例化时不需要 new 关键字，直接调用类名并传入参数。方法定义在类中，第一个参数同样是 self。',
+            code: `class Employee:
+    """员工信息。"""
+
+    company = "Example Inc."
+
+    def __init__(self, name, salary):
+        self.name = name
+        self.salary = salary
+
+    def describe(self):
+        return f"{self.name} 的月薪为 {self.salary}"
+
+alice = Employee("Alice", 12000)
+bob = Employee("Bob", 15000)
+
+print(alice.describe())
+print(bob.describe())
+print(alice.company)
+print(Employee.company)
+print(Employee.__doc__)`
           },
           {
-            heading: 'self 参数',
-            text: '所有实例方法的第一个参数必须是 self，它代表当前实例对象本身。\n• 通过 self.xxx 访问实例属性\n• 通过 self.xxx() 调用其他实例方法\n• 调用方法时不需要手动传 self，Python 会自动传入',
-            code: `class Person:\n    def __init__(self, name, age):\n        self.name = name\n        self.age = age\n    \n    def introduce(self):\n        # 用 self 访问自身属性和方法\n        print(f"我叫 {self.name}，今年 {self.age} 岁")\n\np = Person("Bob", 20)\np.introduce()  # 调用时不用传 self`
+            heading: '类属性与实例属性',
+            text: '类属性定义在类体中、方法之外，所有实例共享同一份。实例属性在 `__init__` 或其他方法中通过 self 赋值，每个实例各自保存。通过实例读取属性时，先查找实例字典，再查找类字典。给实例属性赋值不会修改类属性，只有通过类名赋值才会改变共享值。',
+            code: `class Counter:
+    total = 0
+
+    def __init__(self, name):
+        self.name = name
+        Counter.total += 1
+
+    def show(self):
+        return f"{self.name}, 总数 {Counter.total}"
+
+a = Counter("A")
+b = Counter("B")
+print(a.show())
+print(b.show())
+print(Counter.total)
+
+b.total = 99
+print("实例属性:", b.total)
+print("类属性:", Counter.total)`
           },
           {
-            heading: '类属性 vs 实例属性',
-            text: '• 实例属性：每个对象独有一份，互不影响，在 __init__ 中定义\n• 类属性：所有实例共享同一份，属于类本身，直接写在类里',
-            code: `class Circle:\n    pi = 3.14159  # 类属性，所有圆共享\n    \n    def __init__(self, radius):\n        self.radius = radius  # 实例属性，每个圆不一样\n    \n    def area(self):\n        return Circle.pi * (self.radius ** 2)\n\nc1 = Circle(5)\nc2 = Circle(10)\nprint("c1 面积:", c1.area())\nprint("c2 面积:", c2.area())`,
-            callouts: [
-              { variant: 'error', label: '常见混淆', content: '类属性被所有实例共享，实例属性各自独立；通过实例修改类属性会创建同名实例属性而非修改类属性，这是常见坑点。' }
-            ]
+            heading: '方法、属性与封装',
+            text: '实例方法通过 self 访问实例数据。`@property` 把方法伪装成属性，读取时不需要加圆括号，适合做计算属性或校验。以下划线开头的属性表示内部使用，双下划线开头会触发名称改写。Python 没有强制的私有成员，封装依靠命名约定和文档。',
+            code: `class Rectangle:
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+
+    @property
+    def area(self):
+        return self.width * self.height
+
+    @property
+    def perimeter(self):
+        return 2 * (self.width + self.height)
+
+    def scale(self, factor):
+        self.width *= factor
+        self.height *= factor
+        return self
+
+rect = Rectangle(3, 4)
+print("面积:", rect.area)
+print("周长:", rect.perimeter)
+rect.scale(2)
+print("缩放后面积:", rect.area)`
           },
           {
-            heading: '装饰器 @ 符号是什么',
-            text: '从现在起会频繁看到 @ 开头的写法，比如 @property、@staticmethod、@abstractmethod。它叫装饰器，本质是「把它下面定义的函数再包装一层」，给这个函数附加额外能力。你现在先记住：写在定义上面，就是给这个方法加功能，具体原理后面会专门讲。'
-          },
-          {
-            heading: '@property 把方法变属性',
-            text: '以前手写 get_xxx()/set_xxx() 访问方法，Python 更推荐用 @property。它让你能像访问属性一样读写，内部却可以做校验和计算，调用方却完全感觉不到是方法。',
-            code: `class Temperature:\n    def __init__(self, celsius):\n        self._celsius = celsius\n\n    @property\n    def celsius(self):\n        return self._celsius\n\n    @celsius.setter\n    def celsius(self, value):\n        if value < -273.15:\n            raise ValueError("温度不能低于绝对零度")\n        self._celsius = value\n\nt = Temperature(25)\nprint("读取属性:", t.celsius)\nt.celsius = 30\nprint("写入后:", t.celsius)`
-          },
-          {
-            heading: '@staticmethod 与 @classmethod',
-            text: '普通方法第一个参数是 self（实例本身）。静态方法 @staticmethod 不需要 self，就是个放在类命名空间里的普通函数；类方法 @classmethod 第一个参数是 cls（类本身），常用来操作类属性或做替代构造函数。',
-            code: `class MathBox:\n    count = 0\n\n    @staticmethod\n    def square(x):\n        return x * x\n\n    @classmethod\n    def show_count(cls):\n        print(f"类属性 count = {cls.count}")\n\nprint("静态方法:", MathBox.square(5))\nMathBox.count = 3\nMathBox.show_count()`
-          },
-          {
-            heading: '单下划线与双下划线约定',
-            text: '_name 单下划线开头是一种约定：表示「内部使用，外部别乱动」，但技术上仍能访问。__name 双下划线开头会触发名称改写，Python 把它改成 _类名__name，避免子类意外覆盖。它们都不是真正的访问控制，只是保护约定。',
-            code: `class Demo:\n    def __init__(self):\n        self.public = 1       # 公开属性\n        self._internal = 2    # 约定内部使用\n        self.__secret = 3     # 触发名称改写\n\nd = Demo()\nprint("公开:", d.public)\nprint("约定内部:", d._internal)\nprint("名称改写后:", d._Demo__secret)`,
-            callouts: [
-              { variant: 'error', label: '注意', content: '单下划线和双下划线都不是真正的访问控制，单下划线是约定、双下划线触发名称改写但仍可访问；Python 没有真正的 private。' }
-            ]
-          },
-          {
-            heading: 'isinstance 类型检查',
-            text: '判断一个对象是不是某个类的实例，用 isinstance(obj, 类)。它比 type() 更推荐，因为它会考虑继承关系——子类的实例也算作父类的实例。还可以传入元组同时检查多种类型。',
-            code: `print(isinstance(5, int))\nprint(isinstance("hi", str))\nprint(isinstance([], (list, tuple)))\n\nclass Animal:\n    pass\nclass Dog(Animal):\n    pass\n\nprint("子类实例也算父类:", isinstance(Dog(), Animal))`
-          },
+            heading: '数据类',
+            text: '`dataclass` 装饰器根据字段声明自动生成 `__init__`、`__repr__` 和 `__eq__`，适合主要用来保存数据的类。字段可以设置默认值，`field(default_factory=...)` 用于可变默认值。需要复杂行为或精细控制初始化过程时，仍使用普通类。',
+            code: `from dataclasses import dataclass, field
+
+@dataclass
+class Student:
+    name: str
+    score: int = 0
+    tags: list[str] = field(default_factory=list)
+
+alice = Student("Alice", 88)
+bob = Student("Bob", 95, ["math"])
+
+print(alice)
+print(bob)
+print(alice == Student("Alice", 88))
+print(alice.tags is bob.tags)`
+          }
         ],
-        codeExample: `class Circle:\n    pi = 3.14159  # 类属性\n    def __init__(self, radius):\n        self.radius = radius\n    def area(self):\n        return Circle.pi * (self.radius ** 2)\n\nc = Circle(5)\nprint(f"半径为 5 的圆面积为: {c.area():.2f}")`,
+        codeExample: `class BankAccount:
+    def __init__(self, owner, balance=0):
+        self.owner = owner
+        self.balance = balance
+
+    def deposit(self, amount):
+        if amount <= 0:
+            raise ValueError("金额必须为正")
+        self.balance += amount
+        return self.balance
+
+    def withdraw(self, amount):
+        if amount > self.balance:
+            raise ValueError("余额不足")
+        self.balance -= amount
+        return self.balance
+
+account = BankAccount("Alice", 100)
+print(account.deposit(50))
+print(account.withdraw(30))
+print(account.balance)`,
+        takeaways: [
+          '类是对象的模板，对象是类的实例',
+          '`__init__` 初始化实例属性，self 指向当前实例',
+          '类属性由所有实例共享，实例属性各自独立',
+          '`property` 提供计算属性，`dataclass` 适合数据容器'
+        ],
         tips: [
-          '类属性被所有实例共享，实例属性只属于单个实例。',
-          '双下划线开头的属性是名称改写，不是真正的私有，只是一种约定保护。'
+          '实例属性在 `__init__` 中初始化，避免在不同方法中零散创建。',
+          '需要共享的常量放在类属性或模块常量中，不要在实例中重复。'
         ]
       }
     },
@@ -299,31 +716,128 @@ export const stage4: TutorialStage = {
       id: 'p4_magic_methods',
       title: '魔术方法',
       stage: 'Python 函数与对象',
-      summary: '用双下划线方法让自定义对象支持 print、len、+ 等内置语法。',
+      summary: '字符串表示、比较哈希、容器协议与上下文管理。',
       content: {
-        overview: 'Python 里有一类以双下划线开头和结尾的方法，叫「魔术方法」（dunder method）。它们让你的自定义对象能用 print、len、+ 这些内置语法操作，用起来就和内置类型一样自然。',
+        overview: '魔术方法是以双下划线开头和结尾的特殊方法，用于让自定义对象支持内置语法和函数。实现 `__str__`、`__len__`、`__eq__`、`__add__` 等方法后，对象可以像内置类型一样被打印、求长度、比较和运算。',
         sections: [
-          { heading: '__str__ 与 __repr__', text: '直接 print 自定义对象，默认只会打印一串难看的内存地址。定义 __str__ 可以定制「给人看」的字符串；定义 __repr__ 定制「给开发者看」的、尽量能还原对象的字符串。',
-            code: `class Book:\n    def __init__(self, title, pages):\n        self.title = title\n        self.pages = pages\n    def __str__(self):\n        return f"《{self.title}》共{self.pages}页"\n    def __repr__(self):\n        return f"Book(title={self.title!r}, pages={self.pages})"\n\nb = Book("Python 入门", 300)\nprint(str(b))\nprint(repr(b))`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '__str__ 面向用户展示（print 时调用），__repr__ 面向开发者调试（交互式输出时调用）；只定义一个时优先定义 __repr__。' }
-            ]
+          {
+            heading: '字符串表示',
+            text: '`__str__` 返回面向用户的字符串，`print()` 和 `str()` 会调用它；`__repr__` 返回面向开发者的表示，通常应能重建对象，`repr()` 和交互式环境使用它。只实现 `__repr__` 时，`__str__` 会回退到 `__repr__`。调试输出优先实现 `__repr__`。',
+            code: `class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __repr__(self):
+        return f"Point({self.x!r}, {self.y!r})"
+
+    def __str__(self):
+        return f"({self.x}, {self.y})"
+
+point = Point(3, 4)
+print(str(point))
+print(repr(point))
+print(point)
+print([point])`
           },
           {
-            heading: '__len__ 与 __call__（进阶）',
-            text: '定义 __len__ 后对象就能被 len() 调用；定义 __call__ 后对象可以像函数一样加括号调用，这叫「可调用对象」。',
-            code: `class Bag:\n    def __init__(self, items):\n        self.items = list(items)\n    def __len__(self):\n        return len(self.items)\n    def __call__(self, label):\n        print(f"标签 {label}: 袋子里有 {self.items}")\n\nbag = Bag(["苹果", "香蕉"])\nprint("数量:", len(bag))\nbag("早餐")`
+            heading: '比较与哈希',
+            text: '`__eq__` 定义 `==` 的行为，`__hash__` 定义哈希值。重写 `__eq__` 后，Python 会把 `__hash__` 设为 `None`，实例不能再作为字典键或集合元素。需要可哈希时同时实现 `__hash__`，并保证相等对象的哈希值相同。',
+            code: `class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __eq__(self, other):
+        if not isinstance(other, Point):
+            return NotImplemented
+        return (self.x, self.y) == (other.x, other.y)
+
+    def __hash__(self):
+        return hash((self.x, self.y))
+
+a = Point(1, 2)
+b = Point(1, 2)
+print(a == b)
+print(len({a, b}))
+print({a: "value"}[b])`
           },
           {
-            heading: '运算符重载（进阶）',
-            text: '定义 __add__ 就让对象支持 +，定义 __eq__ 支持 ==。Python 把每个运算符都映射到对应的魔术方法，重载后自定义对象就能用熟悉的符号运算。',
-            code: `class Pair:\n    def __init__(self, a, b):\n        self.a = a\n        self.b = b\n    def __add__(self, other):\n        return Pair(self.a + other.a, self.b + other.b)\n    def __repr__(self):\n        return f"Pair({self.a}, {self.b})"\n\np1 = Pair(1, 2)\np2 = Pair(10, 20)\nprint("相加结果:", p1 + p2)`
+            heading: '容器与运算',
+            text: '`__len__` 让 `len()` 生效，`__getitem__` 支持下标访问，`__iter__` 支持 `for` 遍历，`__contains__` 定义 `in` 判断。`__add__` 定义加号运算，应返回新对象而不是修改自身。实现这些方法后，自定义对象可以融入 Python 的通用语法。',
+            code: `class Vector:
+    def __init__(self, values):
+        self.values = list(values)
+
+    def __len__(self):
+        return len(self.values)
+
+    def __getitem__(self, index):
+        return self.values[index]
+
+    def __add__(self, other):
+        return Vector(a + b for a, b in zip(self.values, other.values))
+
+    def __repr__(self):
+        return f"Vector({self.values!r})"
+
+v1 = Vector([1, 2, 3])
+v2 = Vector([4, 5, 6])
+print(len(v1))
+print(v1[0])
+print(v1 + v2)
+print(list(v1))`
           },
+          {
+            heading: '上下文管理与调用',
+            text: '`__enter__` 和 `__exit__` 让对象支持 `with` 语句，适合管理文件、锁和数据库连接。`__exit__` 返回 `True` 可以吞掉异常，通常不应这样做。`__call__` 让实例可以像函数一样调用，适合保存状态的可调用对象。',
+            code: `class Timer:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        print(f"开始 {self.name}")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        print(f"结束 {self.name}")
+        return False
+
+    def __call__(self, value):
+        return value * 2
+
+with Timer("任务") as timer:
+    print("处理中")
+    print(timer(21))
+
+print(timer(5))`
+          }
         ],
-        codeExample: `class Vec:\n    def __init__(self, x, y):\n        self.x = x\n        self.y = y\n    def __add__(self, other):\n        return Vec(self.x + other.x, self.y + other.y)\n    def __repr__(self):\n        return f"Vec({self.x}, {self.y})"\n\nv = Vec(1, 2) + Vec(3, 4)\nprint(v)`,
+        codeExample: `class Money:
+    def __init__(self, amount):
+        self.amount = amount
+
+    def __add__(self, other):
+        return Money(self.amount + other.amount)
+
+    def __eq__(self, other):
+        return isinstance(other, Money) and self.amount == other.amount
+
+    def __repr__(self):
+        return f"Money({self.amount})"
+
+print(Money(10) + Money(20))
+print(Money(10) == Money(10))
+print(Money(10) == 10)`,
+        takeaways: [
+          '`__str__` 面向用户，`__repr__` 面向开发者，调试优先实现 `__repr__`',
+          '重写 `__eq__` 后需要同时实现 `__hash__` 才能作为字典键',
+          '`__len__`、`__getitem__`、`__iter__` 让对象支持容器语法',
+          '`__enter__` 和 `__exit__` 支持 `with`，`__call__` 让实例可调用'
+        ],
         tips: [
-          '__str__ 面向用户展示，__repr__ 面向调试还原。',
-          '不要随意定义太多魔术方法，只在语义自然、确实能让对象更易用时使用。'
+          '魔术方法应返回新对象，不要在 `__add__` 中修改自身。',
+          '比较方法遇到不支持的类型时返回 `NotImplemented`，而不是 `False`。'
         ]
       }
     },
@@ -331,198 +845,574 @@ export const stage4: TutorialStage = {
       id: 'p4_inheritance',
       title: '继承',
       stage: 'Python 函数与对象',
-      summary: '继承让新类「继承」老类的能力，还能自己修改。',
+      summary: '继承、方法重写、`super`、MRO 与组合的选择。',
       content: {
-        overview: '继承就是「子承父业」：子类（孩子）自动拥有父类（父母）的属性和方法，还可以按需重写或新增。这样就不用把相同的代码再写一遍。',
+        overview: '继承让子类获得父类的属性和方法，并可以重写或扩展。子类在类名后的圆括号中声明父类，`super()` 用于调用父类方法。继承表达「是一个」关系，组合表达「有一个」关系，选择前应先确认语义。',
         sections: [
-          { heading: '单继承基础语法', text: '「动物」类会呼吸、会动；「狗」继承动物，自动会呼吸、会动，还多一个「汪汪叫」；「猫」继承动物，多个「喵喵叫」。子类省去重复代码，只写自己特有的部分。\n\n• 语法：`class 子类名(父类名):`\n• 子类拥有父类所有的属性和方法\n• 子类可以新增自己的属性和方法\n• 子类可以重写父类的方法',
-            code: `class Vehicle:\n    def __init__(self, brand, speed):\n        self.brand = brand\n        self.speed = speed\n        \n    def drive(self):\n        print(f"{self.brand} 正在以 {self.speed} km/h 行驶")\n\nclass ElectricCar(Vehicle):\n    def __init__(self, brand, speed, battery_capacity):\n        super().__init__(brand, speed)  # 调用父类构造方法\n        self.battery_capacity = battery_capacity  # 子类新增属性\n        \n    def drive(self):  # 重写父类方法\n        print(f"{self.brand} 电动车 (电池 {self.battery_capacity}kWh) 静音行驶中")\n    \n    def charge(self):  # 子类新增方法\n        print(f"{self.brand} 正在充电...")\n\ntesla = ElectricCar("Tesla", 120, 75)\ntesla.drive()\ntesla.charge()`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '子类自动拥有父类的属性和方法，还可重写父类方法或新增自己的；super().__init__() 用于复用父类初始化逻辑，避免重复代码。' }
-            ]
+          {
+            heading: '基本继承与方法重写',
+            text: '子类自动获得父类的属性和方法。子类定义同名方法会覆盖父类实现，称为方法重写。需要在父类行为基础上扩展时，用 `super()` 调用父类方法，再补充子类逻辑。`super()` 会自动处理多重继承的方法解析顺序。',
+            code: `class Animal:
+    def __init__(self, name):
+        self.name = name
+
+    def speak(self):
+        return "..."
+
+    def describe(self):
+        return f"{self.name}: {self.speak()}"
+
+class Dog(Animal):
+    def speak(self):
+        return "Woof"
+
+class Cat(Animal):
+    def __init__(self, name, indoor=True):
+        super().__init__(name)
+        self.indoor = indoor
+
+    def speak(self):
+        return "Meow"
+
+dog = Dog("Rex")
+cat = Cat("Mimi")
+print(dog.describe())
+print(cat.describe())
+print(cat.indoor)`
           },
           {
-            heading: 'super() 函数',
-            text: 'super() 用于调用父类的方法，最常见是在 __init__ 里复用父类初始化。它也可以在普通方法里调用父类的同名方法，做到「先借用父类的实现，再补充子类自己的逻辑」。多重继承下它还会按 MRO 顺序正确查找父类。',
-            code: `class Vehicle:\n    def move(self):\n        return "车辆移动"\n\nclass Car(Vehicle):\n    def move(self):\n        base = super().move()   # 调用父类的同名方法\n        return base + "，靠四轮行驶"\n\nprint(Car().move())`
+            heading: 'isinstance 与 issubclass',
+            text: '`isinstance(obj, Class)` 判断对象是否为该类或其子类的实例，`issubclass(Sub, Base)` 判断类之间的继承关系。涉及继承时优先使用 `isinstance`，而不是 `type(obj)` `is` Class，因为前者能正确处理子类。',
+            code: `class Animal:
+    pass
+
+class Dog(Animal):
+    pass
+
+rex = Dog()
+print(isinstance(rex, Dog))
+print(isinstance(rex, Animal))
+print(type(rex) is Dog)
+print(type(rex) is Animal)
+print(issubclass(Dog, Animal))
+print(issubclass(Animal, Dog))`
           },
           {
-            heading: '多重继承与 MRO',
-            text: 'Python 支持一个类继承多个父类，称为多重继承。方法解析顺序（MRO）决定了方法查找的优先级，可以用 类名.__mro__ 查看。原则：子类优先于父类，同级按继承顺序从左到右。',
-            code: `class A:\n    pass\nclass B(A):\n    pass\nclass C(A):\n    pass\nclass D(B, C):\n    pass\n\nprint("D 的方法解析顺序:")\nfor cls in D.__mro__:\n    print(" ->", cls.__name__)`,
-            callouts: [
-              { variant: 'error', label: '注意', content: '多重继承的 MRO 遵循 C3 线性化算法，可用 类名.__mro__ 查看；多重继承容易导致菱形继承问题，非必要不使用，优先用组合替代。' }
-            ]
+            heading: '多重继承与方法解析顺序',
+            text: 'Python 支持多重继承，一个类可以同时继承多个父类。方法查找按照 MRO（方法解析顺序）进行，可以通过 `Class.__mro__` 或 `Class.mro()` 查看。菱形继承中，共同祖先只会在 MRO 中出现一次。多重继承容易增加复杂度，优先使用组合或 Mixin。',
+            code: `class A:
+    def hello(self):
+        return "A"
+
+class B(A):
+    def hello(self):
+        return "B"
+
+class C(A):
+    def hello(self):
+        return "C"
+
+class D(B, C):
+    pass
+
+print(D().hello())
+for cls in D.__mro__:
+    print(cls.__name__)`
           },
+          {
+            heading: '继承与组合的选择',
+            text: '继承适合子类确实是父类的一种特殊情形，例如狗是动物。组合适合一个对象包含另一个对象，例如汽车有发动机。滥用继承会把父类的实现细节暴露给子类，修改父类时容易影响所有子类。',
+            table: {
+              headers: ['关系', '实现方式', '示例'],
+              rows: [
+                ['是一个', '继承', 'Dog 继承 Animal'],
+                ['有一个', '组合', 'Car 包含 Engine'],
+                ['需要复用行为', 'Mixin 或组合', '日志、序列化等横切功能'],
+                ['需要统一接口', '抽象基类或协议', '多种支付方式实现同一接口']
+              ]
+            },
+            code: `class Engine:
+    def start(self):
+        return "发动机启动"
+
+class Car:
+    def __init__(self):
+        self.engine = Engine()
+
+    def start(self):
+        return self.engine.start() + "，车辆准备行驶"
+
+car = Car()
+print(car.start())
+print(isinstance(car, Engine))`
+          }
         ],
-        codeExample: `class Vehicle:\n    def move(self):\n        return "移动"\n\nclass Car(Vehicle):\n    def move(self):\n        return super().move() + "（四轮）"\n\nprint(Car().move())`,
-        tips: [
-          '用 `issubclass(Child, Parent)` 校验类的继承关系。',
-          '多重继承容易让代码变复杂，非必要不使用，优先用组合替代继承。'
-        ]
+        codeExample: `class Shape:
+    def area(self):
+        raise NotImplementedError
+
+class Rectangle(Shape):
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+
+    def area(self):
+        return self.width * self.height
+
+class Circle(Shape):
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return 3.14159 * self.radius ** 2
+
+for shape in (Rectangle(3, 4), Circle(2)):
+    print(type(shape).__name__, round(shape.area(), 2))`,
+        takeaways: [
+          '子类继承父类的属性和方法，可以重写或扩展',
+          '`super()` 调用父类方法，并遵循 MRO',
+          '`isinstance` 能正确处理子类，优于 `type` 比较',
+          '继承表达「是一个」，组合表达「有一个」'
+        ],
+        tips: ['重写方法时保持与父类相同的参数和返回语义。', '多重继承优先使用 Mixin，避免复杂的菱形结构。']
       }
     },
     {
       id: 'p4_iterators',
       title: '迭代与生成器',
       stage: 'Python 函数与对象',
-      summary: '迭代就是「一个一个地取」，生成器边算边给、省内存。',
+      summary: '可迭代对象、迭代器协议、生成器与内存取舍。',
       content: {
-        overview: '迭代就是从一个集合里「一个一个」地把元素取出来。生成器（Generator）更聪明：它不一次性生成全部数据，而是「用到一个算一个」，处理海量数据时特别省内存。',
+        overview: '迭代是逐个访问容器元素的过程。可迭代对象实现 `__iter__`，迭代器同时实现 `__iter__` 和 `__next__`。生成器用 `yield` 暂停和恢复函数执行，按需产生值，适合处理大数据和无限序列。',
         sections: [
-          { heading: '迭代器协议', text: '点菜上菜：普通列表像一次性做好 100 道菜端上来，占地方；生成器像「报一道上一道」，厨房边做边上。处理 100 万个数字时，生成器几乎不占内存。\n\n可迭代对象（Iterable）：实现了 `__iter__()` 方法，能被 for 循环遍历（如 list、str、dict）。\n迭代器（Iterator）：同时实现了 `__iter__()` 和 `__next__()` 方法，调用 next() 逐个返回元素。\n• `iter(可迭代对象)` 获取迭代器\n• `next(迭代器)` 获取下一个元素，没有了抛出 StopIteration',
-            code: `nums = [1, 2, 3]\nit = iter(nums)  # 获取迭代器\nprint(next(it))  # 1\nprint(next(it))  # 2\nprint(next(it))  # 3`
+          {
+            heading: '可迭代对象与迭代器',
+            text: '可迭代对象能被 `for` 遍历，因为它实现了 `__iter__`，返回一个迭代器。迭代器实现 `__next__`，每次返回一个元素，元素耗尽时抛出 `StopIteration`。迭代器只能遍历一次，再次遍历需要重新创建。',
+            code: `numbers = [1, 2, 3]
+iterator = iter(numbers)
+
+print(next(iterator))
+print(next(iterator))
+print(next(iterator))
+
+try:
+    next(iterator)
+except StopIteration:
+    print("迭代结束")
+
+print(list(iterator))
+print(list(numbers))`
           },
           {
-            heading: '生成器函数与 yield',
-            text: '函数体内包含 `yield` 就是生成器函数，调用它返回生成器对象，不会立即执行函数体。\n每次调用 next() 执行到下一个 yield 处挂起，返回值；下次调用从挂起处继续。',
-            code: `def fibonacci_generator(n):\n    a, b = 0, 1\n    count = 0\n    while count < n:\n        yield a  # 产出值并挂起\n        a, b = b, a + b\n        count += 1\n\n# 使用生成器输出斐波那契数列\nfor num in fibonacci_generator(8):\n    print("Fibonacci 项:", num)`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: 'yield 让函数变成生成器，调用时不立即执行而是返回生成器对象；每次 next() 执行到 yield 挂起并返回值，下次从挂起处继续。' }
-            ]
+            heading: '自定义迭代器',
+            text: '自定义迭代器需要实现 `__iter__` 返回自身，以及 `__next__` 返回下一个值。内部用状态变量记录当前位置，耗尽后抛出 `StopIteration`。`for` 循环会自动处理 `StopIteration`，不需要手动捕获。',
+            code: `class Countdown:
+    def __init__(self, start):
+        self.current = start
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self.current <= 0:
+            raise StopIteration
+        value = self.current
+        self.current -= 1
+        return value
+
+for value in Countdown(3):
+    print(value)
+
+print(list(Countdown(5)))`
           },
           {
-            heading: '自定义迭代器类',
-            text: '之前用 iter(list) 拿现成迭代器。你也可以自己写类实现迭代器协议：定义 __iter__ 返回自身，定义 __next__ 返回下一个值，没值了就抛 StopIteration。这样你的对象就能直接用 for 循环遍历。',
-            code: `class CountDown:\n    def __init__(self, start):\n        self.current = start\n    def __iter__(self):\n        return self\n    def __next__(self):\n        if self.current <= 0:\n            raise StopIteration\n        self.current -= 1\n        return self.current + 1\n\nfor n in CountDown(3):\n    print("倒数:", n)`
+            heading: '生成器函数',
+            text: '包含 `yield` 的函数是生成器函数，调用时不会立即执行函数体，而是返回生成器对象。每次 `next()` 执行到 `yield` 暂停并返回值，下次从暂停处继续。生成器自动实现迭代器协议，不需要手动维护 `__iter__` 和 `__next__`。',
+            code: `def countdown(start):
+    while start > 0:
+        yield start
+        start -= 1
+
+for value in countdown(3):
+    print(value)
+
+generator = countdown(3)
+print(next(generator))
+print(next(generator))
+print(list(generator))`
           },
           {
-            heading: '生成器表达式',
-            text: '把列表推导式的方括号换成圆括号就是生成器表达式，惰性计算，几乎不占内存。\n适合处理百万级大数据流。',
-            code: `# 生成器表达式（惰性，不占内存）\nsquares_gen = (x ** 2 for x in range(1000000))\nprint("生成器创建成功，内存占用极小:", type(squares_gen))\nprint("获取首个元素:", next(squares_gen))`,
-            callouts: [
-              { variant: 'tertiary', label: '小技巧', content: '生成器表达式用圆括号代替方括号，惰性计算几乎不占内存，适合处理百万级数据流；但只能遍历一次，遍历完就空了。' }
-            ]
-          },
-          {
-            heading: 'yield from 委派生成器（进阶）',
-            text: '生成器里用 yield from 可以把另一个可迭代对象的元素逐个产出，省去手写 for 循环。它还能在生成器之间做委派，把请求和返回值透明地转发出去。',
-            code: `def sub_gen():\n    yield 1\n    yield 2\n\ndef main_gen():\n    yield "开始"\n    yield from sub_gen()\n    yield from [3, 4]\n    yield "结束"\n\nprint(list(main_gen()))`
-          },
+            heading: '生成器表达式与内存',
+            text: '生成器表达式语法与列表推导式相似，但使用圆括号，按需计算，不一次性创建完整列表。处理大文件或无限序列时，生成器可以显著降低内存占用。生成器只能遍历一次，需要重复使用时转换为列表。',
+            code: `squares_list = [x ** 2 for x in range(5)]
+squares_gen = (x ** 2 for x in range(5))
+
+print(squares_list)
+print(squares_gen)
+print(list(squares_gen))
+
+import sys
+print("列表字节数:", sys.getsizeof(squares_list))
+print("生成器字节数:", sys.getsizeof(squares_gen))
+
+print(sum(x ** 2 for x in range(1000000)))`
+          }
         ],
-        codeExample: `# 生成器表达式 (Generator Expression)\nsquares_gen = (x ** 2 for x in range(1000000))\nprint("生成器表达式创建成功，内存占用极小:", type(squares_gen))\nprint("获取首个元素:", next(squares_gen))`,
-        tips: [
-          '处理百万级数据流时，生成器表达式比列表推导式更省内存。',
-          '生成器只能遍历一次，遍历完就空了，需要重新创建。'
-        ]
+        codeExample: `def fibonacci(limit):
+    a, b = 0, 1
+    while a < limit:
+        yield a
+        a, b = b, a + b
+
+for value in fibonacci(50):
+    print(value, end=" ")
+print()`,
+        takeaways: [
+          '可迭代对象实现 `__iter__`，迭代器实现 `__iter__` 和 `__next__`',
+          '迭代器耗尽时抛出 `StopIteration`，只能遍历一次',
+          '生成器用 `yield` 暂停和恢复，自动实现迭代器协议',
+          '生成器表达式按需计算，适合大数据和无限序列'
+        ],
+        tips: ['处理大文件时逐行读取，不要一次性读入全部内容。', '生成器调试时可以先用 `list()` 转成列表查看完整结果。']
       }
     },
     {
       id: 'p4_polymorphism',
       title: '多态与鸭子类型',
       stage: 'Python 函数与对象',
-      summary: '多态就是「鸭子类型」：会走会叫，就当它是鸭子。',
+      summary: '鸭子类型、方法重写、抽象基类与 `Protocol`。',
       content: {
-        overview: '有一句经典的话：「如果它走起来像鸭子，叫起来像鸭子，那它就是鸭子。」Python 的多态就是这样：不关心对象是什么类，只关心它有没有我们需要的方法，这叫鸭子类型。',
+        overview: '多态指同一接口在不同对象上表现出不同行为。Python 通过鸭子类型实现多态：只要对象提供了需要的方法，就可以被使用，不要求显式继承。继承和方法重写也能实现多态，抽象基类用于约束子类必须实现的接口。',
         sections: [
-          { heading: '鸭子类型与多态', text: '你想让宠物「叫」，不管是狗、猫还是鸭子，只要它们都有 make_sound() 这个方法，就能用同一段代码统一调用。程序不用知道具体是哪种动物，只要「会叫」就行。\n\n不同的类只要实现了同名方法，就可以在同一个函数中统一调用，不需要继承同一个父类。\n这就是「面向接口编程，而非面向实现编程」的思想。',
-            code: `class PDFExporter:\n    def export(self, data):\n        print(f"将数据导出为 PDF 格式")\n\nclass CSVExporter:\n    def export(self, data):\n        print(f"将数据导出为 CSV 表格")\n\nclass ExcelExporter:\n    def export(self, data):\n        print(f"将数据导出为 Excel 文件")\n\ndef generate_report(exporter, data):\n    exporter.export(data)  # 只要有 export 方法就能用\n\n# 三种不同类的对象，同一个函数调用\ngenerate_report(PDFExporter(), [10, 20])\ngenerate_report(CSVExporter(), [10, 20])\ngenerate_report(ExcelExporter(), [10, 20])`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '鸭子类型不关心对象是什么类，只关心有没有需要的方法；不同类只要实现同名方法就能统一调用，不需要继承同一父类。' }
-            ]
+          {
+            heading: '鸭子类型',
+            text: '鸭子类型的核心是关注对象能做什么，而不是它是什么类型。函数接收对象后直接调用所需方法，只要传入的对象实现了这些方法就能正常工作。这种写法灵活，但调用前无法从类型上确认接口，需要文档和测试保障。',
+            code: `class Duck:
+    def speak(self):
+        return "Quack"
+
+class Person:
+    def speak(self):
+        return "Hello"
+
+class Robot:
+    def speak(self):
+        return "Beep"
+
+def make_sound(entity):
+    print(entity.speak())
+
+for entity in (Duck(), Person(), Robot()):
+    make_sound(entity)`
           },
           {
-            heading: '抽象基类 ABC',
-            text: '如果需要强制子类必须实现某些方法，可以使用 abc 模块定义抽象基类。\n包含抽象方法的类不能实例化，子类必须实现所有抽象方法才能实例化。@abstractmethod 就是前面说过的装饰器，用来标记「这个方法子类必须重写」。',
-            code: `from abc import ABC, abstractmethod\n\nclass Shape(ABC):\n    @abstractmethod\n    def area(self):\n        \"\"\"计算面积，子类必须实现\"\"\"\n        pass\n\nclass Rectangle(Shape):\n    def __init__(self, w, h):\n        self.w = w\n        self.h = h\n    def area(self):\n        return self.w * self.h\n\nr = Rectangle(3, 4)\nprint("矩形面积:", r.area())`
+            heading: '继承与方法重写',
+            text: '父类定义统一接口，子类重写方法提供各自实现，调用方按父类接口使用对象。这种多态依赖继承关系，适合有明确层次结构的场景。父类方法可以给出默认实现，也可以抛出 `NotImplementedError` 强制子类实现。',
+            code: `class Payment:
+    def pay(self, amount):
+        raise NotImplementedError
+
+class Alipay(Payment):
+    def pay(self, amount):
+        return f"支付宝支付 {amount} 元"
+
+class WechatPay(Payment):
+    def pay(self, amount):
+        return f"微信支付 {amount} 元"
+
+for method in (Alipay(), WechatPay()):
+    print(method.pay(100))`
           },
           {
-            heading: '多态的优势',
-            text: '1. 扩展性强：新增同类功能只需加新类，不用改原有代码\n2. 降低耦合：调用方只关心接口，不关心具体实现\n3. 代码简洁：统一调用方式，减少重复判断逻辑'
+            heading: '抽象基类',
+            text: '`abc` 模块提供抽象基类，用 `@abstractmethod` 标记必须实现的方法。抽象类不能直接实例化，子类缺少抽象方法时也会在实例化时报错。抽象基类适合定义稳定的公共接口，比单纯抛出 `NotImplementedError` 更早发现问题。',
+            code: `from abc import ABC, abstractmethod
+
+class Shape(ABC):
+    @abstractmethod
+    def area(self):
+        pass
+
+    @abstractmethod
+    def perimeter(self):
+        pass
+
+class Square(Shape):
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side ** 2
+
+    def perimeter(self):
+        return 4 * self.side
+
+square = Square(3)
+print(square.area(), square.perimeter())
+
+try:
+    Shape()
+except TypeError as exc:
+    print("TypeError:", exc)`
           },
+          {
+            heading: '协议与结构化类型',
+            text: '`typing.Protocol` 用于声明结构化接口，实现类不需要显式继承，只要方法签名匹配即可。静态类型检查器会按协议验证，运行时仍遵循鸭子类型。协议适合描述第三方对象或无法修改的类。',
+            code: `from typing import Protocol
+
+class Speaker(Protocol):
+    def speak(self) -> str:
+        ...
+
+class Dog:
+    def speak(self) -> str:
+        return "Woof"
+
+def announce(speaker: Speaker) -> None:
+    print(speaker.speak())
+
+announce(Dog())`
+          }
         ],
-        codeExample: `class Dog:\n    def speak(self): return "Woof!"\nclass Cat:\n    def speak(self): return "Meow!"\n\nanimals = [Dog(), Cat()]\nfor a in animals:\n    print(a.speak())`,
-        tips: [
-          '用 abc 模块的 `ABCMeta` 和 `@abstractmethod` 强制子类实现接口。',
-          'Python 更推崇鸭子类型，不要为了用多态而强行写继承层级。'
-        ]
+        codeExample: `class TextFile:
+    def read(self):
+        return "文本内容"
+
+class JsonFile:
+    def read(self):
+        return {"key": "value"}
+
+def load(source):
+    return source.read()
+
+for source in (TextFile(), JsonFile()):
+    print(load(source))`,
+        takeaways: [
+          '多态让同一接口在不同对象上产生不同行为',
+          '鸭子类型关注对象能做什么，不要求显式继承',
+          '继承加方法重写适合有层次结构的场景',
+          '抽象基类约束接口，`Protocol` 支持结构化类型检查'
+        ],
+        tips: ['鸭子类型代码应通过文档和测试明确所需方法。', '接口稳定、实现多样时使用抽象基类或 `Protocol`。']
       }
     },
     {
       id: 'p4_scope',
       title: '作用域 LEGB',
       stage: 'Python 函数与对象',
-      summary: '作用域决定变量「在哪里有效」，记住 LEGB 规则。',
+      summary: 'LEGB 查找顺序、`global`、`nonlocal` 与名称遮蔽。',
       content: {
-        overview: '作用域就是变量「有效的地盘」：函数里定义的变量，出了函数就找不到了。Python 查找变量按 LEGB 顺序：先在函数里找（Local），再到外层函数（Enclosing），再到全局（Global），最后到内置（Built-in）。',
+        overview: '作用域决定名称在程序的哪些位置可见。Python 按 LEGB 顺序查找名称：局部作用域、外层函数作用域、全局作用域、内置作用域。函数内部赋值会创建局部名称，修改全局或外层变量需要 `global` 或 `nonlocal` 声明。',
         sections: [
-          { heading: 'LEGB 四层作用域', text: '就像班级的「值日表」和学校的「作息表」：班级值日表只在班里有效（局部变量），学校作息表全校通用（全局变量）。在班里查东西先看班里的表，查不到再看全校的。\n\n1. **Local 局部作用域**：函数内部定义的变量\n2. **Enclosing 嵌套作用域**：外层函数的变量（闭包场景）\n3. **Global 全局作用域**：模块层级的变量\n4. **Built-in 内置作用域**：解释器内置的标识符（如 len、range、print）\n\n查找顺序：从内到外依次查找，找到就停止，找不到报错。',
-            table: {
-              headers: ['作用域层级', '英文全称', '说明'],
-              rows: [
-                ['局部', 'Local', '函数/方法内部'],
-                ['嵌套', 'Enclosing', '外层函数（闭包）'],
-                ['全局', 'Global', '当前模块/文件'],
-                ['内置', 'Built-in', 'Python 内置函数名']
-              ]
-            },
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: 'Python 查找变量按 LEGB 顺序从内到外：局部 → 嵌套 → 全局 → 内置，找到就停止；函数内赋值默认创建局部变量，修改外部需用 global 或 nonlocal 声明。' }
-            ]
+          {
+            heading: 'LEGB 查找顺序',
+            text: '读取名称时，解释器先查当前函数的局部变量，再查外层函数的闭包变量，然后查模块全局变量，最后查内置命名空间。找到即停止，找不到抛出 `NameError`。不同函数之间的局部变量互不可见。',
+            code: `value = "global"
+
+def outer():
+    value = "outer"
+
+    def inner():
+        value = "inner"
+        print(value)
+
+    inner()
+    print(value)
+
+outer()
+print(value)
+
+print(len("abc"))`
           },
           {
             heading: 'global 与 nonlocal',
-            text: '默认情况下，函数内只能读取外部变量，赋值会被当作新建局部变量。\n• `global x`：声明在函数内修改全局变量 x\n• `nonlocal x`：声明在闭包内修改外层嵌套函数的变量 x',
-            code: `count = 0  # 全局变量\n\ndef outer_function():\n    msg = "Outer"  # 嵌套变量\n    def inner_function():\n        nonlocal msg        # 修改外层函数变量\n        msg = "Inner Modified"\n        global count        # 修改全局变量\n        count += 1\n    inner_function()\n    print("闭包修改后的 msg:", msg)\n\nouter_function()\nprint("全局修改后的 count:", count)`
+            text: '函数内部给名称赋值会创建局部变量，即使同名全局变量已存在。需要修改全局变量时使用 `global` 声明；需要修改外层函数变量时使用 `nonlocal`。声明必须写在函数体内、使用变量之前。滥用 `global` 会让状态难以追踪。',
+            code: `counter = 0
+
+def increment():
+    global counter
+    counter += 1
+
+increment()
+increment()
+print("全局计数:", counter)
+
+def make_counter():
+    count = 0
+
+    def step():
+        nonlocal count
+        count += 1
+        return count
+
+    return step
+
+step = make_counter()
+print(step(), step(), step())`
           },
           {
-            heading: '可变对象就地修改 vs 重新绑定',
-            text: '函数内修改外部可变对象时，如果只是调用它的方法（append、改字典键值），不需要 global，因为你没有重新绑定那个名字。但如果写 变量 = 新值 重新绑定了名字，就必须用 global 声明，否则 Python 会把它当成全新的局部变量。',
-            code: `data = [1, 2, 3]\n\ndef add():\n    data.append(4)   # 就地修改，没有重新绑定，不需要 global\n\nadd()\nprint("就地修改后:", data)\n\ncount = 10\ndef reset():\n    global count\n    count = 20       # 重新绑定名字，必须用 global 声明\n\nreset()\nprint("重新绑定后:", count)`
+            heading: 'UnboundLocalError',
+            text: '函数体内只要出现对某个名称的赋值，该名称在整个函数内都被视为局部变量。如果在赋值前读取它，会触发 UnboundLocalError，而不是读取同名的全局变量。把赋值移到读取之前，或改用不同的名称，可以避免这个问题。',
+            code: `total = 100
+
+def show():
+    print(total)
+    total = 200
+
+try:
+    show()
+except UnboundLocalError as exc:
+    print("UnboundLocalError:", exc)
+
+def show_fixed():
+    print(total)
+
+show_fixed()`
           },
           {
-            heading: '常见作用域坑点',
-            text: '• 函数内赋值变量会被认为是局部变量，即使外面有同名全局变量\n• 先引用后赋值会报错 UnboundLocalError\n• 不要定义和内置函数同名的变量，会屏蔽内置功能',
-            code: `# • 错误示例：先引用后赋值\n# x = 10\n# def test():\n# •    print(x)  # 报错，因为下面赋值了，x 被认为是局部的\n# •    x = 20\n\n# • 正确：声明 global\ndef test():\n    global x\n    print(x)`,
-            callouts: [
-              { variant: 'error', label: '常见错误', content: '函数内先引用后赋值同名变量会报 UnboundLocalError，因为 Python 看到赋值就把变量当局部的；还需注意不要定义和内置函数同名的变量如 list、str。' }
-            ]
-          },
+            heading: '模块与内置作用域',
+            text: '模块级名称在导入后可以通过模块名访问，是全局作用域。内置作用域包含 `print`、`len`、`range` 等名称，可以被同名全局变量遮蔽。遮蔽内置名称会导致后续代码无法使用原函数，应避免使用 `list`、`dict`、`sum` 等作为变量名。',
+            code: `print = "被遮蔽的 print"
+
+# 下面这行会触发 TypeError，因为 print 已不是函数
+# print("hello")
+
+import builtins
+builtins.print(print)
+builtins.print(len("abc"))
+
+del print
+print("恢复内置 print")`
+          }
         ],
-        codeExample: `# 全局(Global)作用域的变量
-message = "我是全局变量"
+        codeExample: `def outer():
+    value = 10
 
-def outer():
-    message = "我是外层(Enclosing)变量"
     def inner():
-        message = "我是局部(Local)变量"
-        print("inner 内部看到:", message)
-    inner()
-    print("outer 里看到:", message)
+        nonlocal value
+        value += 5
+        return value
 
-outer()
-print("全局位置看到:", message)`,
-        tips: [
-          '少用 global，尽量靠参数传递和返回值。',
-          '命名变量时避开 len、list、str 等内置名称，防止覆盖内置函数。'
-        ]
+    print(inner())
+    print(inner())
+    print("外层 value:", value)
+
+outer()`,
+        takeaways: [
+          '名称按 LEGB 顺序查找：局部、外层、全局、内置',
+          '函数内赋值创建局部名称，修改全局变量用 `global`',
+          '修改外层函数变量用 `nonlocal`',
+          '赋值前读取局部名称会触发 UnboundLocalError'
+        ],
+        tips: ['尽量避免使用 `global`，把状态封装进类或通过参数传递。', '不要用内置函数名作为变量名，避免遮蔽后难以排查。']
       }
     },
     {
       id: 'p4_type_hints',
       title: '类型注解',
       stage: 'Python 函数与对象',
-      summary: '给变量和函数标注类型，让代码更清晰、IDE 更早发现错误。',
+      summary: '变量与函数注解、`Optional`、泛型与静态检查。',
       content: {
-        overview: '类型注解（Type Hints）是给变量、参数、返回值标注类型的写法。它不影响运行结果，只是让代码更易读、让 IDE 和工具能提前发现类型错误。大型项目里很值得用。',
+        overview: '类型注解用于在代码中标注变量、参数和返回值的预期类型。注解不会在运行时强制检查，但能被 IDE、类型检查器和文档工具读取，帮助发现错误并提升可读性。Python 3.9 起可以直接使用内置容器作为泛型。',
         sections: [
-          { heading: '基本标注语法', text: '在变量名后加冒号写类型，函数返回值用 -> 标注。注解只是给人和工具看的，Python 运行时不会强制检查类型。',
-            code: `def greet(name: str) -> str:\n    return f"你好，{name}"\n\nage: int = 18\nprice: float = 19.9\nprint(greet("小明"))\nprint(age, price)`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '类型注解不影响运行结果，只是给人和 IDE 看的；但能提升可读性、让类型检查工具提前发现错误，大型项目值得用。' }
-            ]
+          {
+            heading: '变量与函数注解',
+            text: '变量注解写在名称后加冒号和类型，函数参数注解写在参数名后，返回值注解写在箭头之后。注解保存在 `__annotations__` 中，运行时不会验证。类型错误需要通过 mypy、pyright 等工具在开发阶段发现。',
+            code: `name: str = "Alice"
+age: int = 18
+scores: list[int] = [88, 92]
+mapping: dict[str, int] = {"Alice": 88}
+
+def greet(name: str, times: int = 1) -> str:
+    return f"Hello, {name}! " * times
+
+print(greet("Bob", 2))
+print(greet.__annotations__)`
           },
           {
-            heading: '容器与可选类型',
-            text: '标注列表、字典等容器需要用到泛型；Optional[X] 表示这个值可能是 X，也可能是 None。Python 3.9 起可以直接用 list[int] 这种写法，旧版本从 typing 模块导入 List、Dict。',
-            code: `from typing import List, Dict, Optional\n\ndef total(nums: List[int]) -> int:\n    return sum(nums)\n\nconfig: Dict[str, int] = {"width": 800, "height": 600}\n\ndef find_name(uid: int) -> Optional[str]:\n    if uid == 1:\n        return "小明"\n    return None\n\nprint(total([1, 2, 3]))\nprint(config)\nprint(find_name(1), find_name(99))`
+            heading: 'Optional、Union 与字面量',
+            text: '`Optional[T]` 等价于 T | `None`，表示值可以为空。`Union[A, B]` 表示多种类型之一，Python 3.10 起可以写成 A | B。`Literal` 限定具体字面量，适合表示固定选项。类型收窄需要配合运行时判断，注解本身不会改变行为。',
+            code: `from typing import Optional, Union, Literal
+
+def find_user(user_id: int) -> Optional[str]:
+    users = {1: "Alice", 2: "Bob"}
+    return users.get(user_id)
+
+print(find_user(1))
+print(find_user(99))
+
+def parse(value: Union[str, int]) -> int:
+    return int(value)
+
+print(parse("42"), parse(42))
+
+Mode = Literal["read", "write"]
+
+def open_file(mode: Mode) -> None:
+    print("模式:", mode)
+
+open_file("read")`
           },
+          {
+            heading: '容器、可调用与类型变量',
+            text: '`list[int]`、`dict[str, int]`、`tuple[int, ...]` 用于标注容器元素类型。`Callable[[参数类型], 返回类型]` 标注函数。`TypeVar` 定义泛型类型变量，使函数在多个类型之间保持关联。复杂类型可以起别名，提升可读性。',
+            code: `from typing import Callable, TypeVar
+
+T = TypeVar("T")
+
+def first(items: list[T]) -> T:
+    return items[0]
+
+print(first([1, 2, 3]))
+print(first(["a", "b"]))
+
+def apply(function: Callable[[int], int], value: int) -> int:
+    return function(value)
+
+print(apply(lambda x: x * 2, 10))
+
+Coordinates = list[tuple[float, float]]
+points: Coordinates = [(1.0, 2.0), (3.0, 4.0)]
+print(points)`
+          },
+          {
+            heading: '运行时行为与检查工具',
+            text: '类型注解在运行时只是普通对象，函数不会因为传入错误类型而拒绝执行。`dataclass`、pydantic 等库会读取注解做校验或生成代码。项目中使用 mypy 或 pyright 做静态检查，并在 CI 中运行，才能真正发挥注解的作用。',
+            code: `def add(a: int, b: int) -> int:
+    return a + b
+
+print(add(1, 2))
+print(add("a", "b"))
+print(add.__annotations__)
+
+from dataclasses import dataclass
+
+@dataclass
+class User:
+    name: str
+    age: int
+
+user = User("Alice", 18)
+print(user)
+print(User.__annotations__)`
+          }
         ],
-        codeExample: `from typing import List\n\ndef average(scores: List[float]) -> float:\n    return sum(scores) / len(scores)\n\ndata: List[float] = [80.0, 90.0, 100.0]\nprint("平均分:", average(data))`,
-        tips: [
-          '类型注解不改变运行时行为，但能大幅提升可读性和可维护性。',
-          'Python 3.9+ 可以直接用 list[int]、dict[str, int] 代替 typing 里的泛型。'
-        ]
+        codeExample: `from typing import Optional
+
+def average(values: list[float]) -> Optional[float]:
+    if not values:
+        return None
+    return sum(values) / len(values)
+
+print(average([88.0, 92.0, 79.0]))
+print(average([]))`,
+        takeaways: [
+          '类型注解标注预期类型，运行时不会强制检查',
+          '`Optional` 表示可为 `None`，`Union` 表示多种类型之一',
+          '`list[int]`、`dict[str, int]`、`Callable` 用于容器和函数',
+          '静态检查工具才能发现注解与实际使用不一致的问题'
+        ],
+        tips: ['公开函数优先标注参数和返回值，内部短函数可以酌情省略。', '注解使用具体类型，避免大量 `Any` 让检查失去意义。']
       }
     }
   ]

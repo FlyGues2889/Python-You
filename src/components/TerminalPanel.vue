@@ -343,7 +343,7 @@ onUnmounted(() => {
 .terminal-logs-body.theme-monokai,
 .terminal-logs-body.theme-one-dark,
 .terminal-logs-body.theme-vs-code {
-  --log-system-color: #60a5fa;
+  --log-system-color: var(--secondary);
   --log-warning-color: #f59e0b;
   --log-error-color: #ffb4ab;
 }
@@ -352,23 +352,23 @@ onUnmounted(() => {
 .terminal-logs-body.theme-one-light,
 .terminal-logs-body.theme-vs-code-light,
 .terminal-logs-body.theme-solarized-light {
-  --log-system-color: #1d4ed8;
+  --log-system-color: var(--secondary);
   --log-warning-color: #b45309;
   --log-error-color: #ba1a1a;
 }
 
 .terminal-logs-body.theme-solarized-light {
-  --log-system-color: #268bd2;
+  --log-system-color: var(--secondary);
   --log-warning-color: #cb4b16;
   --log-error-color: #dc322f;
 }
 
 /* INFO / System messages */
 .log-system {
-  color: var(--log-system-color, #3b82f6);
+    color: var(--log-system-color, var(--secondary));
   font-weight: 600;
 }
-
+  
 /* WARN / Warning messages */
 .log-warning {
   color: var(--log-warning-color, #f59e0b);

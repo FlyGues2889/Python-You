@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { searchTutor, type ApiKind } from './searchIndex';
+import { searchTutor, type ApiKind, type TopicTarget } from './searchIndex';
+import TutorialFormattedText from './TutorialFormattedText.vue';
 import { useI18n } from '../../utils/i18n';
 
 const props = defineProps<{ query: string }>();
-const emit = defineEmits<{ (e: 'open-topic', topicId: string): void }>();
+const emit = defineEmits<{ (e: 'open-topic', target: TopicTarget): void }>();
 
 const { t, tf } = useI18n();
 
@@ -21,6 +22,9 @@ const KIND_KEYS = {
 } as const;
 
 const kindLabel = (kind: ApiKind) => t(KIND_KEYS[kind]);
+
+// 面包屑式的小字用纯文本，去掉主题标题里可能带的行内代码反引号
+const plain = (s: string) => s.replace(/`/g, '');
 </script>
 
 <template>
@@ -35,13 +39,17 @@ const kindLabel = (kind: ApiKind) => t(KIND_KEYS[kind]);
       <div v-if="results.apis.length" class="result-group">
         <div class="group-title">{{ tf('searchGroupApi', { count: results.apis.length }) }}</div>
         <button v-for="entry in results.apis" :key="entry.topicId + '|' + entry.name" type="button" class="result-row"
-          @click="emit('open-topic', entry.topicId)">
+          @click="emit('open-topic', {
+            topicId: entry.topicId,
+            sectionIndex: entry.sectionIndex,
+            rowIndex: entry.rowIndex
+          })">
           <span class="row-main">
             <span class="kind-chip">{{ kindLabel(entry.kind) }}</span>
             <span class="row-name">{{ entry.name }}</span>
           </span>
           <span class="row-detail">{{ entry.detail }}</span>
-          <span class="row-where">{{ entry.seriesTitle }} · {{ entry.topicTitle }}</span>
+          <span class="row-where">{{ entry.seriesTitle }} · {{ plain(entry.topicTitle) }}</span>
         </button>
       </div>
 
@@ -49,12 +57,12 @@ const kindLabel = (kind: ApiKind) => t(KIND_KEYS[kind]);
       <div v-if="results.topics.length" class="result-group">
         <div class="group-title">{{ tf('searchGroupTopic', { count: results.topics.length }) }}</div>
         <button v-for="topic in results.topics" :key="topic.topicId" type="button" class="result-row"
-          @click="emit('open-topic', topic.topicId)">
+          @click="emit('open-topic', { topicId: topic.topicId })">
           <span class="row-main">
-            <span class="row-name is-topic">{{ topic.title }}</span>
+            <span class="row-name is-topic"><TutorialFormattedText :text="topic.title" /></span>
           </span>
-          <span class="row-detail">{{ topic.summary }}</span>
-          <span class="row-where">{{ topic.seriesTitle }} · {{ topic.stageTitle }}</span>
+          <span class="row-detail"><TutorialFormattedText :text="topic.summary" /></span>
+          <span class="row-where">{{ topic.seriesTitle }} · {{ plain(topic.stageTitle) }}</span>
         </button>
       </div>
     </template>

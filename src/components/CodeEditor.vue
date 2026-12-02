@@ -1821,10 +1821,13 @@ kbd {
   position: absolute;
   top: 48px;
   right: 24px;
-  background-color: var(--surface-color);
-  border: 1px solid var(--border-color-muted);
+  background-color: var(--surface-container);
   border-radius: 16px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+  /* M3 Level 2 elevation：umbra / penumbra / ambient 三层，替代单层大模糊阴影 */
+  box-shadow:
+    color-mix(in srgb, var(--md-sys-color-shadow) 20%, transparent) 0px 3px 3px -2px,
+    color-mix(in srgb, var(--md-sys-color-shadow) 14%, transparent) 0px 3px 4px 0px,
+    color-mix(in srgb, var(--md-sys-color-shadow) 12%, transparent) 0px 1px 8px 0px;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -1928,8 +1931,18 @@ kbd {
 }
 
 .code-textarea::selection {
-  background-color: #f59e0b;
-  color: #000000;
+  /* 文字保持透明，只让选区底色叠在语法高亮层上，避免黑字盖掉语法色 */
+  color: transparent;
+  background-color: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+/* 代码主题与应用主题独立：选区颜色跟随代码主题的蓝，而不是应用 primary */
+.theme-github-dark .code-textarea::selection {
+  background-color: color-mix(in srgb, #58a6ff 32%, transparent);
+}
+
+.theme-github-light .code-textarea::selection {
+  background-color: color-mix(in srgb, #0969da 28%, transparent);
 }
 
 /* ---- VS Code 风格自定义滚动条 ---- */

@@ -10,40 +10,61 @@ export const stage1: TutorialStage = {
       id: 'p1_home',
       title: '教程导览',
       stage: 'Python 基础语法',
-      summary: '欢迎来到 Python 世界！先认识这门语言，再一步步学会用它写程序。',
+      summary: '教程的阶段划分、学习顺序与示例运行方式。',
       content: {
-        overview: '欢迎来到 Python 入门教程！这一课带你认识 Python 是什么、能做什么，以及怎么开始写代码。别紧张，像学一门新外语，从字母到单词再到句子，一步步来。每课都有通俗例子和要点提示，上手很轻松。',
+        overview: '本教程以 Python 3 为基准，面向没有编程基础的读者，内容按语法、容器、控制流、函数与对象、标准库、数据可视化六个阶段组织。每一节包含概念说明、语法规则、可运行示例和常见错误，建议按顺序学习，并在编辑器中修改示例、观察输出变化。',
         sections: [
-          { heading: '核心技术优势与设计哲学', text: '想象你第一次学做菜：认识食材（数字、文字、真假），学会切菜（运算），照着菜谱做出第一道菜（写程序）。Python 教程也是这个顺序，学完这一章，你就能做出属于自己的第一道菜了。\n\n1. 极佳的可读性：强制缩进和明确的关键字，代码好读，新手也能轻松看懂他人代码。\n2. 完备的生态系统：拥有超过 30 万个涵盖科学计算、网络通信、人工智能的拓展模块，绝大多数需求都有现成工具。\n3. 全平台兼容：同一套代码可运行于 Windows、macOS、Linux 及基于 WebAssembly 的浏览器端，一次编写处处运行。',
-            notes: '说明：本系统内置 Python 3.11 WASM 运行引擎，可在页面中直接对示例代码进行实时验证与调试，无需本地安装任何环境。'
-          },
           {
-            heading: '新手学习路径与阶段规划',
-            text: '本教程按照「基础 → 进阶 → 实战」的逻辑分为 6 个阶段，建议零基础学习者按顺序学习，每学完一节动手修改代码练习：',
+            heading: '教程结构与学习路径',
+            text: '六个阶段按知识依赖关系排列。前一阶段的内容会在后一阶段反复使用，跳过基础部分容易在后续示例中遇到无法理解的语法。',
             table: {
-              headers: ['学习阶段', '核心目标', '建议时长', '掌握后能力'],
+              headers: ['阶段', '主要内容', '学习目标'],
               rows: [
-                ['阶段1 基础语法', '掌握语法规则、变量与核心数据类型', '2-3 天', '能编写简单计算与逻辑代码'],
-                ['阶段2 容器结构', '熟练使用列表、字典等管理批量数据', '2-3 天', '能完成简单数据统计与处理'],
-                ['阶段3 控制流', '掌握分支、循环与用户交互逻辑', '3-4 天', '能写出完整的小工具、小游戏'],
-                ['阶段4 函数与对象', '学会代码封装与面向对象思想', '4-5 天', '能编写模块化、可复用的程序'],
-                ['阶段5 标准库', '掌握官方内置工具模块的用法', '3-4 天', '能解决文件、日期、正则等实际问题'],
-                ['阶段6 可视化', '入门 Matplotlib 数据图表绘制', '2 天', '能制作基础数据统计图表']
+                ['阶段 1 基础语法', '解释器、变量、数据类型、字符串、运算符', '能读懂并编写简单的顺序执行程序'],
+                ['阶段 2 容器', '列表、元组、集合、字典及常用操作', '能组织、查找和批量处理数据'],
+                ['阶段 3 控制流', '条件判断、循环、输入输出、格式化', '能编写带分支和重复逻辑的完整脚本'],
+                ['阶段 4 函数与对象', '函数、作用域、类、继承、迭代器', '能封装代码并设计简单的对象模型'],
+                ['阶段 5 标准库', '模块、文件、异常、日期、正则、JSON、pip', '能使用官方模块解决实际问题'],
+                ['阶段 6 数据可视化', 'Matplotlib 与 Seaborn 基础', '能把数据绘制成常见统计图表']
               ]
             }
           },
+          {
+            heading: '示例与运行方式',
+            text: '教程中的代码块都可以载入编辑器运行。示例默认使用 Python 3 语法，包括 `print()` 函数、`f-string` 格式化和真正的除法。运行结果会显示在终端面板；出现报错时，先阅读异常类型和最后一行提示，再定位到对应代码行。\n\n阅读示例时建议先预测输出，再运行核对。修改参数、替换数据、故意制造错误，都是理解语法规则的有效方式。',
+            code: `# 第一个可运行示例
+language = "Python"
+version = 3
+print(f"{language} {version} 教程")
+print("1 + 2 =", 1 + 2)`
+          },
+          {
+            heading: '运行环境说明',
+            text: '桌面端优先使用本机安装的 CPython 解释器；本机没有可用解释器时，会切换到内置的 WebAssembly 版本。两种方式都执行真实的 Python 代码，标准库的大部分功能可用。涉及本地文件、网络端口或图形界面的示例，需要本机解释器才能完整运行，教程会在相应位置说明限制。',
+            callouts: [
+              {
+                variant: 'primary',
+                label: '版本约定',
+                content: '教程只讲解 Python 3。Python 2 已于 2020 年停止维护，旧教程中的 `print` 语句、`raw_input`、xrange 等写法不再适用。'
+              }
+            ]
+          }
         ],
-        codeExample: `# Python 3.11 环境测试\nimport sys\n\nprint(f"Python You 解释器环境: Python {sys.version.split()[0]}")\nprint("核心系统就绪，欢迎开启 Python 编程学习。")\nprint("你可以直接修改代码，点击运行查看效果！")`,
+        codeExample: `import sys
+import platform
+
+print("解释器实现:", sys.implementation.name)
+print("Python 版本:", sys.version.split()[0])
+print("操作系统:", platform.system(), platform.machine())`,
         takeaways: [
-          'Python 是解释型、面向对象的高级语言，语法友好，非常适合新手入门',
-          '拥有超 30 万个第三方库，生态丰富，覆盖几乎所有开发领域',
-          '代码天然跨平台，可在 Windows、macOS、Linux 及浏览器端运行',
-          '建议按阶段顺序学习，边学边练，动手实践是学编程的最快方式'
+          '教程按六个阶段组织，后一阶段依赖前一阶段的知识',
+          '示例使用 Python 3 语法，可直接在编辑器中运行',
+          '报错信息中的异常类型和行号是定位问题的首要线索',
+          '修改示例并观察输出变化，比只阅读代码更容易形成记忆'
         ],
         tips: [
-          '点击代码块右上角「在编辑器中载入」按钮，可将示例快速同步至主编辑器执行。',
-          '建议按照阶段 1 至阶段 6 的顺序循序渐进学习，不要跳跃。',
-          '每学完一个小节都动手修改代码运行测试，遇到报错优先读错误信息定位问题。'
+          '首次学习不必追求记住全部方法，先掌握语法结构和常用操作。',
+          '遇到不理解的输出，可以在代码中插入 `print()` 打印中间变量。'
         ]
       }
     },
@@ -51,36 +72,90 @@ export const stage1: TutorialStage = {
       id: 'p1_intro',
       title: '认识 Python',
       stage: 'Python 基础语法',
-      summary: 'Python 为什么流行？了解它的来历、特点和能做什么。',
+      summary: 'Python 的语言定位、设计原则、应用领域与版本差异。',
       content: {
-        overview: 'Python 诞生于 1989 年，是一位荷兰程序员在圣诞节期间写出来的小工具，没想到后来成了全世界最流行的编程语言之一。它最大的特点就是：代码读起来像英语，写起来简单，新手也能很快看懂。',
+        overview: 'Python 是一种解释型、面向对象、动态类型的通用编程语言，由 Guido van Rossum 于 1989 年开始设计，1991 年首次发布。语言设计强调可读性和简洁性，语法接近自然语言，既适合作为编程入门语言，也广泛用于数据分析、人工智能、Web 开发、自动化运维等领域。',
         sections: [
-          { heading: '《Python 之禅》（PEP 20）设计哲学', text: '就像一本畅销书之所以受欢迎，是因为语言通俗、读起来不累。Python 也一样「说人话」：想打印一句「你好」，直接写 print("你好") 就能运行，哪怕第一次见也能猜到意思。\n\n执行 `import this` 可输出 Python 核心设计准则，其核心思想包括：\n• 优美胜于丑陋 (Beautiful is better than ugly)\n• 明确胜于隐晦 (Explicit is better than implicit)\n• 简洁胜于复杂 (Simple is better than complex)\n• 可读性至关重要 (Readability counts)\n这些原则就是「Pythonic 风格」的衡量标准。',
-            code: `import this  # 导入并输出 PEP 20 架构规范原文`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '「Pythonic」指符合社区约定的地道写法，核心就是可读性优先、简洁明确，初学时多读优秀开源代码能快速培养这种语感。' }
-            ]
-          },
           {
-            heading: 'Python 主流应用领域',
-            text: 'Python 凭借简洁语法和强大生态，在众多领域成为首选开发语言：',
+            heading: '语言定位与执行方式',
+            text: 'Python 源代码由解释器读取，先编译为字节码，再由虚拟机逐条执行。这个过程对使用者是透明的，修改代码后可以直接重新运行，不需要单独的执行编译步骤。与 C、C++ 等编译型语言相比，Python 的开发周期更短，跨平台性更好，但运行速度通常较慢；计算密集的场景可以把关键部分交给用 C 或 Rust 编写的扩展模块。',
             table: {
-              headers: ['应用领域', '主要用途', '代表第三方库'],
+              headers: ['对比项', '解释型语言', '编译型语言'],
               rows: [
-                ['数据科学分析', '数据清洗、统计分析、可视化', 'Pandas, NumPy, Matplotlib'],
-                ['人工智能', '深度学习、自然语言处理、CV', 'PyTorch, TensorFlow, Scikit-learn'],
-                ['自动化运维', '批量文件处理、系统监控、测试', 'os, subprocess, Selenium'],
-                ['Web 后端开发', '网站接口、管理系统、服务端应用', 'Django, Flask, FastAPI'],
-                ['网络爬虫', '网页数据采集、信息聚合', 'Requests, BeautifulSoup, Scrapy'],
-                ['科学计算', '数值模拟、物理仿真、信号处理', 'SciPy, SymPy, Numba']
+                ['执行方式', '解释器逐条翻译并执行', '一次性编译为机器码后执行'],
+                ['开发调试', '修改后立即运行，反馈快', '需要重新编译，周期较长'],
+                ['运行速度', '相对较慢', '通常更快'],
+                ['跨平台', '同一份源码可在多个平台运行', '通常需要针对平台分别编译'],
+                ['典型语言', 'Python、JavaScript', 'C、C++、Rust']
               ]
             }
           },
+          {
+            heading: '设计原则与 Pythonic 风格',
+            text: 'Python 的设计准则记录在 PEP 20《Python 之禅》中，执行 `import this` 可以查看完整条文。核心思想包括：优美优于丑陋，明确优于隐晦，简单优于复杂，可读性很重要。社区把符合这些原则的写法称为 Pythonic，例如用缩进表达代码块、用 `for` 遍历序列、用 `with` 管理资源，而不是手动模拟其他语言的写法。',
+            code: `import this`,
+            callouts: [
+              {
+                variant: 'primary',
+                label: 'PEP 20',
+                content: 'PEP 是 Python Enhancement Proposal 的缩写，即 Python 增强提案。PEP 20 是设计哲学，PEP 8 是代码风格指南，两者共同影响 Python 的日常写法。'
+              }
+            ]
+          },
+          {
+            heading: '主要应用领域',
+            text: 'Python 的第三方库生态覆盖了大多数常见开发需求。初学阶段不必同时接触所有方向，掌握语言基础后，再按兴趣选择一两个领域深入。',
+            table: {
+              headers: ['领域', '典型用途', '常用库'],
+              rows: [
+                ['数据分析', '数据清洗、统计、可视化', 'NumPy、pandas、Matplotlib'],
+                ['人工智能', '机器学习、深度学习、自然语言处理', 'PyTorch、TensorFlow、scikit-learn'],
+                ['Web 开发', '网站后端、接口服务、管理系统', 'Django、Flask、FastAPI'],
+                ['自动化', '文件处理、批量任务、系统脚本', 'pathlib、os、subprocess'],
+                ['网络爬虫', '网页抓取、数据采集', 'requests、BeautifulSoup、Scrapy'],
+                ['科学计算', '数值模拟、符号计算、工程计算', 'SciPy、SymPy、Numba']
+              ]
+            }
+          },
+          {
+            heading: '版本与兼容性',
+            text: 'Python 2 与 Python 3 在字符串、整数除法、`print` 语句等方面存在不兼容的差异。Python 2 已于 2020 年 1 月 1 日停止官方维护，新项目应直接使用 Python 3。网络上仍有大量 Python 2 时代的教程，阅读时需要特别留意 `print` 语句、`raw_input`、xrange、`dict.has_key` 等旧写法，这些代码在现代解释器中无法运行或行为不同。',
+            table: {
+              headers: ['主题', 'Python 2 写法', 'Python 3 写法'],
+              rows: [
+                ['输出', 'print "hello"', '`print("hello")`'],
+                ['输入', '`raw_input()`', '`input()`'],
+                ['整数除法', '5 / 2 结果为 2', '5 / 2 结果为 2.5，整除用 5 // 2'],
+                ['范围对象', '`xrange(10)`', '`range(10)`'],
+                ['字符串', 'str 为字节串，unicode 单独存在', 'str 为 Unicode 文本，bytes 单独存在']
+              ]
+            },
+            callouts: [
+              {
+                variant: 'error',
+                label: '注意',
+                content: '旧教程中的示例不能直接复制运行。判断一段代码是否适用于 Python 3，可以先看是否使用 `print` 语句、`raw_input`、xrange 或 `has_key`。'
+              }
+            ]
+          }
         ],
-        codeExample: `import sys\nimport platform\n\nprint("操作系统架构:", platform.machine())\nprint("Python 实现名称:", sys.implementation.name)\nprint("Python 版本号:", sys.version.split()[0])`,
+        codeExample: `import sys
+import platform
+
+print("解释器:", sys.implementation.name)
+print("版本:", sys.version.split()[0])
+print("平台:", platform.system(), platform.release())
+print("整数除法 5 / 2 =", 5 / 2)
+print("整除 5 // 2 =", 5 // 2)`,
+        takeaways: [
+          'Python 是解释型、动态类型、面向对象的通用语言',
+          '语法强调可读性，适合入门，也适合数据分析、Web、自动化等领域',
+          'Python 2 已停止维护，新代码应使用 Python 3',
+          '旧教程中的 `print` 语句、`raw_input`、xrange 等写法需要转换'
+        ],
         tips: [
-          '《Python 之禅》是写出规范 Python 代码的技术准则。',
-          '入门阶段不用贪多求全，先掌握核心语法，再按兴趣方向深入。'
+          '执行 `import this` 可以阅读《Python 之禅》全文。',
+          '阅读第三方教程时先确认目标版本，避免照搬 Python 2 代码。'
         ]
       }
     },
@@ -88,91 +163,180 @@ export const stage1: TutorialStage = {
       id: 'p1_setup',
       title: '第一个程序',
       stage: 'Python 基础语法',
-      summary: '在 Python You 里写第一个 Python 程序，理解程序是怎么运行的。',
+      summary: '解释器执行流程、第一个程序与常见启动错误。',
       content: {
-        overview: '在 Python You 里写 Python 不用安装任何东西：内置的解释器会把你的代码「翻译」成计算机能听懂的话并立刻执行。这一课来写第一个程序，亲眼看看代码怎么变成结果。',
+        overview: '编写 Python 程序需要一个解释器和一个保存代码的文件。Python You 已内置解释器，打开编辑器即可编写和运行代码，不需要单独安装环境。本节说明解释器如何执行代码、第一个程序的结构，以及交互式与脚本式两种运行方式的区别。',
         sections: [
-          { heading: '代码编译与执行全生命周期', text: '就像用翻译软件：你输入中文，它翻译成外语。在 Python You 里，你输入 Python 代码，解释器负责把它翻译成「计算机语言」并执行，结果马上显示在屏幕上。\n\nPython 属于解释型语言，和编译型语言的执行方式不同：\n1. 词法语法分析：逐字符读取代码，生成抽象语法树（AST），检查语法错误。\n2. 字节码生成：将语法树编译为底层虚拟机指令集，即 .pyc 字节码。\n3. 虚拟机执行：CPython 虚拟机逐条执行指令，管理内存分配与垃圾回收。\n4. 结果输出：将标准输出与错误信息重定向至页面终端展示。',
+          {
+            heading: '解释器与执行流程',
+            text: 'Python 程序以 `.py` 文件保存，运行时由解释器读取源码，经过词法分析、语法分析生成抽象语法树，再编译为字节码，最后由 Python 虚拟机执行。字节码可能缓存为 `__pycache__` 目录下的 `.pyc` 文件，以加快后续加载。理解这条链路有助于解释两类常见现象：语法错误在运行前就会被发现，而名称错误、类型错误只有在执行到对应语句时才会出现。',
             table: {
-              headers: ['语言类型', '执行方式', '优点', '缺点', '代表语言'],
+              headers: ['阶段', '处理内容', '典型错误'],
               rows: [
-                ['编译型', '一次性编译为机器码再执行', '运行速度快', '开发调试慢、跨平台差', 'C, C++, Rust'],
-                ['解释型', '逐行翻译逐行执行', '开发快、跨平台好', '运行速度相对较慢', 'Python, JavaScript']
+                ['词法与语法分析', '检查括号、引号、缩进、语句结构', 'SyntaxError、IndentationError'],
+                ['编译为字节码', '生成虚拟机指令', '通常不直接暴露给使用者'],
+                ['执行字节码', '按顺序执行语句、创建对象、调用函数', 'NameError、TypeError、ValueError'],
+                ['输出结果', '写入标准输出或标准错误', '由终端面板显示']
+              ]
+            }
+          },
+          {
+            heading: '第一个程序',
+            text: '新建一个 `.py` 文件，写入下面三行代码并运行。`print()` 是输出函数，括号中的内容会显示在终端；以 # 开头的是注释，解释器会忽略。字符串可以用单引号或双引号包裹，两种写法等价。',
+            code: `# 第一个 Python 程序
+print("Hello, Python!")
+print("1 + 2 =", 1 + 2)`,
+            notes: 'Python 3 中 `print` 是函数，必须写成 `print(...)`。写成 `print` "hello" 会触发 `SyntaxError`。'
+          },
+          {
+            heading: '交互式与脚本式',
+            text: '交互式模式逐条输入、逐条执行，适合验证语法和查看对象内容；脚本模式把代码保存在文件中，按顺序执行到文件结束，适合编写完整程序。Python You 的编辑器属于脚本模式，终端面板可以观察输出；交互终端页面则提供逐条执行的 REPL 环境。两种方式共享同一套语法，区别只在执行单元。',
+            table: {
+              headers: ['方式', '入口', '适用场景', '结束条件'],
+              rows: [
+                ['交互式', '终端提示符 >>>', '试验表达式、查看变量、学习语法', '输入 `exit()` 或关闭终端'],
+                ['脚本式', '运行 .py 文件', '完整程序、批量任务、项目代码', '文件执行完毕或遇到未捕获异常']
+              ]
+            }
+          },
+          {
+            heading: '常见启动错误',
+            text: '程序无法运行时，错误信息通常已经指出原因。先看最后一行的异常类型，再向上找到文件名和行号。缩进错误、名称拼写错误和模块缺失是初学阶段最常见的三类问题。',
+            table: {
+              headers: ['错误类型', '常见原因', '处理方式'],
+              rows: [
+                ['SyntaxError', '括号不匹配、缺少冒号、使用 Python 2 语法', '检查报错行及其上一行'],
+                ['IndentationError', '代码块缩进不一致或缺少缩进', '统一使用 4 个空格'],
+                ['NameError', '变量或函数名拼写错误、使用前未赋值', '检查名称拼写和赋值顺序'],
+                ['ModuleNotFoundError', '模块未安装或名称错误', '确认模块名，必要时用 pip 安装'],
+                ['TypeError', '对不兼容的类型执行操作', '检查参与运算的对象类型']
               ]
             },
-            code: `# 动态表达式求值演示\nx = 10.5\ny = 20.25\nresult = (x * y) ** 0.5\nprint(f"几何平均数计算结果: {result:.4f}")`,
             callouts: [
-              { variant: 'secondary', label: '补充说明', content: '解释型语言逐行翻译执行，修改后立刻能看到结果，适合快速迭代；编译型语言先整体编译再运行，执行速度更快但调试周期更长。' }
+              {
+                variant: 'tertiary',
+                label: '调试建议',
+                content: '报错行号指向的是解释器发现问题的位置，真正的原因有时在上一行，例如上一行缺少右括号或引号。'
+              }
             ]
-          },
-          {
-            heading: '你的第一个 Python 程序',
-            text: '`print()` 是最基础的输出函数，用于在控制台打印内容。\n• 字符串内容需要用单引号或双引号包裹，两者效果一致\n• 多条 print 语句按顺序逐行输出\n• print 会自动在结尾添加换行符',
-            code: `# 经典入门程序 Hello World\nprint("Hello, Python!")\nprint("欢迎来到 Python You 编程世界")\nprint("100 + 200 =", 100 + 200)  # 支持直接输出计算结果`
-          },
-          {
-            heading: 'print() 的 sep 与 end 参数',
-            text: 'print() 可以一次输出多个值，值之间默认用空格隔开，结尾默认自动换行。这两个默认行为都能改：\n• sep：控制多个值之间的分隔符，默认是一个空格\n• end：控制输出结尾的字符，默认是换行符 \\n\n比如打印日期想用横杠连接、打印进度时不想换行，就靠这两个参数。',
-            code: `# sep 控制多个值之间的分隔符\nprint("2026", "09", "28", sep="-")   # 输出 2026-09-28\n\n# end 控制结尾字符，默认换行，这里改成空格不换行\nprint("加载中", end=" -> ")\nprint("完成")\n\n# end 设为空字符串，彻底去掉换行\nprint("同一行", end="")\nprint("紧接着")`,
-            callouts: [
-              { variant: 'tertiary', label: '小技巧', content: '做进度条、日志拼接时用 end="" 在同一行续写，比手动拼字符串再 print 更清晰。' }
-            ]
-          },
+          }
         ],
-        codeExample: `# 基础公式验证\na, b, c = 3, 4, 5\nis_right_triangle = (a**2 + b**2 == c**2)\nprint(f"边长 {a},{b},{c} 是否构成直角三角形: {is_right_triangle}")`,
-        tips: [
-          '在主界面按下 Ctrl + Enter 可快速执行当前代码。',
-          '入门阶段不用深究字节码原理，先学会写代码、跑通程序更重要。'
-        ]
+        codeExample: `# 计算并输出直角三角形判断结果
+a, b, c = 3, 4, 5
+is_right = a ** 2 + b ** 2 == c ** 2
+print(f"边长 {a}、{b}、{c} 是否构成直角三角形: {is_right}")`,
+        takeaways: [
+          'Python 源码先编译为字节码，再由虚拟机执行',
+          '`print()` 是 Python 3 的输出函数，字符串可以用单引号或双引号',
+          '交互式适合试验，脚本式适合完整程序',
+          '`SyntaxError`、`IndentationError`、`NameError` 是最常见的入门错误'
+        ],
+        tips: ['运行前先保存文件，编辑器标题栏的圆点表示存在未保存修改。', '错误信息从最后一行开始读，再结合行号定位。']
       }
     },
     {
       id: 'p1_syntax',
       title: '语法与缩进',
       stage: 'Python 基础语法',
-      summary: 'Python 靠缩进划分代码块，学会这个规则就不容易踩坑。',
+      summary: '标识符、关键字、缩进、续行与代码组规则。',
       content: {
-        overview: '很多编程语言用大括号 {} 表示「这段代码属于谁」，Python 不用大括号，而是靠缩进（行首的空格）来区分层级。缩进既是规则也是风格，写对了代码整整齐齐，像书架一样一目了然。',
+        overview: 'Python 的语法规则决定了代码如何被解释器解析。标识符用于命名，关键字有固定含义，缩进表示代码块，换行表示语句结束。掌握这些规则后，代码的可读性和排错效率都会明显提高。',
         sections: [
-          { heading: '语法缩进与续行规范', text: '写作文时，每个段落开头要空两格，读者才知道新的一段开始了。Python 也一样：同一层级的代码缩进必须一致，缩进不同就代表层级不同，混用会直接报错。\n\n• 缩进标准：根据 PEP 8 规范，统一使用 4 个空格作为一级缩进，禁止使用 Tab 或混用空格与 Tab。\n• 缩进错误：缩进不一致会直接触发 `IndentationError`，导致程序无法运行。\n• 多行续行：长表达式推荐用圆括号 `()` 包裹换行，不建议使用反斜杠 `\\`。\n• 代码块：所有属于同一逻辑层级的代码必须保持完全相同的缩进量。',
-            code: `# 多行条件拼接推荐格式（圆括号包裹）\ntotal = (\n    1 + 2 + 3 +\n    4 + 5 + 6\n)\n\nif total > 10:\n    print(f"累加计算结果为: {total}")\n    print("同一逻辑块保持统一的 4 空格缩进")`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '缩进在 Python 中是语法规则而非风格选择，同一代码块必须缩进一致，混用空格和 Tab 会直接报 IndentationError。' }
-            ]
-          },
           {
-            heading: '常见缩进错误',
-            text: '新手最容易犯的三类缩进错误：\n1. 该缩进的地方没缩进：if、for、def 等语句后冒号下一行必须缩进\n2. 不该缩进的地方乱缩进：顶级代码不能随意加缩进\n3. 同一代码块缩进量不一致：有的用 2 空格，有的用 4 空格',
+            heading: '标识符与关键字',
+            text: '标识符是变量、函数、类、模块等对象的名字，由字母、数字和下划线组成，不能以数字开头，区分大小写。以下划线开头的名字有约定含义：单下划线开头表示内部使用，双下划线开头表示名称改写，双下划线开头和结尾表示特殊方法。关键字是语言保留的单词，不能用作标识符。',
             table: {
-              headers: ['错误写法', '错误原因', '正确写法'],
+              headers: ['类别', '示例', '说明'],
               rows: [
-                ['if True:\\nprint("hi")', 'if 后代码块未缩进', 'if True:\\n    print("hi")'],
-                ['•  print("hello")', '顶级代码前多余缩进', 'print("hello")'],
-                ['if True:\\n    a=1\\n      b=2', '同一层级缩进不一致', 'if True:\\n    a=1\\n    b=2']
+                ['合法标识符', 'user_name、_count、MAX_SIZE', '字母、数字、下划线，不能以数字开头'],
+                ['非法标识符', '2name、user-name、class', '数字开头、包含减号、使用关键字'],
+                ['单下划线开头', '_internal', '约定为内部名称，from module import * 不会导入'],
+                ['双下划线开头', '__private', '在类中触发名称改写'],
+                ['双下划线包围', '__init__、__str__', '特殊方法或属性']
               ]
             },
+            code: `# 合法与非法标识符示例
+user_name = "Alice"
+_user_id = 1001
+MAX_SIZE = 100
+
+print(user_name, _user_id, MAX_SIZE)`,
+            notes: 'Python 3 的完整关键字列表可以通过 `keyword.kwlist` 查看。软关键字（如 `match`、`case`、`type`）只在特定语法位置有特殊含义，仍可作为普通名字使用。'
+          },
+          {
+            heading: '缩进与代码块',
+            text: 'Python 不使用大括号划分代码块，而是用行首缩进。同一代码块中的语句必须保持相同的缩进量；缩进增加表示进入子代码块，缩进减少表示退出。PEP 8 建议每级缩进使用 4 个空格，不要在同一文件中混用 Tab 和空格。缩进不一致会触发 `IndentationError`，而不是逻辑错误。',
+            code: `score = 85
+
+if score >= 60:
+    print("及格")
+    if score >= 90:
+        print("优秀")
+else:
+    print("不及格")`,
             callouts: [
-              { variant: 'error', label: '常见错误', content: 'if、for、def 等语句冒号后必须缩进，顶级代码不能随意加缩进，这是新手遇到 IndentationError 最常见的两个原因。' }
+              {
+                variant: 'error',
+                label: '常见错误',
+                content: '`if`、`for`、`while`、`def`、`class` 等复合语句末尾必须有冒号，下一行必须缩进。缺少冒号或缩进都会导致程序无法运行。'
+              }
             ]
           },
           {
-            heading: 'PEP 8 基础编码规范',
-            text: 'PEP 8 是 Python 官方代码风格指南，新手从一开始就养成良好习惯：\n• 每行代码不超过 79 个字符\n• 运算符前后、逗号后加空格提升可读性\n• 函数与类之间空两行，方法之间空一行\n• 变量和函数名使用小写蛇形命名法（如 user_name）',
-            code: `# 符合 PEP 8 规范的代码示例\ndef calculate_area(radius):\n    pi = 3.14159\n    return pi * radius * radius\n\n\nresult = calculate_area(5)\nprint("圆的面积:", result)`
+            heading: '多行语句与引号',
+            text: 'Python 通常以换行结束一条语句。表达式过长时，可以用圆括号、方括号或花括号包裹换行，解释器会自动把括号内的内容视为同一条语句。反斜杠也可以续行，但反斜杠后不能有空格或注释，可读性不如括号。字符串可以使用单引号、双引号或三引号；三引号保留换行，常用于多行文本和文档字符串。',
+            code: `# 括号内换行
+total = (
+    1 + 2 + 3 +
+    4 + 5 + 6
+)
+print("total =", total)
+
+# 反斜杠续行
+total2 = 1 + 2 + 3 + \\
+         4 + 5 + 6
+print("total2 =", total2)
+
+# 三引号保留换行
+text = """第一行
+第二行"""
+print(text)`,
+            notes: '字符串的起始引号与结束引号必须一致。三引号本身是字符串字面量，不是注释语法。'
           },
           {
-            heading: '反斜杠续行示例',
-            text: '除了用圆括号包裹长表达式，Python 还允许在行尾写一个反斜杠 `\\` 表示「这一行还没结束，下一行接着算」。圆括号方式更推荐，但读懂别人代码里的反斜杠续行也很有必要。注意反斜杠后面不能再有任何空格或注释。',
-            code: `# 反斜杠续行：行尾 \\ 表示下一行继续\ntotal = 1 + 2 + 3 + \\\n        4 + 5 + 6\nprint("反斜杠续行求和:", total)\n\n# if 条件过长时也可续行\nscore = 85\nif score >= 60 and score < 80 \\\n        and score % 2 == 1:\n    print("条件成立")\nelse:\n    print("不满足示例条件")`,
-            callouts: [
-              { variant: 'error', label: '注意', content: '反斜杠后不能有任何空格或注释，否则续行失效；新代码推荐用圆括号包裹换行，更安全也更易读。' }
-            ]
-          },
+            heading: '空行、分号与代码组',
+            text: '空行不是语法要求，但用于分隔函数、类和逻辑段落，能显著改善可读性。分号可以把多条简单语句写在同一行，但除了交互式输入和少数紧凑写法，不建议在正式代码中使用。由 `if`、`for`、`while`、`def`、`class` 等复合语句引导的代码块称为代码组，首行以关键字开始、以冒号结束，后续缩进部分构成子句。',
+            code: `# 分号分隔多条语句（不推荐在正式代码中大量使用）
+a = 1; b = 2; c = a + b
+print(c)
+
+# 代码组
+if c > 2:
+    print("c 大于 2")
+else:
+    print("c 不大于 2")`
+          }
         ],
-        codeExample: `def validate_number(num):\n    if num > 0:\n        print("正数测试通过")\n        if num % 2 == 0:\n            print("且该数值为偶数")\n    else:\n        print("非正数")\n\nvalidate_number(16)`,
+        codeExample: `# 缩进决定代码归属
+def classify(score):
+    if score >= 90:
+        return "优秀"
+    elif score >= 60:
+        return "及格"
+    else:
+        return "不及格"
+
+for value in (95, 72, 40):
+    print(value, classify(value))`,
+        takeaways: [
+          '标识符由字母、数字、下划线组成，不能以数字开头，区分大小写',
+          '关键字不能用作变量名或函数名',
+          '缩进是 Python 的语法规则，同一代码块必须保持一致',
+          '长表达式优先用括号换行，三引号用于多行字符串'
+        ],
         tips: [
-          '禁止在同一源码文件中混用 Tab 制表符与空格。',
-          '大多数编辑器可设置「Tab 自动转换为 4 空格」，避免手动缩进出错。'
+          '把编辑器设置为 Tab 转 4 个空格，可以从源头避免大部分缩进错误。',
+          '复合语句的冒号容易遗漏，写完 `if`、`for`、`def` 后先补冒号再写代码块。'
         ]
       }
     },
@@ -180,75 +344,181 @@ export const stage1: TutorialStage = {
       id: 'p1_comments',
       title: '注释',
       stage: 'Python 基础语法',
-      summary: '注释是写给人的说明，学会用 # 和文档字符串给代码做笔记。',
+      summary: '单行注释、块注释、文档字符串与注释原则。',
       content: {
-        overview: '注释就是写给「人」看的说明文字，计算机运行时会自动跳过。写注释就像在笔记本上做记号，半年后翻回来还能一眼看懂当初的想法。',
+        overview: '注释是写给人看的说明，解释器会忽略其内容。注释用于说明设计意图、记录注意事项、临时屏蔽代码，也可以生成函数和类的文档。合理使用注释能降低维护成本，过多或重复代码的注释反而会增加阅读负担。',
         sections: [
-          { heading: '注释类型及适用场景', text: '就像在课本上划重点、写批注：批注不会影响考试（运行），但能帮你复习（理解代码）。代码写多了你就会发现，好注释比好代码更宝贵。\n\n1. 单行注释：以 `#` 符号开头，用于解释复杂算法步骤或关键逻辑，写在被解释代码的上方或右侧。\n2. 块注释：连续多行 `#` 注释，用于解释一整段代码的功能。\n3. 文档字符串 Docstring：用三引号 `"""` 书写，紧跟在类、函数或模块首行，用于描述接口功能、参数与返回值，可通过 `help()` 或 `__doc__` 访问。',
-            code: `# 示例：计算人体身体质量指数 (BMI)\ndef calculate_bmi(weight: float, height: float) -> float:\n    """\n    根据体重和身高计算 BMI 指数\n    \n    :param weight: 体重，单位千克 (kg)\n    :param height: 身高，单位米 (m)\n    :return: 计算得到的 BMI 浮点数值\n    """\n    return weight / (height ** 2)\n\n# 查看函数文档字符串\nprint(calculate_bmi.__doc__)`
+          {
+            heading: '单行注释与块注释',
+            text: '单行注释以 # 开头，可以独占一行，也可以写在语句末尾。从 # 到行尾的内容都会被忽略。连续多行 # 可以组成块注释，用于说明一段代码的整体目的。注释应解释为什么这样做，而不是复述代码正在做什么。',
+            code: `# 计算订单折扣
+price = 199.0
+is_member = True
+
+# 会员且满 100 元减 20 元
+discount = 20 if is_member and price >= 100 else 0
+final_price = price - discount
+print("应付金额:", final_price)`,
+            notes: '行末注释与代码之间至少留两个空格，便于区分代码和说明。'
           },
           {
-            heading: '注释最佳实践与常见误区',
-            text: '注释不是越多越好，核心原则是「解释为什么，而不是做什么」：\n• 推荐：解释业务背景、设计思路、复杂算法的原理\n• 不推荐：复述代码逻辑（如 `# 给 a 加 1` 这种废话注释）\n\n注意：三引号本质是字符串字面量，不是官方定义的多行注释，只是常被当作块注释使用。',
-            code: `# • 好的注释：说明为什么这么做\n# 由于浮点数存在精度误差，用差值小于 1e-6 判断相等\nis_equal = abs(a - b) < 1e-6\n\n# • 差的注释：复述代码\n# 把 a 和 b 相加\nresult = a + b`,
+            heading: '文档字符串',
+            text: '文档字符串（docstring）是写在模块、函数、类或方法第一条语句位置的字符串，通常使用三引号。它不是普通注释，而是会保存在对象的 `__doc__` 属性中，可以被 `help()`、IDE 和文档生成工具读取。PEP 257 建议首行写一句话摘要，空一行后补充参数、返回值和异常说明。',
+            code: `def calculate_bmi(weight, height):
+    """计算身体质量指数。
+
+    参数:
+        weight: 体重，单位为千克。
+        height: 身高，单位为米。
+
+    返回:
+        体重除以身高平方的结果。
+    """
+    return weight / (height ** 2)
+
+print(calculate_bmi.__doc__)
+print("BMI =", round(calculate_bmi(70, 1.75), 2))`,
             callouts: [
-              { variant: 'error', label: '避免踩坑', content: '三引号本质是字符串字面量而非多行注释，独立写一行不会报错但会创建无用对象；真正的多行注释应连续使用 #。' }
+              {
+                variant: 'primary',
+                label: '约定',
+                content: '模块、公开函数、类和方法的文档字符串会出现在 `help()` 输出中。内部辅助函数可以省略，但参数含义不直观时仍建议补充。'
+              }
             ]
           },
+          {
+            heading: '注释的使用原则',
+            text: '注释的价值在于补充代码无法直接表达的信息：业务规则、边界条件、性能取舍、临时方案和已知缺陷。变量名和函数名已经能说明的内容不需要重复注释。修改代码时应同步修改注释，过时的注释比没有注释更容易误导。调试时可以用注释临时屏蔽代码，但提交前应删除或改为正式说明。',
+            table: {
+              headers: ['场景', '推荐做法', '不推荐做法'],
+              rows: [
+                ['解释业务规则', '说明为什么采用该规则', '重复描述 if 判断的字面含义'],
+                ['记录边界条件', '注明特殊值的来源和影响', '只写“特殊情况处理”'],
+                ['临时屏蔽代码', '调试结束后删除或恢复', '长期保留大段注释代码'],
+                ['函数接口', '使用文档字符串说明参数和返回值', '在函数内部逐行写注释']
+              ]
+            }
+          }
         ],
-        codeExample: `# 文档字符串写在函数开头，用三引号描述这个函数\ndef calculate_bmi(weight, height):\n    """根据体重(kg)和身高(m)计算 BMI"""\n    return weight / (height ** 2)\n\nw, h = 70.0, 1.75\nbmi = calculate_bmi(w, h)\nprint(f"体重 {w}kg、身高 {h}m 的 BMI 为: {bmi:.2f}")\nprint("函数说明:", calculate_bmi.__doc__)`,
-        tips: [
-          '保持 Docstring 的清晰格式有利于自动生成 API 手册。',
-          '代码本身是最好的注释，优先通过清晰的变量名和结构提升可读性。'
-        ]
+        codeExample: `# 用注释说明浮点数比较的容差来源
+EPSILON = 1e-9
+
+def is_close(a, b):
+    """判断两个浮点数在给定容差内是否相等。"""
+    return abs(a - b) < EPSILON
+
+print(is_close(0.1 + 0.2, 0.3))`,
+        takeaways: [
+          '# 开头的是单行注释，连续多行 # 可以组成块注释',
+          '文档字符串保存在 `__doc__` 中，可被 `help()` 读取',
+          '注释应解释原因和约束，而不是复述代码',
+          '修改代码时同步更新注释，避免文档与实现不一致'
+        ],
+        tips: ['公开函数优先写文档字符串，内部逻辑用少量行内注释补充关键决策。', '注释中的代码示例也应保持可运行，避免复制后报错。']
       }
     },
     {
       id: 'p1_variables',
       title: '变量',
       stage: 'Python 基础语法',
-      summary: '变量就是给数据贴标签，学会命名和赋值的各种写法。',
+      summary: '变量绑定、命名规则、多重赋值与 `del` 语句。',
       content: {
-        overview: '变量就是给数据起个名字，方便以后反复使用。可以把它想象成「贴了标签的盒子」：盒子里装着数据，标签写着名字。Python 的变量很自由，不用提前声明，直接赋值就能用。',
+        overview: '变量是绑定到对象的名称。Python 不需要提前声明变量，第一次赋值时创建名称与对象的绑定关系，后续赋值可以把同一个名称重新绑定到另一个对象。变量本身没有类型，类型属于它当前引用的对象。',
         sections: [
-          { heading: '变量命名规则与最佳实践', text: '你的储物箱上贴着「冬装」标签，里面放冬天的衣服；箱子里装什么由你决定，换掉里面的东西也不用换标签。Python 里 season = "冬天" 就是给「冬天」贴上一个叫 season 的标签，之后用 season 就能取到它。\n\n• 合法字符：只能包含字母、数字及下划线 `_`，且不能以数字开头。\n• 大小写敏感：`value` 与 `Value` 是两个完全独立的变量。\n• 命名规范：变量和函数统一使用「蛇形命名法」（如 `user_age`），全大写表示常量（如 `MAX_SIZE`）。\n• 禁止使用：不能用 Python 关键字（如 if、for、class）作为变量名。',
+          {
+            heading: '赋值与动态类型',
+            text: '赋值语句使用等号，右侧表达式先求值，再把结果绑定到左侧名称。同一个名称可以先后引用不同类型的对象，这就是动态类型。`id()` 返回对象在内存中的标识，重新赋值后 `id` 变化，说明名称已经指向了另一个对象；如果两个名称引用同一个对象，修改可变对象时双方都会看到变化。',
+            code: `value = 100
+print("value =", value, "id =", id(value))
+
+value = "Python"
+print("value =", value, "id =", id(value))
+
+# 两个名称引用同一个列表
+a = [1, 2, 3]
+b = a
+b.append(4)
+print("a =", a)
+print("b =", b)`,
+            callouts: [
+              {
+                variant: 'primary',
+                label: '核心概念',
+                content: '变量是名称，不是装数据的盒子。赋值改变的是名称与对象的绑定关系，不会复制对象本身。'
+              }
+            ]
+          },
+          {
+            heading: '命名规则',
+            text: '变量名由字母、数字和下划线组成，不能以数字开头，区分大小写，不能使用关键字。PEP 8 建议变量和函数使用小写加下划线的蛇形命名法，类名使用大驼峰命名法，常量使用全大写。名称应表达用途，避免 a、b、tmp 这类无法说明含义的短名，除非作用范围很小且上下文清晰。',
             table: {
-              headers: ['变量名', '是否合法', '原因说明'],
+              headers: ['名称', '是否合法', '说明'],
               rows: [
-                ['user_name', '✓ 合法', '蛇形命名，符合规范'],
-                ['123abc', '✗ 非法', '不能以数字开头'],
-                ['user-age', '✗ 非法', '不能包含减号'],
-                ['class', '✗ 非法', '属于 Python 保留关键字'],
-                ['MAX_COUNT', '✓ 合法', '常量约定全大写']
+                ['user_name', '合法', '蛇形命名，含义清晰'],
+                ['_count', '合法', '单下划线开头，约定为内部使用'],
+                ['MAX_SIZE', '合法', '全大写，约定为常量'],
+                ['2name', '非法', '不能以数字开头'],
+                ['user-name', '非法', '不能包含减号'],
+                ['class', '非法', '属于关键字']
               ]
-            },
-            callouts: [
-              { variant: 'error', label: '常见错误', content: '变量名不能以数字开头、不能包含减号和空格，也不能用 if、for、class 等关键字，否则会直接报 SyntaxError。' }
-            ]
+            }
           },
           {
-            heading: '多种赋值方式',
-            text: 'Python 支持非常灵活的赋值语法：\n1. 基础赋值：`x = 10`\n2. 链式赋值：`a = b = c = 100`，多个变量指向同一个对象\n3. 序列解包：`x, y, z = 10, 20, 30`，一一对应赋值\n4. 扩展解包：`head, *tail = [1,2,3,4]`，用星号接收剩余元素\n5. 变量交换：`a, b = b, a`，无需中间变量直接交换',
-            code: `# 1. 链式赋值\na = b = c = 100\nprint("链式赋值:", a, b, c)\n\n# 2. 变量互换（无需中间变量）\nx, y = 100, 200\nx, y = y, x\nprint(f"交换后: x={x}, y={y}")\n\n# 3. 扩展解包\nfirst, *rest, last = [1, 2, 3, 4, 5]\nprint("首元素:", first, "尾元素:", last, "中间部分:", rest)`
+            heading: '多重赋值与解包',
+            text: 'Python 支持链式赋值、元组解包、星号解包和交换赋值。链式赋值让多个名称指向同一个对象；元组解包要求左右两侧元素数量一致；星号解包用一个名称接收剩余元素；交换赋值依靠右侧先构造元组、再依次绑定，不需要临时变量。',
+            code: `# 链式赋值
+a = b = c = 100
+print(a, b, c)
+
+# 元组解包
+x, y, z = 10, 20, 30
+print(x, y, z)
+
+# 星号解包
+first, *middle, last = [1, 2, 3, 4, 5]
+print(first, middle, last)
+
+# 交换两个变量
+x, y = y, x
+print("交换后:", x, y)`,
+            notes: '解包时左右数量不一致会触发 `ValueError`。星号名称只能出现一次，且接收结果始终是列表。'
           },
           {
-            heading: '变量的引用本质',
-            text: 'Python 变量存的不是数据本身，而是数据在内存中的地址。可以用 `id()` 函数查看变量指向的内存地址。\n• 给变量重新赋值，本质是让标签贴到新的对象上，原对象不会被修改\n• 两个变量赋值为同一个小整数/短字符串，可能指向同一个内存地址（缓存机制）',
-            code: `# 观察变量内存地址变化\nnum = 1000\nprint("原始地址:", id(num))\nnum = 2000\nprint("重新赋值后地址:", id(num))  # 地址发生了变化`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: 'Python 变量是贴在对象上的标签而非装数据的盒子，重新赋值是把标签贴到新对象上，原对象不受影响。' }
-            ]
-          },
-          {
-            heading: '用 del 删除变量',
-            text: '变量不用了可以用 `del` 语句删除，删除后这个名字就不再存在，再访问会报 `NameError`。日常写小程序很少手动删，但理解「名字可以被擦掉」有助于明白变量只是标签。\n• del 删的是标签（名字），不一定立刻删掉内存里的数据\n• 如果一个数据没有任何标签指向它，Python 会自动回收它',
-            code: `book = "Python 入门"\nprint("删除前:", book)\n\ndel book          # 删除变量 book\n\ntry:\n    print(book)   # 已删除，访问会报错\nexcept NameError:\n    print("book 已被删除，访问触发 NameError")`
-          },
+            heading: 'del 语句与对象生命周期',
+            text: '`del` 语句删除名称与对象的绑定关系，而不是直接释放对象内存。对象没有任何名称引用时，由垃圾回收机制回收。删除后再次访问该名称会触发 `NameError`。对于列表等容器，`del` 还可以按索引或切片删除元素，这类操作会直接修改容器本身。',
+            code: `book = "Python 入门"
+print(book)
+
+del book
+try:
+    print(book)
+except NameError:
+    print("book 已被删除")
+
+numbers = [1, 2, 3, 4, 5]
+del numbers[1:3]
+print("删除切片后:", numbers)`
+          }
         ],
-        codeExample: `x = 1000\nprint("变量 x 的内存唯一 ID (id()):", id(x))\nx = "Python"\nprint("重新赋值后变量 x 的内存 ID:", id(x))`,
+        codeExample: `# 观察名称重新绑定与可变对象的共享引用
+items = [1, 2]
+alias = items
+alias.append(3)
+print("items =", items)
+print("alias =", alias)
+
+items = [9, 9]
+print("重新赋值后 items =", items)
+print("alias 仍指向原对象 =", alias)`,
+        takeaways: [
+          '变量是名称，赋值建立名称与对象的绑定',
+          'Python 是动态类型语言，变量可以先后引用不同类型的对象',
+          '命名应使用小写蛇形法，常量使用全大写',
+          '`del` 删除名称绑定，不保证立即释放对象内存'
+        ],
         tips: [
-          '使用内置函数 id() 可以精准校验变量引用的内存地址是否发生变更。',
-          '新手不用过度深究内存原理，先熟练掌握赋值和解包语法。'
+          '需要复制列表时使用 `items.copy()` 或 `list(items)`，直接赋值只会得到同一个对象的另一个名称。',
+          '变量名尽量使用完整单词，缩写只在含义明确时使用。'
         ]
       }
     },
@@ -256,26 +526,83 @@ export const stage1: TutorialStage = {
       id: 'p1_input',
       title: '输入 input()',
       stage: 'Python 基础语法',
-      summary: '程序怎么读入用户敲的内容？认识 input()，并用写死变量模拟输入。',
+      summary: '`input()` 的返回值、数字转换、多值读取与输入校验。',
       content: {
-        overview: '前面都是程序自己算出结果，这一课学程序怎么「读」用户敲进来的内容。用到的是内建函数 input()，它会暂停程序，等用户输入一行文字后再继续。注意：本环境运行在浏览器里，无法真正接收键盘输入，所以下面用写死的变量模拟用户输入，看懂逻辑即可。',
+        overview: '`input()` 从标准输入读取一行文本，返回字符串类型。程序可以用它接收用户输入，再通过类型转换和校验把文本变成需要的数据。读取到的内容不包含行尾换行符，提示文字会先输出到终端。',
         sections: [
-          { heading: 'input() 的基本行为', text: 'input("提示文字") 会先把提示文字显示出来，然后等待用户回车。它读进来的一律是字符串——哪怕用户敲的是 18，拿到的也是文字 "18"，想做数学必须先用 int() 或 float() 转成数字。这是新手最常见的报错来源。\n• 返回值永远是 str 类型\n• 回车后的内容不包含末尾换行\n• 读到的是用户敲的原始文字，前后空格也会保留',
-            code: `# 模拟用户输入：真实环境里下一行会等待键盘输入\n# user_input = input("请输入你的年龄：")\nuser_input = "18"   # 这里用写死的值代替，方便在浏览器里运行\n\nprint("你输入的内容是:", user_input, "类型是:", type(user_input).__name__)\n\n# 想做计算必须先转换\nage = int(user_input)\nprint(f"你明年 {age + 1} 岁")`,
+          {
+            heading: 'input() 的基本行为',
+            text: '调用 `input()` 时，解释器暂停当前程序，等待用户输入一行并按下回车。括号中的字符串作为提示显示，返回值始终是 `str`。即使输入的是数字，得到的也是文本，参与算术运算前必须用 `int()` 或 `float()` 转换。输入结束时（例如标准输入被关闭）会触发 `EOFError`。',
+            code: `# 在终端输入一行内容后继续执行
+name = input("请输入姓名: ")
+print("读取到的类型:", type(name).__name__)
+print("读取到的内容:", name)`,
+            notes: 'Python You 的终端面板会在程序等待输入时显示输入行。Pyodide 模式下输入通过重放机制实现，交互终端页面不支持 `input()`。'
+          },
+          {
+            heading: '读取数字',
+            text: '把输入转换为数字使用 `int()` 或 `float()`。用户输入的内容不受程序控制，格式错误会触发 `ValueError`，因此实际程序通常配合 `try/except` 处理。转换前可以先去除首尾空白，避免多余空格导致转换失败。',
+            code: `raw = " 18 "
+age = int(raw.strip())
+print("年龄:", age, "明年:", age + 1)
+
+raw_price = "19.90"
+price = float(raw_price)
+print("价格:", price, "两件总价:", price * 2)`,
             callouts: [
-              { variant: 'error', label: '常见错误', content: 'input() 返回的永远是字符串，直接拿用户输入做算术会触发 TypeError，必须先 int() 或 float() 转换。' }
+              {
+                variant: 'error',
+                label: '常见错误',
+                content: '`input()` 返回字符串，直接写 `input()` + 1 会触发 `TypeError`。必须先用 `int()` 或 `float()` 转换。'
+              }
             ]
           },
           {
-            heading: '读取并转换数字的完整例子',
-            text: '把前面学的类型转换和 input 串起来：读入两个数字，算平均值。真实项目里用户可能敲错，所以常配合 try-except 兜底，这里先看最直接的写法。',
-            code: `# 模拟两段用户输入\nraw_a = "80"\nraw_b = "95"\n\na = int(raw_a)\nb = int(raw_b)\naverage = (a + b) / 2\n\nprint(f"两科成绩 {a}、{b}")\nprint(f"平均分 {average:.1f}")\nprint(f"是否及格: {'是' if average >= 60 else '否'}")`
+            heading: '一次读取多个值',
+            text: '需要在一行中输入多个值时，可以先用 `split()` 拆分，再用 `map()` 批量转换。`map()` 返回迭代器，通常用 `list()` 或元组解包接收。输入格式与拆分规则必须一致，否则会出现数量不匹配或转换失败。',
+            code: `line = "10 20 30"
+parts = line.split()
+numbers = list(map(int, parts))
+print("拆分结果:", parts)
+print("转换结果:", numbers)
+print("总和:", sum(numbers))
+
+# 固定数量时可以直接解包
+a, b = map(int, "3 5".split())
+print("a + b =", a + b)`
+          },
+          {
+            heading: '输入校验与异常处理',
+            text: '实际程序不能假设用户一定输入合法内容。常见的处理方式是循环读取，直到得到合法值；或者在转换失败时给出提示并允许重试。下面的示例用固定字符串模拟输入，便于在教程中直接运行；真实程序把 raw 换成 `input()` 即可。',
+            code: `def read_int(raw):
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+for raw in ("18", "abc", " 42 "):
+    value = read_int(raw)
+    if value is None:
+        print(f"{raw!r} 不是合法整数")
+    else:
+        print(f"{raw!r} 转换结果: {value}")`
           }
         ],
-        codeExample: `# 模拟用户输入一行日期字符串并拆分\nraw = "2026-09-28"\nparts = raw.split("-")\nprint("年:", parts[0], "月:", parts[1], "日:", parts[2])\nprint("拼接回日期:", "/".join(parts))`,
+        codeExample: `# 模拟一行输入并计算平均值
+raw = "80 92 75"
+scores = list(map(int, raw.split()))
+average = sum(scores) / len(scores)
+print("成绩:", scores)
+print(f"平均分: {average:.1f}")`,
+        takeaways: [
+          '`input()` 返回字符串，提示文字会先显示',
+          '数字输入必须用 `int()` 或 `float()` 转换',
+          '非法输入会触发 `ValueError`，应配合异常处理',
+          '一次读取多个值可以先用 `split()` 拆分再用 `map()` 转换'
+        ],
         tips: [
-          'input() 拿到的永远是字符串，做算术前一定要 int() 或 float() 转换。',
-          '本教程运行在浏览器中，input() 无法真实等待键盘输入，示例均用写死变量模拟。'
+          '读取数字前先用 `strip()` 去除首尾空白，可以减少格式问题。',
+          '交互终端页面不支持 `input()`，需要输入的程序请在编辑器或终端面板中运行。'
         ]
       }
     },
@@ -283,51 +610,88 @@ export const stage1: TutorialStage = {
       id: 'p1_datatypes',
       title: '数据类型',
       stage: 'Python 基础语法',
-      summary: '数据有不同的种类，学会分辨数字、文字、真假等常见类型。',
+      summary: '内置类型的分类、类型判断以及可变与不可变的区别。',
       content: {
-        overview: '数据有不同「种类」，就像容器有不同的用途：水杯装水、书架放书。Python 里的数据也有类型：数字、文字（字符串）、真假（布尔）等等，不同类型用法不同，先分清类型再动手写。',
+        overview: 'Python 中的每个值都有类型，类型决定了值支持哪些操作、能否修改、能否作为字典的键。常用内置类型包括整数、浮点数、复数、布尔值、字符串、列表、元组、字典、集合和 `None`。理解可变与不可变的区别，是后续学习函数传参和容器操作的基础。',
         sections: [
-          { heading: '核心内置数据类型速查表', text: '衣橱里袜子、外套、鞋子通常分开放，找起来才方便。Python 也是：age = 18 是数字，name = "小明" 是文字，is_student = True 是真假。分清类型，写代码才不容易出错。\n\n不同数据结构在可变性、可哈希性与访问复杂度上有本质区别：',
+          {
+            heading: '标准数据类型',
+            text: '内置类型可以分为数值、序列、映射、集合和特殊值几类。序列支持索引和切片，映射以键值对组织数据，集合用于去重和成员判断。`None` 表示空值，类型为 `NoneType`，通常用作函数的默认返回值或占位符。',
             table: {
-              headers: ['数据类型', '类型名', '语法示例', '可变性', '可哈希', '核心特性'],
+              headers: ['类型', '示例', '可变性', '典型用途'],
               rows: [
-                ['字符串', 'str', '"Hello"', '不可变', '可哈希', 'Unicode 字符序列，支持切片'],
-                ['整数', 'int', '42', '不可变', '可哈希', '任意精度整数，仅受内存限制'],
-                ['浮点数', 'float', '3.14159', '不可变', '可哈希', 'IEEE 754 双精度浮点数'],
-                ['复数', 'complex', '3+4j', '不可变', '可哈希', '由实部和虚部组成，科学计算常用'],
-                ['列表', 'list', '[1, 2, 3]', '可变', '不可哈希', '动态数组，支持原位增删改'],
-                ['元组', 'tuple', '(1, 2)', '不可变', '可哈希*', '只读序列，含可变元素时不可哈希'],
-                ['字典', 'dict', '{"a": 1}', '可变', '不可哈希', '哈希表实现的键值对映射'],
-                ['集合', 'set', '{1, 2, 3}', '可变', '不可哈希', '无序非重复元素集合'],
-                ['布尔值', 'bool', 'True/False', '不可变', '可哈希', '继承自 int，True=1, False=0'],
-                ['空值', 'NoneType', 'None', '不可变', '可哈希', '代表空对象的单例类型']
+                ['int', '42、0b1010、0xFF', '不可变', '整数计数、索引、编号'],
+                ['float', '3.14、1.5e3', '不可变', '小数、科学计算'],
+                ['complex', '3 + 4j', '不可变', '复数运算'],
+                ['bool', 'True、False', '不可变', '条件判断'],
+                ['str', '"Python"', '不可变', '文本处理'],
+                ['list', '[1, 2, 3]', '可变', '有序可变序列'],
+                ['tuple', '(1, 2, 3)', '不可变', '固定结构的数据'],
+                ['dict', '{"name": "Alice"}', '可变', '键值映射'],
+                ['set', '{1, 2, 3}', '可变', '去重、集合运算'],
+                ['NoneType', 'None', '不可变', '空值占位']
               ]
-            },
-            code: `# 遍历查看不同数据的类型\ndata_samples = [100, 3.14, "Python You", (1, 2), [3, 4], {"k": "v"}, True, None]\nfor val in data_samples:\n    print(f"值: {str(val):<12} | 类型: {type(val).__name__:<8}")`
+            }
           },
           {
-            heading: '类型判断两种方式',
-            text: '判断数据类型有两个常用函数，用法有区别：\n• `type(x)`：返回 x 的精确类型，不考虑继承关系\n• `isinstance(x, 类型)`：判断 x 是否属于该类型或其子类，更推荐使用\n\n推荐优先用 `isinstance`，因为它能正确处理面向对象的继承场景。',
-            code: `num = 123\nprint("type 判断:", type(num) == int)       # True\nprint("isinstance 判断:", isinstance(num, int))  # True\n\n# bool 是 int 的子类\nprint("bool 是 int 子类吗:", isinstance(True, int))  # True`
+            heading: '类型判断',
+            text: '`type()` 返回对象的精确类型，`isinstance()` 判断对象是否属于某个类型或其子类。涉及继承时优先使用 `isinstance()`，因为它能正确处理子类。`bool` 是 `int` 的子类，`True` 和 `False` 分别等于 1 和 0，因此 `isinstance(True, int)` 返回 `True`。',
+            code: `values = [42, 3.14, "text", [1, 2], {"k": 1}, True, None]
+for value in values:
+    print(f"{str(value):<12} {type(value).__name__}")
+
+print("bool 是 int 的子类:", isinstance(True, int))
+print("True == 1:", True == 1)`
           },
           {
-            heading: '可变与不可变类型核心区别',
-            text: '这是 Python 里一个关键底层概念：\n• 不可变类型：对象创建后内容不能修改，修改会生成新对象（如 str、int、tuple）\n• 可变类型：对象创建后可原位修改内容，内存地址不变（如 list、dict、set）',
-            code: `# 字符串是不可变类型\ns = "hello"\nprint("修改前地址:", id(s))\ns = s.upper()  # 生成了新字符串\nprint("修改后地址:", id(s))  # 地址变化了\n\n# 列表是可变类型\nlst = [1, 2, 3]\nprint("修改前地址:", id(lst))\nlst.append(4)  # 原位修改\nprint("修改后地址:", id(lst))  # 地址不变`,
+            heading: '可变类型与不可变类型',
+            text: '不可变对象创建后内容不能修改，任何看似修改的操作都会生成新对象；可变对象可以原位修改，`id` 保持不变。字符串拼接、整数加法都会产生新对象；列表的 `append`、字典的 update 则直接修改原对象。可变对象不能作为字典的键或集合的元素，因为内容变化会破坏哈希值。',
+            code: `s = "hello"
+print("修改前:", id(s))
+s = s.upper()
+print("修改后:", id(s))
+
+items = [1, 2, 3]
+print("修改前:", id(items))
+items.append(4)
+print("修改后:", id(items))
+
+# 可变对象不能作为字典键
+try:
+    mapping = {[1, 2]: "value"}
+except TypeError as exc:
+    print("TypeError:", exc)`,
             callouts: [
-              { variant: 'primary', label: '核心概念', content: '不可变类型修改会生成新对象（地址变），可变类型原位修改地址不变；这直接影响函数传参行为和能否作为字典键。' }
+              {
+                variant: 'primary',
+                label: '核心区别',
+                content: '不可变类型的修改会生成新对象，可变类型的修改在原对象上进行。函数传参时，修改可变参数会影响调用方看到的数据。'
+              }
             ]
           },
           {
-            heading: 'dict() 构造函数快速建字典',
-            text: '字典（stage2 会详细讲）是「键 -> 值」的对照表。除了字面量 `{"a": 1}`，还可以用 `dict()` 构造函数配合关键字参数创建，键名直接写成参数名的形式，更简洁：\n• `dict(a=1, b=2)` 等价于 `{"a": 1, "b": 2}`\n• 注意这种写法的键名必须是合法的 Python 标识符（不能数字开头、不能含空格）',
-            code: `# 用 dict() 关键字参数建字典\nuser = dict(name="小明", age=18, city="柳州")\nprint("字典内容:", user)\nprint("姓名字段:", user["name"])\n\n# 两种写法等价\nprint(dict(a=1, b=2) == {"a": 1, "b": 2})`
-          },
+            heading: '类型转换',
+            text: '内置函数可以在常见类型之间转换：`int()`、`float()`、`str()`、`bool()` 用于标量转换，`list()`、`tuple()`、`set()`、`dict()` 用于容器转换。转换失败会抛出 `ValueError` 或 `TypeError`。类型转换的详细规则在下一节展开。',
+            code: `print(int("42"), float("3.14"), str(100), bool(0))
+print(list("abc"))
+print(tuple([1, 2, 3]))
+print(set([1, 2, 2, 3]))
+print(dict([("a", 1), ("b", 2)]))`
+          }
         ],
-        codeExample: `a = "Hello"\nprint("字符串属于不可变类型，修改字符将产生新对象:")\nprint("原始地址:", id(a))\na += " World"\nprint("拼接后新地址:", id(a))`,
+        codeExample: `# 查看不同类型的基本信息
+samples = [100, 3.14, 2 + 3j, "Python", [1, 2], (3, 4), {"k": "v"}, {5, 6}, True, None]
+for item in samples:
+    print(f"{repr(item):<16} -> {type(item).__name__}")`,
+        takeaways: [
+          '每个值都有类型，类型决定支持的操作和是否可变',
+          '`type()` 返回精确类型，`isinstance()` 支持继承判断',
+          '不可变对象修改后生成新对象，可变对象原位修改',
+          '可变对象不能作为字典键或集合元素'
+        ],
         tips: [
-          '不可变类型可以作为字典的 Key，可变类型（如 list、dict）不能作为 Key。',
-          '函数传参时，可变类型的修改会影响外部原对象，不可变类型不会。'
+          '判断类型时优先使用 `isinstance()`，尤其是需要兼容子类的场景。',
+          '不确定对象是否可变时，可以观察修改前后 `id()` 是否变化。'
         ]
       }
     },
@@ -335,60 +699,109 @@ export const stage1: TutorialStage = {
       id: 'p1_numbers',
       title: '数字',
       stage: 'Python 基础语法',
-      summary: '整数、小数怎么算？还有一个小知识：小数运算偶尔有误差。',
+      summary: '整数、浮点数、复数、算术运算与浮点精度。',
       content: {
-        overview: 'Python 的数字很好用：整数想多大都行，小数直接写，加、减、乘、除、取余都能算。你只需要记住一个小知识：小数的计算偶尔会有极小误差，这是所有编程语言的通病。',
+        overview: 'Python 的数值类型包括整数、浮点数、复数和布尔值。整数精度只受内存限制，浮点数遵循 IEEE 754 双精度标准，复数由实部和虚部组成。数值类型支持加减乘除、整除、取余、幂运算以及丰富的数学函数。',
         sections: [
-          { heading: '数值类型与运算规则', text: '0.1 + 0.2 在纸上等于 0.3，但在计算机里可能得到 0.30000000000000004——就像 1/3 用小数永远写不完。日常用完全没问题，如果是算钱，后面再学用 Decimal 精确处理。\n\n• 自动类型提升：整数与浮点数运算时，结果自动提升为 `float`。\n• 除法规则：`/` 始终返回浮点数，`//` 返回整除结果（向下取整），`%` 求余数。\n• 幂运算：`**` 运算符（如 `2 ** 10 = 1024`）。\n• 整数无大小限制：Python 的 int 可以存储任意大的整数，只受内存限制。',
+          {
+            heading: '数值类型与字面量',
+            text: '整数可以写成十进制、二进制、八进制或十六进制，使用下划线分隔数字可以提高可读性。浮点数支持小数点和科学计数法。复数的虚部以 j 结尾。布尔值是整数的子类，`True` 等于 1，`False` 等于 0，但布尔值主要用于条件判断。',
+            code: `decimal = 1_000_000
+binary = 0b1010
+octal = 0o17
+hexadecimal = 0xFF
+float_value = 1.5e3
+complex_value = 3 + 4j
+
+print(decimal, binary, octal, hexadecimal)
+print(float_value, complex_value)
+print("实部:", complex_value.real, "虚部:", complex_value.imag)`
+          },
+          {
+            heading: '算术运算',
+            text: '除法运算符 / 始终返回浮点数，整除运算符 `//` 返回向下取整的结果，取余运算符 `%` 的结果符号与除数一致，幂运算符 `**` 表示乘方。`divmod()` 同时返回商和余数，适合分页、时间换算等场景。混合运算时，整数会自动提升为浮点数。',
             table: {
               headers: ['运算符', '含义', '示例', '结果'],
               rows: [
-                ['+', '加法', '10 + 3', '13'],
-                ['-', '减法', '10 - 3', '7'],
-                ['*', '乘法', '10 * 3', '30'],
-                ['/', '除法（返回浮点数）', '10 / 3', '3.333...'],
-                ['//', '整除（向下取整）', '10 // 3', '3'],
-                ['%', '取余数', '10 % 3', '1'],
-                ['**', '幂运算', '2 ** 10', '1024']
+                ['+', '加法', '7 + 3', '10'],
+                ['-', '减法', '7 - 3', '4'],
+                ['*', '乘法', '7 * 3', '21'],
+                ['/', '除法', '7 / 3', '2.3333333333333335'],
+                ['//', '整除', '7 // 3', '2'],
+                ['%', '取余', '7 % 3', '1'],
+                ['**', '幂运算', '2 ** 10', '1024'],
+                ['`divmod()`', '商和余数', '`divmod(7, 3)`', '(2, 1)']
               ]
-            }
+            },
+            code: `print("7 / 3 =", 7 / 3)
+print("7 // 3 =", 7 // 3)
+print("-7 // 3 =", -7 // 3)
+print("7 % 3 =", 7 % 3)
+print("2 ** 10 =", 2 ** 10)
+print("divmod(7, 3) =", divmod(7, 3))`
           },
           {
-            heading: '浮点精度问题',
-            text: '计算机用二进制存储浮点数，很多十进制小数无法精确表示，会产生微小误差，这不是 Python 的 bug，是所有语言共有的 IEEE 754 标准特性。\n• 普通场景：误差极小，不影响日常使用\n• 金融/会计场景：必须使用 `decimal.Decimal` 进行精确计算',
-            code: `from decimal import Decimal\n\n# 传统浮点计算的精度局限\nprint("二进制浮点计算: 0.1 + 0.2 =", 0.1 + 0.2)  # 结果不是 0.3\n\n# Decimal 模块精准金融计算\nd1 = Decimal("0.1")\nd2 = Decimal("0.2")\nprint("Decimal 精准计算: d1 + d2 =", d1 + d2)  # 精确等于 0.3`,
+            heading: '浮点精度与 Decimal',
+            text: '二进制无法精确表示大多数十进制小数，因此 0.1 + 0.2 的结果不是 0.3，而是 0.30000000000000004。这是 IEEE 754 浮点标准的特性，不是 Python 的缺陷。比较浮点数时应判断差值是否小于容差，涉及金额计算时使用 `decimal.Decimal`。',
+            code: `print("0.1 + 0.2 =", 0.1 + 0.2)
+print("是否等于 0.3:", 0.1 + 0.2 == 0.3)
+print("差值小于 1e-9:", abs((0.1 + 0.2) - 0.3) < 1e-9)
+
+from decimal import Decimal
+print("Decimal:", Decimal("0.1") + Decimal("0.2"))`,
             callouts: [
-              { variant: 'error', label: '常见错误', content: '0.1 + 0.2 不等于 0.3 是 IEEE 754 浮点标准的固有问题，所有语言都有；涉及金额计算务必用 decimal.Decimal。' }
+              {
+                variant: 'error',
+                label: '注意',
+                content: '不要用 `==` 直接比较两个浮点数。需要精确十进制运算时使用 `Decimal`，构造时传入字符串而不是浮点数。'
+              }
             ]
           },
           {
-            heading: '运算符优先级速记',
-            text: '运算优先级从高到低：括号 > 幂运算 > 正负号 > 乘除取余 > 加减。不确定优先级时，直接加括号最稳妥。',
-            code: `# 优先级示例\nresult = 2 + 3 * 4 ** 2  # 先算 4**2=16，再算 3*16=48，最后 2+48=50\nprint("运算结果:", result)\n\n# 用括号改变优先级\nresult2 = (2 + 3) * 4 ** 2  # 先算 2+3=5，再算 4**2=16，最后 5*16=80\nprint("括号改变优先级:", result2)`
-          },
-          {
-            heading: '常用数值内建函数',
-            text: 'Python 自带几个常用数学小工具，不用 import 任何模块就能直接用：\n• `round(x, n)`：四舍五入到 n 位小数；不写 n 则取整\n• `abs(x)`：取绝对值，复数时返回模长\n• `divmod(a, b)`：同时返回商和余数，等于 `(a // b, a % b)`\n• `pow(a, b, mod)`：三参数形式表示 `(a ** b) % mod`，比先算幂再取余更快更省内存',
+            heading: '常用数值函数',
+            text: '内置函数 `abs()`、`round()`、`pow()`、`min()`、`max()`、`sum()` 可以直接使用。`math` 模块提供平方根、三角函数、对数、常量等函数，`random` 模块用于生成随机数和随机选择。`round()` 采用银行家舍入，遇到 .5 时向最近的偶数取整。',
             table: {
               headers: ['函数', '示例', '结果', '说明'],
               rows: [
-                ['round()', 'round(3.14159, 2)', '3.14', '保留两位小数'],
-                ['round()', 'round(2.5)', '2', '银行家舍入，往偶数方向取整'],
-                ['abs()', 'abs(-7.5)', '7.5', '取绝对值'],
-                ['divmod()', 'divmod(10, 3)', '(3, 1)', '商 3 余 1'],
-                ['pow() 三参', 'pow(2, 10, 100)', '24', '2 的 10 次方后对 100 取余']
+                ['`abs()`', '`abs(-7.5)`', '7.5', '绝对值'],
+                ['`round()`', '`round(3.14159, 2)`', '3.14', '保留两位小数'],
+                ['`round()`', '`round(2.5)`', '2', '银行家舍入'],
+                ['`pow()`', '`pow(2, 10)`', '1024', '幂运算'],
+                ['`pow()` 三参数', '`pow(2, 10, 100)`', '24', '幂运算后取余'],
+                ['`math.sqrt()`', '`math.sqrt(16)`', '4.0', '平方根'],
+                ['`math.floor()`', '`math.floor(3.9)`', '3', '向下取整'],
+                ['`math.ceil()`', '`math.ceil(3.1)`', '4', '向上取整']
               ]
             },
-            code: `print("round(3.14159, 2) =", round(3.14159, 2))\nprint("abs(-7.5) =", abs(-7.5))\nprint("divmod(10, 3) =", divmod(10, 3))\nprint("pow(2, 10) =", pow(2, 10))\nprint("pow(2, 10, 100) =", pow(2, 10, 100))  # (2**10) % 100`,
-            callouts: [
-              { variant: 'tertiary', label: '小技巧', content: 'round 采用「银行家舍入」往偶数取整，round(2.5) 得 2 而非 3，需要传统四舍五入时改用 decimal 模块。' }
-            ]
-          },
+            code: `import math
+import random
+
+print(abs(-7.5))
+print(round(3.14159, 2))
+print(pow(2, 10))
+print(math.sqrt(16))
+print(math.floor(3.9), math.ceil(3.1))
+print("圆周率:", math.pi)
+print("随机整数:", random.randint(1, 10))`
+          }
         ],
-        codeExample: `z = 3 + 4j\nprint(f"复数 {z} -> 实部: {z.real}, 虚部: {z.imag}, 模长: {abs(z)}")`,
+        codeExample: `from decimal import Decimal
+
+price = Decimal("19.90")
+quantity = 3
+total = price * quantity
+print("单价:", price)
+print("数量:", quantity)
+print("总价:", total)`,
+        takeaways: [
+          '整数精度只受内存限制，浮点数遵循 IEEE 754 标准',
+          '/ 返回浮点数，`//` 返回向下取整的商，`%` 的符号与除数一致',
+          '浮点数不能直接用 `==` 比较，金额计算使用 `Decimal`',
+          '`math` 模块提供数学函数和常量，`random` 模块用于随机数'
+        ],
         tips: [
-          '对于金融与会计领域的精准货币计算，务必采用 decimal.Decimal 对象。',
-          '比较两个浮点数是否相等时，不要直接用 ==，应判断差值是否小于极小值。'
+          '大整数可以用下划线分组，例如 1_000_000，不影响数值。',
+          '需要同时得到商和余数时使用 `divmod()`，比分别计算更清晰。'
         ]
       }
     },
@@ -396,166 +809,358 @@ export const stage1: TutorialStage = {
       id: 'p1_casting',
       title: '类型转换',
       stage: 'Python 基础语法',
-      summary: '把文字变成数字、把数字变成文字，学会类型转换。',
+      summary: '标量转换、容器转换、进制转换与异常处理。',
       content: {
-        overview: '类型转换就是把一种类型的数据「变」成另一种：比如把文字 "18" 变成数字 18，这样才能做加减法。Python 提供了现成的转换函数，像变形金刚一样想变就变。',
+        overview: '类型转换是把一个值从一种类型变为另一种类型。Python 提供 `int()`、`float()`、`str()`、`bool()` 等标量转换函数，以及 `list()`、`tuple()`、`set()`、`dict()` 等容器转换函数。转换可以是显式的，也可以在混合运算中由解释器隐式完成。',
         sections: [
-          { heading: '核心类型转换函数', text: '体检单上写「身高：175」是文字，医生登记时把它填成数字 175 才能算平均值。Python 里 int("175") 就是这种「登记」：把文字变成数字。\n\n• `int(x, base=10)`：将字符串或浮点数转为整数，可指定进制；浮点数直接截断小数部分，不是四舍五入。\n• `float(x)`：转为双精度浮点数。\n• `str(x)`：将任意 Python 对象转为其文本表示形式。\n• `bool(x)`：转为布尔值，遵循真值判定规则。\n• 容器转换：`list()` / `tuple()` / `set()` 可在容器类型间互相转换。',
+          {
+            heading: '常用转换函数',
+            text: '`int()` 可以把数字字符串或浮点数转换为整数，浮点数转换时直接截断小数部分；`float()` 把字符串或整数转换为浮点数；`str()` 把任意对象转换为文本表示；`bool()` 按真值规则转换。容器转换函数接收可迭代对象，返回新的列表、元组或集合。',
             table: {
-              headers: ['转换函数', '支持输入', '输出类型', '注意事项'],
+              headers: ['函数', '输入', '输出', '说明'],
               rows: [
-                ['int()', '数字、数字字符串', '整数', '非数字字符串会报错；浮点数截断小数'],
-                ['float()', '数字、数字字符串', '浮点数', '支持科学计数法字符串'],
-                ['str()', '任意对象', '字符串', '输出对象的文本表示'],
-                ['bool()', '任意对象', '布尔值', '空/零值为 False，其余为 True'],
-                ['list()', '可迭代对象', '列表', '常用于将元组、集合转为列表']
+                ['`int()`', '数字、数字字符串', 'int', '浮点数截断小数，字符串可指定进制'],
+                ['`float()`', '数字、数字字符串', 'float', '支持科学计数法'],
+                ['`str()`', '任意对象', 'str', '调用对象的 __str__ 方法'],
+                ['`bool()`', '任意对象', 'bool', '空值、零值为 False'],
+                ['`list()`', '可迭代对象', 'list', '字符串会被拆成字符'],
+                ['`tuple()`', '可迭代对象', 'tuple', '返回不可变序列'],
+                ['`set()`', '可迭代对象', 'set', '自动去重，顺序不保证'],
+                ['`dict()`', '键值对序列或映射', 'dict', '接收二元组序列或关键字参数']
               ]
             },
-            code: `# 进制转换与类型强转\nhex_str = "0xFF"\nnum = int(hex_str, 16)\nprint(f"十六进制 {hex_str} 转十进制: {num}")\n\nfloat_val = 9.99\nint_val = int(float_val)  # 小数点直接截断而非四舍五入\nprint(f"float 9.99 强转 int 截断结果: {int_val}")`,
+            code: `print(int("42"))
+print(int(3.99))
+print(float("3.14"))
+print(str(100))
+print(bool(0), bool(""), bool([1]))
+print(list("abc"))
+print(tuple([1, 2, 3]))
+print(set([1, 2, 2, 3]))
+print(dict([("a", 1), ("b", 2)]))`
+          },
+          {
+            heading: '进制转换',
+            text: '`int()` 的第二个参数指定字符串的进制，省略时按十进制解析。`bin()`、`oct()`、`hex()` 把整数转换为带前缀的二进制、八进制和十六进制字符串。格式化字符串也可以直接输出进制形式。',
+            code: `print(int("1010", 2))
+print(int("17", 8))
+print(int("FF", 16))
+
+number = 255
+print(bin(number))
+print(oct(number))
+print(hex(number))
+print(f"{number:b} {number:o} {number:x}")`
+          },
+          {
+            heading: '隐式转换与显式转换',
+            text: '整数与浮点数混合运算时，整数会隐式转换为浮点数，结果也是浮点数。字符串与数字之间不会隐式转换，必须显式调用转换函数。隐式转换只发生在数值类型之间，目的是保持精度；显式转换由程序员控制，可能丢失信息，例如浮点数转整数会截断小数。',
+            code: `print(1 + 2.5)
+print(type(1 + 2.5).__name__)
+
+try:
+    print("1" + 2)
+except TypeError as exc:
+    print("TypeError:", exc)
+
+print(int(2.9))
+print(round(2.9))`
+          },
+          {
+            heading: '转换失败与安全处理',
+            text: '不是所有值都能转换为目标类型。非数字字符串转 `int()` 或 `float()` 会触发 `ValueError`，对 `None` 调用 `int()` 会触发 `TypeError`。处理外部输入时，应捕获异常并给出明确提示，而不是让程序直接退出。',
+            code: `def to_int(value):
+    try:
+        return int(value)
+    except (ValueError, TypeError):
+        return None
+
+for value in ("42", "3.14", "abc", None):
+    print(repr(value), "->", to_int(value))`,
             callouts: [
-              { variant: 'error', label: '注意', content: 'int(9.99) 得 9 而非 10，int 对浮点数是直接截断小数部分，不是四舍五入；需要四舍五入用 int(round(x))。' }
+              {
+                variant: 'error',
+                label: '常见错误',
+                content: '`int("3.14")` 会触发 `ValueError`，因为字符串不是合法的整数格式。需要先转 `float()` 再转 `int()`，或者直接使用 `float()`。'
+              }
             ]
-          },
-          {
-            heading: '常见转换异常与避坑',
-            text: '类型转换不是万能的，非法转换会抛出异常：\n• 非数字格式的字符串转 int/float 会触发 `ValueError`\n• 包含非法字符的进制字符串转换失败\n• 容器转换时，字典转列表只会保留键',
-            code: `# 安全的类型转换写法\ndef safe_int_convert(value):\n    try:\n        return int(value)\n    except ValueError:\n        print(f"警告: {value} 无法转换为整数")\n        return None\n\nprint(safe_int_convert("123"))   # 成功\nprint(safe_int_convert("abc"))   # 失败，返回 None`
-          },
-          {
-            heading: '进制转换全解',
-            text: 'Python 支持十进制、二进制、八进制、十六进制的互相转换：\n• 十进制转其他：`bin()` 二进制、`oct()` 八进制、`hex()` 十六进制\n• 其他转十进制：`int(字符串, 进制数)`',
-            code: `num = 255\nprint("十进制 255:")\nprint("  二进制:", bin(num))\nprint("  八进制:", oct(num))\nprint("  十六进制:", hex(num))\n\n# 其他进制转十进制\nprint("二进制 1010 转十进制:", int("1010", 2))`
-          },
+          }
         ],
-        codeExample: `raw_inputs = ["10", "3.14159", "True"]\nparsed_int = int(raw_inputs[0])\nparsed_float = float(raw_inputs[1])\nprint(f"转换加和计算: {parsed_int + parsed_float:.2f}")`,
-        tips: [
-          '将非合法数值形式的字符串强转 int/float 会抛出 ValueError 异常。',
-          '处理用户输入时，建议用 try-except 包裹类型转换，提升程序健壮性。'
-        ]
+        codeExample: `raw_values = ["10", "3.5", "True"]
+number = int(raw_values[0])
+pi = float(raw_values[1])
+flag = raw_values[2] == "True"
+print(number + pi)
+print(flag, type(flag).__name__)`,
+        takeaways: [
+          '`int()` 转换浮点数时截断小数，不进行四舍五入',
+          '`int()` 的第二个参数可以指定字符串进制',
+          '数值混合运算会隐式提升为浮点数，字符串与数字不会隐式转换',
+          '外部输入转换应捕获 `ValueError` 和 `TypeError`'
+        ],
+        tips: ['需要四舍五入时使用 `round()`，不要依赖 `int()` 的截断行为。', '容器转换会创建新对象，原对象不会被修改。']
       }
     },
     {
       id: 'p1_strings',
       title: '字符串',
       stage: 'Python 基础语法',
-      summary: '字符串就是一串文字，学会拼接、截取和常用处理方法。',
+      summary: '字符串的创建、切片、格式化、常用方法与编码。',
       content: {
-        overview: '字符串就是一段文字，用引号包起来，比如 "你好"、"Python"。它可以拼接、截取、查找、替换，是日常打交道最多的数据类型。',
+        overview: '字符串是不可变的 Unicode 字符序列，用于表示文本。字符串支持索引、切片、拼接、重复、成员判断和大量查找替换方法。Python 3 中 `str` 表示文本，`bytes` 表示字节序列，两者在编码和解码时相互转换。',
         sections: [
-          { heading: '字符串创建与转义字符', text: '字符串像一串珠子，每颗珠子是一个字符，可以按顺序数着取。比如 "你好世界"[1] 取出第 2 个字符「好」（Python 从 0 开始数），就像数珠子从第 0 颗数起。\n\n• 单引号、双引号：效果完全一致，可互相嵌套避免转义。\n• 三引号：用于书写多行字符串，保留换行与格式。\n• 转义字符：用反斜杠 `\\` 表示特殊字符，如换行 `\\n`、制表符 `\\t`、反斜杠本身 `\\\\`。\n• 原始字符串：字符串前加 `r`，转义字符失效，常用于写文件路径、正则表达式。',
-            code: `# 不同字符串写法\ns1 = '单引号字符串'\ns2 = "双引号字符串"\ns3 = """多行\n字符串\n示例"""\ns4 = r"C:\\Users\\name\\Desktop"  # 原始字符串，不用双反斜杠\n\nprint("转义换行: 第一行\\n第二行")\nprint("原始字符串:", s4)`
-          },
           {
-            heading: '索引与切片语法',
-            text: '• 索引：从 0 开始编号，支持负数索引（-1 表示最后一个字符）。\n• 切片通用语法：`sequence[start:stop:step]`，左闭右开区间 `[start, stop)`。\n• 省略规则：省略 start 默认从头开始，省略 stop 默认到末尾，省略 step 默认步长 1。\n• 步长为负：从右往左取，可实现字符串反转。',
+            heading: '创建字符串与转义字符',
+            text: '字符串可以用单引号、双引号或三引号创建。单引号和双引号等价，内容包含引号时可以用另一种引号包裹，或使用反斜杠转义。三引号保留换行和缩进，常用于多行文本和文档字符串。字符串前加 r 表示原始字符串，反斜杠不再具有转义含义，适合表示路径和正则表达式。',
             table: {
-              headers: ['切片写法', '含义', '示例 s="abcdef"', '结果'],
+              headers: ['写法', '含义', '示例'],
               rows: [
-                ['s[2]', '取索引 2 的字符', 's[2]', '"c"'],
-                ['s[1:4]', '取索引 1 到 3', 's[1:4]', '"bcd"'],
-                ['s[:3]', '取前 3 个字符', 's[:3]', '"abc"'],
-                ['s[-3:]', '取后 3 个字符', 's[-3:]', '"def"'],
-                ['s[::2]', '隔一个取一个', 's[::2]', '"ace"'],
-                ['s[::-1]', '反转字符串', 's[::-1]', '"fedcba"']
+                ['\\n', '换行', '"第一行\\n第二行"'],
+                ['\\t', '制表符', '"姓名\\t年龄"'],
+                ['\\\\', '反斜杠本身', '"C:\\\\Users"'],
+                ['\\"', '双引号', '"他说：\\"你好\\""'],
+                ['\\\'', '单引号', '\'It\\\'s fine\''],
+                ['r"..."', '原始字符串', 'r"C:\\Users\\name"']
               ]
             },
-            code: `text = "Hello, Python!"\nprint("第 3 个字符:", text[2])\nprint("前 5 个字符:", text[:5])\nprint("反转字符串:", text[::-1])`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '切片 [start:stop:step] 是左闭右开区间，省略 start 从头取、省略 stop 取到尾，step 为负时从右往左取，[::-1] 是最常用的反转写法。' }
-            ]
+            code: `single = 'Python'
+double = "Python"
+triple = """第一行
+第二行"""
+raw = r"C:\\Users\\name"
+
+print(single, double)
+print(triple)
+print(raw)
+print("制表符:\\t结束")`
           },
           {
-            heading: '常用字符串内置方法',
-            text: '字符串是不可变类型，所有修改类方法都会返回新字符串，原字符串不变：\n• 大小写转换：`.upper()`、`.lower()`、`.title()`、`.swapcase()`\n• 查找替换：`.find()`、`.index()`、`.replace(old, new)`\n• 拆分连接：`.split(分隔符)`、`分隔符.join(列表)`\n• 清理空白：`.strip()`、`.lstrip()`、`.rstrip()`\n• 判断类：`.startswith()`、`.endswith()`、`.isdigit()`、`.isalpha()`',
-            code: `text = "  Python You Python IDE  "\nclean_text = text.strip()\nprint("清除首尾空格:", clean_text)\nprint("全大写:", clean_text.upper())\nprint("是否以 Py 开头:", clean_text.startswith("Py"))\n\n# 分割与连接\nwords = clean_text.split(" ")\nprint("分割成列表:", words)\nprint("下划线拼接:", "_".join(words))`,
-            callouts: [
-              { variant: 'error', label: '注意', content: '字符串是不可变类型，strip、replace、upper 等方法都返回新字符串，原字符串不会被修改，忘记接收返回值是最常见的坑。' }
-            ]
-          },
-          {
-            heading: '字符串拼接、重复与长度 len()',
-            text: '字符串支持两个很直观的运算符：\n• `+` 把两段文字首尾相接\n• `* n` 把一段文字重复 n 次（n 必须是非负整数）\n\n想知道一段文字有多少个字符，用内建函数 `len()`。len 是英文 length（长度）的缩写，它对字符串、列表等凡是「一串东西」的数据都能数个数。',
-            code: `first = "你好"\nsecond = "Python"\n\n# 拼接\nprint("拼接:", first + ", " + second)\n\n# 重复\nprint("重复:", "Ha" * 3)\n\n# len 数字符个数\nprint("len(你好世界) =", len("你好世界"))\nprint("len(abc) =", len("abc"))`
-          },
-          {
-            heading: '用 str.format() 格式化',
-            text: '在 f-string 普及之前，Python 用 `.format()` 方法往字符串里填值，很多老代码里都能见到，必须认识。写法是在字符串里放花括号占位符，再调用 .format() 传入值：\n• 位置参数：`{0}`、`{1}` 按顺序对应 format 里的值\n• 关键字参数：`{name}` 对应 format 里 `name=值`\n• 花括号里还能跟格式说明符，语法和 f-string 完全一致',
-            code: `# 位置参数：按顺序填\nprint("{} 今年 {} 岁".format("小明", 18))\nprint("{0} 的成绩是 {1} 分，{0} 很努力".format("小红", 95))\n\n# 关键字参数：按名字填\nprint("{name} 来自 {city}".format(name="小刚", city="柳州"))\n\n# 格式说明符\nprint("{:.2f}".format(3.14159))`
-          },
-          {
-            heading: 'f-string 格式说明符',
-            text: 'f-string 里 `{表达式:格式}` 的冒号后面是格式说明符，专门控制数字和文字长什么样。记住几个最常用的：\n• `:,.2f`：加千分位逗号，保留两位小数（算钱专用）\n• `:.1%`：转成百分比，保留一位小数\n• `:.2e`：科学计数法\n• `:<10` 左对齐、`:>10` 右对齐、`:^10` 居中，后面数字是总宽度',
+            heading: '索引与切片',
+            text: '字符串按字符编号，索引从 0 开始，负数索引从末尾计数，-1 表示最后一个字符。切片语法为 `sequence[start:stop:step]`，区间左闭右开，省略 `start` 表示从头开始，省略 `stop` 表示到末尾，`step` 为负数时从右向左取。切片不会修改原字符串，而是返回新字符串。',
             table: {
-              headers: ['写法', '输入值', '输出效果', '用途'],
+              headers: ['写法', '含义', '示例 s = "abcdef"', '结果'],
               rows: [
-                ['{:,.2f}', '1234567.89', '1,234,567.89', '金额千分位'],
-                ['{:.1%}', '0.856', '85.6%', '百分比'],
-                ['{:.2e}', '12345', '1.23e+04', '科学计数'],
-                ['{:<10}', '"hi"', 'hi        ', '左对齐宽度 10'],
-                ['{:>10}', '"hi"', '        hi', '右对齐宽度 10'],
-                ['{:^10}', '"hi"', '    hi    ', '居中宽度 10']
+                ['`s[0]`', '第一个字符', '`s[0]`', 'a'],
+                ['`s[-1]`', '最后一个字符', '`s[-1]`', 'f'],
+                ['`s[1:4]`', '索引 1 到 3', '`s[1:4]`', 'bcd'],
+                ['`s[:3]`', '前三个字符', '`s[:3]`', 'abc'],
+                ['`s[3:]`', '从索引 3 到末尾', '`s[3:]`', 'def'],
+                ['`s[::2]`', '每隔一个取一个', '`s[::2]`', 'ace'],
+                ['`s[::-1]`', '反转字符串', '`s[::-1]`', 'fedcba']
               ]
             },
-            code: `price = 1234567.89\nrate = 0.856\nbig = 12345\nlabel = "Python"\n\nprint(f"金额: {price:,.2f}")\nprint(f"录取率: {rate:.1%}")\nprint(f"科学计数: {big:.2e}")\nprint(f"居中: [{label:^10}]")`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: 'f-string 是 Python 3.6+ 推荐的格式化方式，大括号内可直接写表达式和格式说明符，比 .format() 和 % 更简洁高效。' }
-            ]
+            code: `s = "abcdef"
+print(s[0], s[-1])
+print(s[1:4])
+print(s[:3], s[3:])
+print(s[::2])
+print(s[::-1])`
           },
           {
-            heading: '更多字符串方法',
-            text: '字符串还有一批常用方法，配合前面学的那批一起用：\n• 大小写与统计：`.capitalize()` 首字母大写其余小写、`.count(子串)` 数子串出现次数\n• 排版对齐：`.center(宽度)`、`.ljust(宽度)`、`.rjust(宽度)` 把文字撑到指定宽度\n• 内容判断：`.isalnum()` 是否全是字母数字、`.isspace()` 是否全是空白\n• 编码转换：`.encode()` 把字符串转成字节，`.decode()` 把字节转回字符串\n• 字符与编码互查：`ord(字符)` 查编码数字，`chr(数字)` 反查字符',
-            code: `s = "python"\nprint("capitalize:", s.capitalize())\nprint("count(p):", s.count("p"))\nprint("center:", s.center(12, "-"))\nprint("ljust:", s.ljust(10, "."))\nprint("rjust:", s.rjust(10, "."))\nprint("isalnum:", "abc123".isalnum(), " isspace:", "   ".isspace())\n\nb = s.encode("utf-8")\nprint("encode 字节:", b)\nprint("decode 还原:", b.decode("utf-8"))\nprint("ord(A) =", ord("A"), " chr(65) =", chr(65))`
+            heading: '字符串运算',
+            text: '加号用于拼接两个字符串，星号用于重复字符串，`in` 用于判断子串是否存在，`len()` 返回字符数量。字符串是不可变对象，拼接和重复都会生成新字符串。大量拼接时使用 `join()` 比反复使用加号更高效。',
+            code: `first = "Hello"
+second = "Python"
+print(first + ", " + second)
+print("-" * 20)
+print("Py" in second)
+print(len(second))
+
+words = ["Python", "is", "readable"]
+print(" ".join(words))`
           },
+          {
+            heading: '格式化输出',
+            text: 'Python 3 支持三种主要格式化方式：`f-string`、`str.format()` 和 `%` 运算符。`f-string` 在字符串前加 f，用花括号嵌入表达式，可读性最好；`format()` 使用位置或关键字占位符；`%` 运算符沿用 C 语言风格，常见于旧代码。格式说明符可以控制小数位数、对齐、千分位和百分比。',
+            table: {
+              headers: ['写法', '示例', '输出', '用途'],
+              rows: [
+                ['f-string', 'f"{name} {age}"', 'Alice 18', '直接嵌入变量'],
+                ['`format()`', '"{} {}".format(name, age)', 'Alice 18', '位置占位'],
+                ['%', '"%s %d" % (name, age)', 'Alice 18', '旧式格式化'],
+                ['小数位', 'f"{3.14159:.2f}"', '3.14', '保留两位小数'],
+                ['千分位', 'f"{1234567.89:,.2f}"', '1,234,567.89', '金额显示'],
+                ['百分比', 'f"{0.856:.1%}"', '85.6%', '比例显示'],
+                ['对齐', 'f"{text:>10}"', '    Python', '右对齐宽度 10']
+              ]
+            },
+            code: `name = "Alice"
+age = 18
+price = 1234567.89
+rate = 0.856
+
+print(f"{name} 今年 {age} 岁")
+print("{} 今年 {} 岁".format(name, age))
+print("%s 今年 %d 岁" % (name, age))
+print(f"金额: {price:,.2f}")
+print(f"比例: {rate:.1%}")
+print(f"右对齐: [{name:>10}]")`
+          },
+          {
+            heading: '常用字符串方法',
+            text: '字符串方法按功能可以分为大小写转换、查找替换、拆分连接、空白清理、内容判断和编码转换几类。所有修改类方法都返回新字符串，原字符串保持不变。方法名可以通过 `dir(str)` 查看，具体签名和说明可以使用 `help(str.method)` 查询。',
+            table: {
+              headers: ['方法', '作用', '示例'],
+              rows: [
+                ['`upper()` / `lower()`', '转大写 / 小写', '"Py".lower() -> "py"'],
+                ['`strip()`', '去除首尾空白', '"  x  ".strip() -> "x"'],
+                ['`split(sep)`', '按分隔符拆分', '"a,b".split(",") -> ["a", "b"]'],
+                ['`join(iterable)`', '用字符串连接序列', '"-".join(["a", "b"]) -> "a-b"'],
+                ['`replace(old, new)`', '替换子串', '"aba".replace("a", "c") -> "cbc"'],
+                ['`find(sub)`', '查找子串，找不到返回 -1', '"abc".find("b") -> 1'],
+                ['`index(sub)`', '查找子串，找不到抛异常', '"abc".index("b") -> 1'],
+                ['`startswith(prefix)`', '判断前缀', '"abc".startswith("ab") -> True'],
+                ['`endswith(suffix)`', '判断后缀', '"abc".endswith("bc") -> True'],
+                ['`isdigit()`', '是否全部为数字', '"123".isdigit() -> True'],
+                ['`count(sub)`', '统计子串出现次数', '"aba".count("a") -> 2']
+              ]
+            },
+            code: `text = "  Python You Python IDE  "
+clean = text.strip()
+print(clean)
+print(clean.lower())
+print(clean.replace("Python", "Java"))
+print(clean.split())
+print("-".join(clean.split()))
+print(clean.startswith("Python"))
+print(clean.count("Python"))`
+          },
+          {
+            heading: '编码与字节串',
+            text: 'Python 3 的 `str` 是 Unicode 文本，`bytes` 是 0 到 255 的字节序列。文本写入文件或通过网络传输时，需要按指定编码转换为字节；读取时再解码为文本。UTF-8 是默认推荐编码，`encode()` 把 `str` 转为 `bytes`，`decode()` 把 `bytes` 转为 `str`。编码和解码使用的字符集必须一致，否则会出现乱码或 `UnicodeDecodeError`。',
+            code: `text = "中文"
+data = text.encode("utf-8")
+print(data)
+print(data.decode("utf-8"))
+print(len(text), len(data))
+
+print(ord("A"), chr(65))`,
+            callouts: [
+              {
+                variant: 'error',
+                label: '注意',
+                content: 'Python 3 中 `str` 与 `bytes` 不能直接拼接或比较。文件读写时应在 `open()` 中明确 `encoding="utf-8"`，避免依赖系统默认编码。'
+              }
+            ]
+          }
         ],
-        codeExample: `s = "abcdefghijklmnopqrstuvwxyz"\nprint("前5个字符:", s[:5])\nprint("后5个字符:", s[-5:])\nprint("隔一采样 [::2]:", s[::2])`,
-        tips: [
-          '字符串为不可变类型，任何修改 API（如 replace）均返回全新生成的字符串。',
-          '频繁拼接字符串不要用 + 运算符，推荐用 .join() 方法效率更高。'
-        ]
+        codeExample: `title = "Python 字符串"
+print("长度:", len(title))
+print("前 6 个字符:", title[:6])
+print("反转:", title[::-1])
+print(f"格式化: {title!r}")`,
+        takeaways: [
+          '字符串是不可变的 Unicode 序列，支持索引、切片和大量方法',
+          '切片区间左闭右开，负步长可以从右向左取',
+          '`f-string` 是 Python 3 推荐的格式化方式',
+          '`str` 与 `bytes` 通过 `encode()`、`decode()` 转换，编码必须一致'
+        ],
+        tips: ['修改类方法都返回新字符串，忘记接收返回值是常见错误。', '大量字符串拼接优先使用 `join()`，避免在循环中反复使用加号。']
       }
     },
     {
       id: 'p1_booleans',
       title: '布尔值与真假',
       stage: 'Python 基础语法',
-      summary: 'True 和 False 表示真假，是程序做判断的基础。',
+      summary: '布尔值、真值判定、短路求值与身份比较。',
       content: {
-        overview: '布尔类型只有两个值：True（真）和 False（假），用来表示「是」和「不是」。它是程序做判断的基础，比如「今天是否下雨」「分数是否及格」。',
+        overview: '布尔类型只有 `True` 和 `False` 两个值，用于表示条件成立与否。`bool` 是 `int` 的子类，`True` 等于 1，`False` 等于 0。在条件语句中，任何对象都会被转换为布尔值，空值、零值和空容器判定为 `False`，其余判定为 `True`。',
         sections: [
-          { heading: '隐式真值（Truthy/Falsy）判定', text: '你出门前问自己「下雨了吗？」——答案是「是」就带伞，「否」就不带。程序里的 if 判断也是这个思路：条件为 True 走一段代码，为 False 走另一段。\n\n在 if、while 等条件语句中，对象会被自动转为布尔值：\n以下对象都判定为 `False`（Falsy）：\n• 逻辑单例：`None`、`False`\n• 数值零：`0`、`0.0`、`0j`、`Decimal(0)`\n• 空容器：`""`、`[]`、`()`、`{}`、`set()`、`range(0)`\n\n其余对象都判定为 `True`（Truthy）。',
-            code: `def check_truthy(obj):\n    print(f"对象: {repr(obj):<15} | 布尔值: {bool(obj)}")\n\ncheck_truthy("")\ncheck_truthy("Python")\ncheck_truthy([])\ncheck_truthy([1, 2])\ncheck_truthy(0)\ncheck_truthy(None)`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '空容器、零值、None 都会被判定为 False（Falsy），其余为 True（Truthy），所以 if lst: 就能判断列表非空，不用写 len(lst) > 0。' }
-            ]
+          {
+            heading: '布尔值与转换',
+            text: '`bool()` 可以把任意对象转换为布尔值。数值 0、0.0、0j，空字符串、空列表、空元组、空字典、空集合，以及 `None`，都会转换为 `False`；非零数值、非空容器和其他对象转换为 `True`。布尔值参与算术运算时按 1 和 0 处理，但正式代码不应依赖这种写法。',
+            code: `print(bool(0), bool(1), bool(-1))
+print(bool(""), bool("0"))
+print(bool([]), bool([0]))
+print(bool(None))
+print(True + 1, False + 1)`
           },
           {
-            heading: '短路求值',
-            text: '逻辑运算符 `and`、`or` 具备短路特性：一旦能确定最终结果，就不再执行后续表达式。\n• `x and y`：x 为假直接返回 x，否则返回 y\n• `x or y`：x 为真直接返回 x，否则返回 y\n• `not x`：取反，始终返回 True 或 False\n\n注意：and/or 不一定返回布尔值，而是返回「决定结果的那个操作数」。',
+            heading: '真值判定',
+            text: '条件语句直接使用对象本身即可判断是否为空或非零，不需要写成 `len(x)` > 0 或 `x != 0`。这种写法更简洁，也更符合 Python 习惯。需要区分 `None` 与空容器时，应使用 `is None` 单独判断。',
+            table: {
+              headers: ['对象', '`bool()` 结果', '说明'],
+              rows: [
+                ['None', 'False', '空值'],
+                ['0、0.0、0j', 'False', '数值零'],
+                ['""', 'False', '空字符串'],
+                ['[]、()、{}、`set()`', 'False', '空容器'],
+                ['"0"', 'True', '非空字符串'],
+                ['[0]', 'True', '包含元素的列表'],
+                ['-1', 'True', '非零数值']
+              ]
+            },
+            code: `names = []
+if names:
+    print("列表非空")
+else:
+    print("列表为空")
+
+value = None
+if value is None:
+    print("value 是 None")
+
+if not names:
+    print("not names 为 True")`
+          },
+          {
+            heading: '逻辑运算与短路求值',
+            text: '`and`、`or`、`not` 是逻辑运算符。`and` 要求两侧都为真，`or` 要求至少一侧为真，`not` 取反。`and` 和 `or` 具有短路特性：`and` 遇到第一个假值就停止，`or` 遇到第一个真值就停止，并返回决定结果的那个操作数，而不是强制返回布尔值。这一特性常用于设置默认值。',
             table: {
               headers: ['表达式', '结果', '说明'],
               rows: [
-                ['0 and 100', '0', '0 是假，直接返回 0，不看 100'],
-                ['"hello" and "world"', '"world"', '前者为真，返回后者'],
-                ['"" or "default"', '"default"', '前者为假，返回后者'],
-                ['10 or 20', '10', '前者为真，直接返回 10'],
-                ['not 0', 'True', '取反运算']
+                ['0 and 100', '0', '左侧为假，直接返回 0'],
+                ['"hello" and "world"', '"world"', '左侧为真，返回右侧'],
+                ['"" or "default"', '"default"', '左侧为假，返回右侧'],
+                ['10 or 20', '10', '左侧为真，直接返回 10'],
+                ['not 0', 'True', '取反']
               ]
             },
-            code: `# 短路求值实用场景：设置默认值\nfirst_name = ""\ndefault_name = "Anonymous"\nactive_name = first_name or default_name\nprint("生效名称:", active_name)`
+            code: `name = ""
+active_name = name or "Anonymous"
+print(active_name)
+
+user = {"name": "Alice"}
+display = user and user.get("name")
+print(display)
+
+print(0 and 100)
+print("hello" and "world")
+print(not 0)`
           },
           {
-            heading: '真值判断最佳实践',
-            text: 'Pythonic 风格的条件判断：\n• 推荐：`if container:` 判断容器非空\n• 不推荐：`if len(container) > 0:`\n\n• 推荐：`if x is None:` 判断空值\n• 不推荐：`if x == None:`',
-            code: `names = ["Alice", "Bob"]\n\n# 推荐写法\nif names:\n    print("列表不为空，长度为", len(names))\n\n# 判断 None 必须用 is\nvalue = None\nif value is None:\n    print("value 是空值")`,
-            callouts: [
-              { variant: 'error', label: '最佳实践', content: '判断 None、True、False 必须用 is 而非 ==，因为自定义类可能重写 __eq__ 导致 == 行为异常，is 比较内存身份永远可靠。' }
-            ]
-          },
+            heading: '比较运算与身份判断',
+            text: '比较运算符返回布尔值，支持链式写法，例如 `0 <= score <= 100` 等价于两个比较同时成立。`==` 比较值是否相等，`is` 比较两个名称是否引用同一个对象。判断 `None`、`True`、`False` 时应使用 `is`，避免自定义类型重写 `__eq__` 导致意外结果。',
+            code: `score = 85
+print(0 <= score <= 100)
+
+value = None
+print(value is None)
+print(value == None)
+
+a = [1, 2]
+b = [1, 2]
+print("a == b:", a == b)
+print("a is b:", a is b)`
+          }
         ],
-        codeExample: `# 短路求值示例\n# 当 first 为 Falsy 时，直接返回 second\nfirst_name = ""\ndefault_name = "Anonymous"\nactive_name = first_name or default_name\nprint("活性生效名称:", active_name)`,
+        codeExample: `# 短路求值与默认值
+username = ""
+fallback = "guest"
+print("显示名称:", username or fallback)
+
+items = [0, 1, 2]
+if items:
+    print("元素个数:", len(items))`,
+        takeaways: [
+          '`bool` 是 `int` 的子类，`True` 等于 1，`False` 等于 0',
+          '空值、零值和空容器判定为 `False`，其余为 `True`',
+          '`and` 和 `or` 返回操作数本身，并具有短路特性',
+          '判断 `None` 使用 `is`，比较值使用 `==`'
+        ],
         tips: [
-          '在 if 语句中直接写 `if container:` 比 `if len(container) > 0:` 更符合 Pythonic 风格。',
-          '判断 None、True、False 这类单例对象时，用 is 比 == 更规范高效。'
+          '条件判断直接写 `if items:`，比 `if len(items) > 0:` 更简洁。',
+          '利用 `value or default` 设置默认值时，注意 0 和空字符串也会触发默认值。'
         ]
       }
     },
@@ -563,59 +1168,127 @@ export const stage1: TutorialStage = {
       id: 'p1_operators',
       title: '运算符',
       stage: 'Python 基础语法',
-      summary: '加减乘除、比大小、判断真假，运算符一学就会。',
+      summary: '算术、比较、逻辑、成员、身份、位运算与优先级。',
       content: {
-        overview: '运算符就是「动作」：+ 表示相加，== 表示比较是否相等，and 表示「并且」。Python 的运算符读起来很像英文，非常好记。',
+        overview: '运算符是对数据进行计算的符号或关键字。Python 的运算符分为算术、比较、赋值、逻辑、成员、身份和位运算七类。不同运算符的优先级和结合性不同，表达式复杂时应使用括号明确计算顺序。',
         sections: [
-          { heading: '六大类运算符分类总览', text: '逛超市结账：单价 × 数量 = 总价，用的是算术运算符；再看「满 100 减 20 且会员再打 9 折」，用的是逻辑运算符。程序里的计算和判断，用的就是这些符号。\n\nPython 运算符共分为六大类别：\n1. 算术运算符：`+`, `-`, `*`, `/`, `//`, `%`, `**`\n2. 比较运算符：`==`, `!=`, `>`, `<`, `>=`, `<=`\n3. 逻辑运算符：`and`, `or`, `not`\n4. 成员运算符：`in`, `not in`（检测元素是否在容器内）\n5. 身份运算符：`is`, `is not`（比较内存地址是否一致）\n6. 位运算符：`&`, `|`, `^`, `~`, `<<`, `>>`（按二进制位运算）',
+          {
+            heading: '算术运算符与赋值运算符',
+            text: '算术运算符用于数值计算，包括加、减、乘、除、整除、取余和幂运算。赋值运算符把右侧结果绑定到左侧名称，复合赋值运算符（+=、-=、*= 等）在赋值的同时完成运算。海象运算符 `:=` 可以在表达式内部赋值，常用于循环条件。',
             table: {
-              headers: ['运算符分类', '主要符号', '示例', '返回值', '核心说明'],
+              headers: ['运算符', '含义', '示例', '结果'],
               rows: [
-                ['算术运算符', '**, //, %', '10 % 3', '1', '求余数、指数幂等数学运算'],
-                ['比较运算符', '==, !=, >=', '5 >= 2', 'True', '比较两个对象的数值大小'],
-                ['逻辑运算符', 'and, or, not', 'True and False', 'False', '具备短路特性的布尔组合'],
-                ['成员运算符', 'in, not in', '"Py" in "Python You"', 'True', '检测元素是否在可迭代容器中'],
-                ['身份运算符', 'is, is not', 'a is b', 'bool', '比较内存地址 id(a) == id(b)']
+                ['+', '加', '7 + 3', '10'],
+                ['-', '减', '7 - 3', '4'],
+                ['*', '乘', '7 * 3', '21'],
+                ['/', '除', '7 / 3', '2.3333'],
+                ['//', '整除', '7 // 3', '2'],
+                ['%', '取余', '7 % 3', '1'],
+                ['**', '幂', '2 ** 10', '1024'],
+                ['+=', '加并赋值', 'x += 3', 'x = x + 3']
               ]
             },
-            code: `# is 与 == 的本质区别\nlist_a = [1, 2, 3]\nlist_b = [1, 2, 3]\nprint("数值内容相同 (list_a == list_b):", list_a == list_b)  # True\nprint("内存地址相同 (list_a is list_b):", list_a is list_b)  # False`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '== 比较的是值是否相等，is 比较的是是否为同一个对象（内存地址），两个内容相同的列表 == 为 True 但 is 为 False。' }
-            ]
+            code: `x = 10
+x += 5
+print(x)
+x *= 2
+print(x)
+print(divmod(17, 5))
+
+if (n := 10) > 5:
+    print("n =", n)`
           },
           {
-            heading: '复合赋值运算符',
-            text: '把运算和赋值合并的简写形式，能简化代码：\n`+=`、`-=`、`*=`、`/=`、`//=`、`%=`、`**=`',
-            code: `count = 10\ncount += 5   # 等价于 count = count + 5\ncount *= 2   # 等价于 count = count * 2\nprint("计算后 count:", count)`
+            heading: '比较、逻辑、成员与身份运算符',
+            text: '比较运算符返回布尔值，支持链式比较。逻辑运算符 `and`、`or`、`not` 具有短路特性。成员运算符 `in`、`not in` 判断元素是否存在于序列、集合或字典的键中。身份运算符 `is`、`is not` 判断两个名称是否引用同一个对象。`==` 比较值，`is` 比较身份，两者不能混用。',
+            table: {
+              headers: ['类别', '运算符', '示例', '说明'],
+              rows: [
+                ['比较', '==、!=、>、<、>=、<=', '`5 >= 2`', '返回布尔值'],
+                ['逻辑', 'and、or、not', 'True and False', '短路求值'],
+                ['成员', 'in、not in', '"Py" in "Python"', '判断是否包含'],
+                ['身份', 'is、is not', 'a is b', '判断是否同一对象']
+              ]
+            },
+            code: `print(1 < 2 < 3)
+print("Py" in "Python")
+print(3 not in [1, 2])
+
+a = [1, 2]
+b = a
+print(a is b)
+print(a is not b)`
           },
           {
-            heading: '运算符优先级总表',
-            text: '优先级从高到低排序，同级从左到右计算（赋值运算符除外）：\n1. 括号 `()`\n2. 幂运算 `**`\n3. 正负号 `+x`, `-x`\n4. 乘除模 `*`, `/`, `//`, `%`\n5. 加减 `+`, `-`\n6. 比较运算符 `==`, `>`, `<` 等\n7. 逻辑非 `not`\n8. 逻辑与 `and`\n9. 逻辑或 `or`\n10. 赋值运算符 `=`',
-            code: `# 优先级示例\nresult = not 1 + 2 * 3 > 5\n# 运算顺序：先算 2*3=6 → 1+6=7 → 7>5=True → not True=False\nprint("运算结果:", result)`
+            heading: '位运算符',
+            text: '位运算符直接操作整数的二进制位。& 按位与，| 按位或，^ 按位异或，~ 按位取反，<< 左移，>> 右移。位运算常用于权限标志、掩码、哈希和底层协议处理。负数在内存中以补码形式表示，位移和取反的结果需要结合补码理解。',
+            table: {
+              headers: ['运算符', '含义', '示例', '结果'],
+              rows: [
+                ['&', '按位与', '6 & 3', '2'],
+                ['|', '按位或', '6 | 3', '7'],
+                ['^', '按位异或', '6 ^ 3', '5'],
+                ['~', '按位取反', '~6', '-7'],
+                ['<<', '左移', '3 << 1', '6'],
+                ['>>', '右移', '6 >> 1', '3']
+              ]
+            },
+            code: `print(6 & 3)
+print(6 | 3)
+print(6 ^ 3)
+print(~6)
+print(3 << 1)
+print(6 >> 1)
+print(bin(6), bin(3))`
           },
           {
-            heading: '三元表达式（简写的 if-else）',
-            text: '想根据条件二选一时，写完整的 if-else 太啰嗦，可以用一行三元表达式：`值1 if 条件 else 值2`。先判断条件，成立就取「值1」，否则取「值2」。它是表达式（会算出一个值），不是语句，所以能直接放进 print 或赋值。',
-            code: `score = 75\n\n# 传统 if-else\nif score >= 60:\n    result = "及格"\nelse:\n    result = "不及格"\nprint("传统写法:", result)\n\n# 三元表达式一行搞定\nresult2 = "及格" if score >= 60 else "不及格"\nprint("三元写法:", result2)\n\n# 直接放进 print\nage = 20\nprint("成年" if age >= 18 else "未成年")`
-          },
-          {
-            heading: '链式比较',
-            text: '数学里写 `a < b < c` 表示 b 比 a 大、比 c 小，Python 原生支持这种写法！它等价于 `a < b and b < c`，而且 b 只会被计算一次。日常判断「数值是否落在某个区间」时特别好用。',
-            code: `age = 25\n\n# 链式判断：年龄是否在 [18, 60) 之间\nif 18 <= age < 60:\n    print("属于劳动年龄人口")\n\n# 等价于：\nprint("等价结果:", 18 <= age and age < 60)\n\ntemperature = 35\nif temperature < 0 or temperature > 37:\n    print("体温异常")\nelse:\n    print("体温正常")`
-          },
-          {
-            heading: '海象运算符 :=（Python 3.8+）',
-            text: '海象运算符 `:=` 长得像海象的眼睛和獠牙，它能在表达式里一边赋值一边用值：`(变量 := 表达式)`。以前必须先赋值再使用，现在可以合并成一行，常见于循环条件和列表推导里。注意括号在很多情况下不能省。',
-            code: `# 传统写法：先赋值，再判断\ns = "Hello"\nn = len(s)\nif n > 3:\n    print(f"长度 {n} 大于 3")\n\n# 海象写法：在 if 里同时赋值和判断\nif (k := len("Python")) > 3:\n    print(f"海象直接得到长度 k = {k}")\n\n# 计算平方并一次性使用\nprint("x 的平方 =", (x := 5) ** 2, " 且 x =", x)`,
-            callouts: [
-              { variant: 'error', label: '注意', content: '海象运算符 := 的括号在很多场景不能省，尤其在 if 条件和 lambda 中，省略括号会报语法错误。' }
-            ]
-          },
+            heading: '优先级与结合性',
+            text: '表达式按优先级从高到低计算：括号、幂、正负号、乘除取余、加减、位移、位运算、比较、身份与成员、逻辑、赋值。同一优先级的运算符按结合性计算，大多数从左到右，幂运算从右到左。优先级记不清时，直接加括号是最可靠的做法。',
+            table: {
+              headers: ['优先级', '运算符', '结合性'],
+              rows: [
+                ['1', '()', '从左到右'],
+                ['2', '**', '从右到左'],
+                ['3', '+x、-x、~x', '从右到左'],
+                ['4', '*、/、//、%', '从左到右'],
+                ['5', '+、-', '从左到右'],
+                ['6', '<<、>>', '从左到右'],
+                ['7', '&', '从左到右'],
+                ['8', '^', '从左到右'],
+                ['9', '|', '从左到右'],
+                ['10', '比较、in、is', '从左到右'],
+                ['11', 'not', '从右到左'],
+                ['12', 'and', '从左到右'],
+                ['13', 'or', '从左到右'],
+                ['14', '=、+=、-= 等', '从右到左']
+              ]
+            },
+            code: `print(2 + 3 * 4 ** 2)
+print((2 + 3) * 4 ** 2)
+print(2 ** 3 ** 2)
+print((2 ** 3) ** 2)
+print(not True or True)
+print(not (True or True))`
+          }
         ],
-        codeExample: `# 位运算示例\na = 0b1010  # 10\nb = 0b1100  # 12\nprint("按位与 &: ", bin(a & b))\nprint("按位或 |: ", bin(a | b))\nprint("按位异或 ^:", bin(a ^ b))`,
+        codeExample: `# 综合运算：计算购物总价并判断是否满减
+unit_price = 19.9
+quantity = 6
+total = unit_price * quantity
+discount = 20 if total >= 100 else 0
+payable = total - discount
+print(f"总价: {total:.2f}")
+print(f"优惠: {discount:.2f}")
+print(f"应付: {payable:.2f}")`,
+        takeaways: [
+          '运算符分为算术、比较、赋值、逻辑、成员、身份和位运算',
+          '/ 返回浮点数，`//` 返回整除结果，`%` 的符号与除数一致',
+          '`and` 和 `or` 返回操作数本身，并具有短路特性',
+          '优先级不确定时使用括号，既安全又易读'
+        ],
         tips: [
-          '使用 `is` 比较逻辑单例（如 `x is None` 或 `x is True`）比 `==` 更高效安全。',
-          '记不住优先级就加括号，代码可读性比炫技更重要。'
+          '不要用 `is` 比较数值或字符串，`is` 只适合判断 `None` 和单例对象。',
+          '复合赋值运算符会先计算右侧，再与左侧当前值运算。'
         ]
       }
     }

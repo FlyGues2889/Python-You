@@ -32,5 +32,14 @@ export const isOverlayCloseBlur = (el: HTMLElement): boolean =>
 
 /** 内联输入框共用指令：挂载即聚焦全选（原 FileTree / FileTreeNode 各自重复定义，已合并） */
 export const vAutofocus = {
-  mounted: (el: HTMLElement) => focusInlineInput(el)
+  mounted: (el: HTMLElement) => {
+    focusInlineInput(el);
+    // m3e 列表项的 shadow 首次渲染在微任务里：挂载瞬间输入框还没进 flat tree，
+    // focus() 会静默失败（新建行是新挂载的 m3e-list-item 时最明显）。
+    // 等一拍补一次；这期间用户已经点了别处就不抢焦点。
+    if (document.activeElement === el) return;
+    setTimeout(() => {
+      if (document.activeElement !== el && isOverlayCloseBlur(el)) focusInlineInput(el);
+    }, 0);
+  }
 };

@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import {
   getTopicQuiz,
   getQuizQuestionResult,
@@ -26,6 +26,8 @@ import { type TutorialStage, type TutorialTopic } from './tutorialData';
 import TutorialFormattedText from './TutorialFormattedText.vue';
 import { useI18n } from '../../utils/i18n';
 import { pushNotification } from '../../utils/notifications';
+import { safeStorage } from '../../utils/storage';
+import { paneScroller, whenPaneScroller } from '../../utils/contentPane';
 
 const { t, tf } = useI18n();
 
@@ -86,6 +88,35 @@ watch(
   },
   { immediate: true }
 );
+
+// 每道测验的滚动位置：换题前存旧题，换题后恢复新题（没有记录就回到顶部）。
+// 同一个 QuizView 实例承接不同题目，不处理会停在上一题的滚动位置。
+const viewRef = ref<HTMLElement | null>(null);
+const scrollKeyOf = (topicId: string) => `python_you_quiz_scroll_${topicId}`;
+
+const saveScroll = (topicId: string) => {
+  const sc = paneScroller(viewRef.value);
+  if (sc && topicId) safeStorage.setItem(scrollKeyOf(topicId), sc.scrollTop.toString());
+};
+
+const restoreScroll = (topicId: string) => {
+  whenPaneScroller(viewRef.value, (sc) => {
+    const raw = safeStorage.getItem(scrollKeyOf(topicId));
+    const top = raw ? Number(raw) : 0;
+    sc.scrollTop = Number.isFinite(top) ? Math.max(0, top) : 0;
+  });
+};
+
+let lastScrollTopicId = props.topicId;
+
+watch(() => props.topicId, (newId, oldId) => {
+  if (oldId) saveScroll(oldId);
+  lastScrollTopicId = newId;
+  nextTick(() => restoreScroll(newId));
+});
+
+onMounted(() => restoreScroll(props.topicId));
+onBeforeUnmount(() => saveScroll(lastScrollTopicId));
 
 const score = computed(() => {
   void refreshTick.value;
@@ -238,7 +269,7 @@ const isQuestionPass = (q: QuizQuestion) =>
 </script>
 
 <template>
-  <m3e-content-pane class="quiz-view">
+  <m3e-content-pane ref="viewRef" class="quiz-view">
     <div class="quiz-wrapper">
       <!-- 面包屑：学习 / 当前系列 / 测验 / 当前题目（与文章页同一套层级） -->
       <m3e-breadcrumb class="quiz-breadcrumb density-3">
@@ -424,7 +455,7 @@ const isQuestionPass = (q: QuizQuestion) =>
   min-width: 0;
   min-height: 0;
   height: 100%;
-  margin: 0 12px 12px;
+  margin: 0 12px 0;
   --m3e-content-pane-container-shape: 1rem;
   --m3e-content-pane-container-color: var(--bg-color);
   --m3e-content-pane-container-padding: 32px;

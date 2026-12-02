@@ -151,7 +151,8 @@
   --outline: var(--md-sys-color-outline);
   --outline-variant: var(--md-sys-color-outline-variant);
   --error: var(--md-sys-color-error);
-  --success: #1a7f37;
+  /* 浅色下作为菜单文字色使用，需在 surface-container（#e9f0f8）上 ≥4.5:1 */
+  --success: #197a35;
   --on-error: var(--md-sys-color-on-error);
   --error-container: var(--md-sys-color-error-container);
   --on-error-container: var(--md-sys-color-on-error-container);
@@ -325,6 +326,115 @@
   --accent-amber-text: var(--on-tertiary-container);
   --accent-emerald-text: #e8f5e9;
   --accent-emerald-border: #81c784;
+}
+
+/* ============ 界面对比度等级（低 = 默认，不覆盖任何变量） ============
+   中：次要文字向正文色靠拢，弱边框提升到 outline（≥3:1）
+   高：所有文字统一为正文色，边框进一步加深（正文内容达到 7:1） */
+:root[data-contrast="medium"] {
+  /* 次要文字 / 弱边框：向正文色与 outline 收拢，应用别名与 m3e 组件同时生效 */
+  --md-sys-color-on-surface-variant: color-mix(in srgb, var(--md-sys-color-on-surface) 90%, var(--md-sys-color-surface));
+  --md-sys-color-outline-variant: color-mix(in srgb, var(--md-sys-color-outline) 70%, var(--md-sys-color-surface));
+
+  /* 容器底色比默认深一档，让卡片、列表段与页面底色分得更开 */
+  --md-sys-color-surface-dim: #e9f0f8;
+  --md-sys-color-surface-variant-rgb: 225,235,245;
+  --md-sys-color-surface-variant: #e1ebf5;
+  --md-sys-color-surface-container-low-rgb: 233,240,248;
+  --md-sys-color-surface-container-low: #e9f0f8;
+  --md-sys-color-surface-container-rgb: 225,235,245;
+  --md-sys-color-surface-container: #e1ebf5;
+  --md-sys-color-surface-container-high-rgb: 218,231,243;
+  --md-sys-color-surface-container-high: #dae7f3;
+  --md-sys-color-surface-container-highest-rgb: 211,226,240;
+  --md-sys-color-surface-container-highest: #d3e2f0;
+  --md-sys-color-surface-1-rgb: 233,240,248;
+  --md-sys-color-surface-1: #e9f0f8;
+  --md-sys-color-surface-2-rgb: 225,235,245;
+  --md-sys-color-surface-2: #e1ebf5;
+  --md-sys-color-surface-3-rgb: 218,231,243;
+  --md-sys-color-surface-3: #dae7f3;
+  --md-sys-color-surface-4-rgb: 211,226,240;
+  --md-sys-color-surface-4: #d3e2f0;
+  --md-sys-color-surface-5-rgb: 204,222,237;
+  --md-sys-color-surface-5: #ccdeed;
+}
+
+:root[data-contrast="high"] {
+  --md-sys-color-on-surface-variant: var(--md-sys-color-on-surface);
+  --md-sys-color-outline-variant: color-mix(in srgb, var(--md-sys-color-on-surface) 48%, var(--md-sys-color-surface));
+  --md-sys-color-outline: color-mix(in srgb, var(--md-sys-color-on-surface) 66%, var(--md-sys-color-surface));
+
+  /* 背景再深一档，容器层级更明确 */
+  --md-sys-color-surface-dim: #e1ebf5;
+  --md-sys-color-surface-variant-rgb: 218,231,243;
+  --md-sys-color-surface-variant: #dae7f3;
+  --md-sys-color-surface-container-low-rgb: 225,235,245;
+  --md-sys-color-surface-container-low: #e1ebf5;
+  --md-sys-color-surface-container-rgb: 218,231,243;
+  --md-sys-color-surface-container: #dae7f3;
+  --md-sys-color-surface-container-high-rgb: 211,226,240;
+  --md-sys-color-surface-container-high: #d3e2f0;
+  --md-sys-color-surface-container-highest-rgb: 204,222,237;
+  --md-sys-color-surface-container-highest: #ccdeed;
+  --md-sys-color-surface-1-rgb: 225,235,245;
+  --md-sys-color-surface-1: #e1ebf5;
+  --md-sys-color-surface-2-rgb: 218,231,243;
+  --md-sys-color-surface-2: #dae7f3;
+  --md-sys-color-surface-3-rgb: 211,226,240;
+  --md-sys-color-surface-3: #d3e2f0;
+  --md-sys-color-surface-4-rgb: 204,222,237;
+  --md-sys-color-surface-4: #ccdeed;
+  --md-sys-color-surface-5-rgb: 197,218,234;
+  --md-sys-color-surface-5: #c5daea;
+}
+
+:root.dark[data-contrast="medium"] {
+  --md-sys-color-surface-dim: #242a30;
+  --md-sys-color-surface-variant-rgb: 41,47,55;
+  --md-sys-color-surface-variant: #292f37;
+  --md-sys-color-surface-container-low-rgb: 36,42,48;
+  --md-sys-color-surface-container-low: #242a30;
+  --md-sys-color-surface-container-rgb: 41,47,55;
+  --md-sys-color-surface-container: #292f37;
+  --md-sys-color-surface-container-high-rgb: 47,55,64;
+  --md-sys-color-surface-container-high: #2f3740;
+  --md-sys-color-surface-container-highest-rgb: 52,61,71;
+  --md-sys-color-surface-container-highest: #343d47;
+  --md-sys-color-surface-1-rgb: 36,42,48;
+  --md-sys-color-surface-1: #242a30;
+  --md-sys-color-surface-2-rgb: 41,47,55;
+  --md-sys-color-surface-2: #292f37;
+  --md-sys-color-surface-3-rgb: 47,55,64;
+  --md-sys-color-surface-3: #2f3740;
+  --md-sys-color-surface-4-rgb: 52,61,71;
+  --md-sys-color-surface-4: #343d47;
+  --md-sys-color-surface-5-rgb: 57,67,78;
+  --md-sys-color-surface-5: #39434e;
+}
+
+:root.dark[data-contrast="high"] {
+  --md-sys-color-surface-dim: #292f37;
+  --md-sys-color-surface-variant-rgb: 47,55,64;
+  --md-sys-color-surface-variant: #2f3740;
+  --md-sys-color-surface-container-low-rgb: 41,47,55;
+  --md-sys-color-surface-container-low: #292f37;
+  --md-sys-color-surface-container-rgb: 47,55,64;
+  --md-sys-color-surface-container: #2f3740;
+  --md-sys-color-surface-container-high-rgb: 53,63,74;
+  --md-sys-color-surface-container-high: #353f4a;
+  --md-sys-color-surface-container-highest-rgb: 59,70,82;
+  --md-sys-color-surface-container-highest: #3b4652;
+  --md-sys-color-surface-1-rgb: 41,47,55;
+  --md-sys-color-surface-1: #292f37;
+  --md-sys-color-surface-2-rgb: 47,55,64;
+  --md-sys-color-surface-2: #2f3740;
+  --md-sys-color-surface-3-rgb: 53,63,74;
+  --md-sys-color-surface-3: #353f4a;
+  --md-sys-color-surface-4-rgb: 59,70,82;
+  --md-sys-color-surface-4: #3b4652;
+  --md-sys-color-surface-5-rgb: 64,76,89;
+  --md-sys-color-surface-5: #404c59;
 }
 
 /* =========================================================

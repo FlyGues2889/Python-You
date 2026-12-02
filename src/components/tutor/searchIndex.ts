@@ -6,9 +6,19 @@
 //   1) 名称在首列（如 `split(sep)`、`json.loads(s)`、`-c cmd`）；
 //   2) 首列是中文分类、第二列是逗号分隔的名称清单（如内建函数表的「数值计算 | abs, divmod, …」），
 //      这时把清单拆成多个条目，说明取最后一列。
-import { TUTORIAL_SERIES, type TutorialTopic } from './tutorialData';
+import { getTutorialSeries, type TutorialTopic } from './tutorialData';
+import { pluginRevision } from '../../utils/pluginManager';
 
 export type ApiKind = 'function' | 'method' | 'module' | 'keyword' | 'exception' | 'command' | 'api';
+
+/** 打开主题时要定位的位置：没带下标就只打开文章 */
+export interface TopicTarget {
+  topicId: string;
+  /** 命中小节在 content.sections 里的下标 */
+  sectionIndex?: number;
+  /** 命中表格行在小节 table.rows 里的下标 */
+  rowIndex?: number;
+}
 
 export interface ApiEntry {
   name: string;
@@ -18,6 +28,8 @@ export interface ApiEntry {
   topicId: string;
   topicTitle: string;
   seriesTitle: string;
+  sectionIndex: number;
+  rowIndex: number;
 }
 
 export interface TopicEntry {
@@ -45,6 +57,9 @@ const kindFromHeader = (header: string): ApiKind => {
   return 'api';
 };
 
+// 表格单元格可能带行内代码反引号（`split(sep)`）：索引与展示都按纯文本处理
+const stripInlineCode = (s: string) => s.replace(/`/g, '').trim();
+
 // 名称候选：ASCII 标识符 / 签名 / 命令行开关样式，且不含中文（中文首列是分类，不是名称）
 const NAME_LIKE = /^[\w.[\](){}'"<>=+\-*/%:,!?|&^~@ ]{1,42}$/;
 const looksLikeName = (s: string) => NAME_LIKE.test(s) && /[A-Za-z_]/.test(s) && !/[一-鿿]/.test(s);
@@ -69,7 +84,14 @@ const buildIndex = (): Index => {
   const topics: TopicEntry[] = [];
   const seen = new Set<string>();
 
-  const addApi = (name: string, kind: ApiKind, detail: string, topic: TopicEntry) => {
+  const addApi = (
+    name: string,
+    kind: ApiKind,
+    detail: string,
+    topic: TopicEntry,
+    sectionIndex: number,
+    rowIndex: number,
+  ) => {
     const key = topic.topicId + '|' + name.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
@@ -80,10 +102,12 @@ const buildIndex = (): Index => {
       topicId: topic.topicId,
       topicTitle: topic.title,
       seriesTitle: topic.seriesTitle,
+      sectionIndex,
+      rowIndex,
     });
   };
 
-  for (const series of TUTORIAL_SERIES) {
+  for (const series of getTutorialSeries()) {
     for (const stage of series.stages) {
       const topicList: TutorialTopic[] = [...(stage.topics || [])];
       for (const sub of stage.subcategories || []) topicList.push(...sub.topics);
@@ -98,29 +122,40 @@ const buildIndex = (): Index => {
         };
         topics.push(entry);
 
-        for (const section of topic.content.sections) {
+        topic.content.sections.forEach((section, sectionIndex) => {
           const table = section.table;
-          if (!table || table.rows.length === 0) continue;
+          if (!table || table.rows.length === 0) return;
           const kind = kindFromHeader(table.headers[0] || '');
-          for (const row of table.rows) {
-            const first = (row[0] || '').trim();
-            const detail = (row[row.length - 1] || '').trim();
+          table.rows.forEach((row, rowIndex) => {
+            const first = stripInlineCode(row[0] || '');
+            const detail = stripInlineCode(row[row.length - 1] || '');
             if (looksLikeName(first)) {
-              addApi(first, kind, detail, entry);
-              continue;
+              addApi(first, kind, detail, entry, sectionIndex, rowIndex);
+              return;
             }
             // 中文分类 + 逗号分隔名称清单（内建函数 / 关键字这类表）
-            const tokens = splitNameList((row[1] || '').trim());
-            for (const token of tokens) addApi(token, kind, detail, entry);
-          }
-        }
+            const tokens = splitNameList(stripInlineCode(row[1] || ''));
+            for (const token of tokens) addApi(token, kind, detail, entry, sectionIndex, rowIndex);
+          });
+        });
       }
     }
   }
   return { apis, topics };
 };
 
-const INDEX = buildIndex();
+// 插件教程随插件启停变化：按 pluginRevision 懒重建，避免模块加载时把插件教程漏在索引外
+let cachedIndex: Index | null = null;
+let cachedRevision = -1;
+
+const getIndex = (): Index => {
+  const revision = pluginRevision.value;
+  if (!cachedIndex || cachedRevision !== revision) {
+    cachedIndex = buildIndex();
+    cachedRevision = revision;
+  }
+  return cachedIndex;
+};
 
 /** 名称命中：完全相等 → 前缀 → 包含，越靠前越优先；再短的优先 */
 const nameScore = (name: string, q: string): number => {
@@ -135,14 +170,15 @@ export const searchTutor = (query: string, limit = 80): SearchResults => {
   const q = query.trim().toLowerCase();
   if (!q) return { topics: [], apis: [], total: 0 };
 
-  const apis = INDEX.apis
+  const index = getIndex();
+  const apis = index.apis
     .map((e) => ({ e, score: nameScore(e.name, q) }))
     .filter((x) => x.score >= 0)
     .sort((a, b) => a.score - b.score || a.e.name.length - b.e.name.length)
     .slice(0, limit)
     .map((x) => x.e);
 
-  const topics = INDEX.topics
+  const topics = index.topics
     .map((t) => {
       const title = t.title.toLowerCase();
       let score = title.includes(q) ? (title.startsWith(q) ? 0 : 1) : -1;
@@ -162,4 +198,7 @@ export const searchTutor = (query: string, limit = 80): SearchResults => {
 };
 
 /** 供调试与验证：索引规模 */
-export const searchIndexSize = () => ({ apis: INDEX.apis.length, topics: INDEX.topics.length });
+export const searchIndexSize = () => {
+  const index = getIndex();
+  return { apis: index.apis.length, topics: index.topics.length };
+};

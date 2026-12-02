@@ -25,7 +25,7 @@ m3e-menu-item {
   --m3e-menu-item-icon-label-space: 0.5rem;
 }
 
-/* 列表项（m3e-list-item）的 leading 图标插槽：统一图标字号（--text-size-sm）；
+/* 列表项（m3e-list-item）的 leading 图标插槽：统一图标字号（--text-size-l）；
    slot 内容位于 document 树，全局规则可直接命中 */
 m3e-list-item [slot="leading"] {
   font-size: var(--text-size-l);
@@ -114,4 +114,8 @@ m3e-option-panel {
 
 .density-3 {
   --md-sys-density-scale: -3;
+}
+
+.density-2 {
+  --md-sys-density-scale: -2;
 }

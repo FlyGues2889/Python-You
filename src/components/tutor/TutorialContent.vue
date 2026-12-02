@@ -10,6 +10,7 @@ import { hljs } from '../../utils/highlightSetup';
 import { getWordAt, getUsage } from '../../utils/pythonCompletions';
 import CodeUsageTooltip from '../CodeUsageTooltip.vue';
 import TutorialFormattedText from './TutorialFormattedText.vue';
+import type { TopicTarget } from './searchIndex';
 
 const props = defineProps<{
   topic: TutorialTopic;
@@ -19,6 +20,10 @@ const props = defineProps<{
   seriesTitle?: string;
   /** 已解析的代码主题（跟随设置；由 TutorialView 透传） */
   codeTheme?: string;
+  /** 搜索结果定位：打开文章后滚动到命中的小节 / 表格行 */
+  searchTarget?: (TopicTarget & { nonce: number }) | null;
+  /** 从测验里搜索跳到文章时记下的原测验；非空时文章顶部显示「返回测验」 */
+  returnToQuizTopicId?: string;
 }>();
 
 // 代码块配色跟随设置里的代码主题：主题类挂在块上，底色/前景/词法色由 theme.css 的 .theme-* 提供
@@ -39,6 +44,7 @@ const emit = defineEmits<{
   (e: 'load-code-to-editor', payload: { code: string; topicId: string; topicTitle: string }): void;
   (e: 'toggle-completed'): void;
   (e: 'open-quiz'): void;
+  (e: 'return-to-quiz'): void;
   (e: 'contextmenu-tutorial', event: MouseEvent): void;
 }>();
 
@@ -76,10 +82,35 @@ const updateTocVisibility = () => {
   }
 };
 
+// 阅读时间：正文按 300 字/分钟，代码每行、表格每行、每个有标题的小节
+// 各加 5 秒理解时间；只统计正文里真正会渲染出来的内容
+const countCodeLines = (code: string) => code.split('\n').filter(line => line.trim()).length;
+
 const readingTime = computed(() => {
-  const text = (props.topic.content.overview || '') +
-    props.topic.content.sections.map(s => (s.heading || '') + (s.text || '')).join('');
-  return Math.max(1, Math.ceil(text.length / 400));
+  const content = props.topic.content;
+  let chars = (props.topic.summary || '').length + (content.overview || '').length;
+  let codeLines = 0;
+  let tableRows = 0;
+  let sectionCount = 0;
+
+  for (const section of content.sections) {
+    chars += (section.heading || '').length + (section.text || '').length + (section.notes || '').length;
+    for (const callout of section.callouts || []) {
+      chars += (callout.label || '').length + callout.content.length;
+    }
+    if (section.table) {
+      chars += section.table.headers.join('').length + section.table.rows.flat().join('').length;
+      tableRows += section.table.rows.length;
+    }
+    if (section.code) codeLines += countCodeLines(section.code);
+    if (section.heading) sectionCount++;
+  }
+
+  chars += (content.takeaways || []).join('').length + (content.tips || []).join('').length;
+  if (content.codeExample) codeLines += countCodeLines(content.codeExample);
+
+  const minutes = chars / 300 + (codeLines + tableRows + sectionCount) * 5 / 60;
+  return Math.max(1, Math.ceil(minutes));
 });
 
 // 参考手册（Python 参考手册阶段）：只有正文与表格，不出小节标题、不显示目录侧栏
@@ -121,6 +152,11 @@ const handleScroll = () => {
 const restoreOrResetScroll = (isTopicChanged: boolean) => {
   // 等滚动容器就绪：既等 Vue 渲染完新内容，也等 shadow 内容器渲染完成
   whenPaneScroller(contentViewRef.value, (sc) => {
+    // 搜索结果指定了小节 / 行：优先定位过去，不恢复上次阅读位置
+    if (props.searchTarget && props.searchTarget.topicId === props.topic.id) {
+      revealSearchTarget();
+      return;
+    }
     if (isTopicChanged) {
       sc.scrollTop = 0;
       return;
@@ -128,6 +164,54 @@ const restoreOrResetScroll = (isTopicChanged: boolean) => {
     const saved = safeStorage.getItem(scrollKeyOf(props.topic.id));
     sc.scrollTop = saved === null ? 0 : parseFloat(saved) || 0;
   });
+};
+
+/* ==================== 搜索结果定位 ====================
+   API 条目来自文章里的表格，索引带上了小节与行下标：
+   打开文章后滚动到对应表格行并短暂高亮；行缺失时退回整个小节。 */
+let revealToken = 0;
+let targetHighlightTimer: number | null = null;
+
+const targetElementId = (target: TopicTarget): string | null => {
+  if (target.sectionIndex === undefined) return null;
+  if (target.rowIndex !== undefined) {
+    return `api-${props.topic.id}-${target.sectionIndex}-${target.rowIndex}`;
+  }
+  return `section-${props.topic.id}-${target.sectionIndex}`;
+};
+
+const revealSearchTarget = () => {
+  const target = props.searchTarget;
+  if (!target || target.topicId !== props.topic.id) return;
+  const token = ++revealToken;
+  const id = targetElementId(target);
+  if (!id) return;
+
+  // 内容刚挂载时滚动容器和表格可能还没渲染完，按帧重试一小段时间
+  const attempt = (left: number) => {
+    if (token !== revealToken) return;
+    const el = contentViewRef.value?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+    const sc = paneScroller(contentViewRef.value);
+    if (el && sc && el.getBoundingClientRect().height > 0) {
+      // 直接改 shadow 内滚动容器的 scrollTop：比 scrollIntoView 更可控，
+      // 也能跨过 light DOM / shadow DOM 的边界（WebView2 下同样可靠）
+      const delta = el.getBoundingClientRect().top - sc.getBoundingClientRect().top - 24;
+      if (Math.abs(delta) > 1) {
+        sc.scrollTop = Math.max(0, sc.scrollTop + delta);
+      }
+      document.querySelectorAll('.is-search-target').forEach(node => node.classList.remove('is-search-target'));
+      void el.offsetWidth; // 强制回流：连续点同一行时也要重新触发闪烁
+      el.classList.add('is-search-target');
+      if (targetHighlightTimer !== null) window.clearTimeout(targetHighlightTimer);
+      targetHighlightTimer = window.setTimeout(() => {
+        el.classList.remove('is-search-target');
+        targetHighlightTimer = null;
+      }, 2400);
+      return;
+    }
+    if (left > 0) requestAnimationFrame(() => attempt(left - 1));
+  };
+  attempt(120);
 };
 
 // m3e-toc 通过 for="tutorial-article" 把 host 当作滚动容器（control）：
@@ -176,6 +260,11 @@ onUnmounted(() => {
   stopWatchScroll = null;
   tocResizeObserver?.disconnect();
   tocResizeObserver = null;
+  revealToken++;
+  if (targetHighlightTimer !== null) {
+    window.clearTimeout(targetHighlightTimer);
+    targetHighlightTimer = null;
+  }
 });
 
 watch(() => props.topic?.id, (newId, oldId) => {
@@ -183,6 +272,13 @@ watch(() => props.topic?.id, (newId, oldId) => {
   // 先记下上一篇读到哪儿（watch 在 DOM 更新前触发，此时读到的还是旧内容的位置）
   if (oldId) saveScroll(oldId);
   restoreOrResetScroll(true);
+});
+
+// 同一篇文章里再次点搜索命中项（主题 id 不变、nonce 变）：重新定位
+watch(() => props.searchTarget?.nonce, () => {
+  if (props.searchTarget && props.searchTarget.topicId === props.topic.id) {
+    revealSearchTarget();
+  }
 });
 
 const highlightPython = (code: string) => {
@@ -335,6 +431,16 @@ const onCodeHover = (e: MouseEvent) => {
           </m3e-breadcrumb>
         </div>
 
+        <!-- 从测验里搜索跳到文章：保留回测验的入口，不把做到一半的测验丢掉 -->
+        <div v-if="returnToQuizTopicId" class="quiz-return-bar">
+          <span class="material-symbols-rounded quiz-return-icon">fact_check</span>
+          <span class="quiz-return-text">{{ t('returnToQuizHint') }}</span>
+          <m3e-button variant="tonal" size="small" @click="emit('return-to-quiz')">
+            <span slot="icon" class="material-symbols-rounded">arrow_back</span>
+            {{ t('returnToQuiz') }}
+          </m3e-button>
+        </div>
+
         <!-- Meta Info Bar -->
         <div class="meta-info-bar">
           <span class="meta-item">
@@ -405,7 +511,8 @@ const onCodeHover = (e: MouseEvent) => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(row, rIdx) in section.table.rows" :key="rIdx">
+                <tr v-for="(row, rIdx) in section.table.rows" :key="rIdx"
+                  :id="`api-${topic.id}-${idx}-${rIdx}`">
                   <td v-for="(cell, cIdx) in row" :key="cIdx">
                     <TutorialFormattedText :text="cell" />
                   </td>
@@ -538,9 +645,10 @@ const onCodeHover = (e: MouseEvent) => {
   /* 外边距留在 host 上（露出的空隙由父级 --surface-color 填充）；
      背景/圆角/内边距由 m3e-content-pane 的 shadow 内元素绘制，经变量控制
      （padding 单值，右端自动扣除滚动条宽度） */
-  /* 与学习首页/测验页同一套：0 12px 12px + --bg-color + 1rem 圆角。
-     三处边距不一致时，页面之间来回切会看到纸面大小跳一下 */
-  margin: 0 12px 12px;
+  /* 与学习首页/测验页同一套：0 12px 0 + --bg-color + 1rem 圆角。
+     三处边距不一致时，页面之间来回切会看到纸面大小跳一下；
+     底部由状态栏收边，不再保留 12px 底边距。 */
+  margin: 0 12px 0;
   --m3e-content-pane-container-padding: 32px;
   --m3e-content-pane-container-shape: 1rem;
   --m3e-content-pane-container-color: var(--bg-color);
@@ -584,6 +692,31 @@ m3e-breadcrumb {
   --m3e-breadcrumb-item-container-height: 32px;
 }
 
+/* 测验未结束时的返回提示：与正文卡片同一套描边和圆角 */
+.quiz-return-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--secondary) 18%, transparent);
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--secondary-container) 45%, transparent);
+}
+
+.quiz-return-icon {
+  font-size: 1.125rem;
+  color: var(--secondary);
+  flex-shrink: 0;
+}
+
+.quiz-return-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
 .article-title {
   font-size: 2rem;
   font-weight: 800;
@@ -607,6 +740,40 @@ m3e-breadcrumb {
 .section-block {
   margin-bottom: 36px;
   padding-top: 20px;
+  /* 搜索结果滚动定位的目标留白（与 TOC 一致） */
+  scroll-margin-top: 24px;
+}
+
+/* 搜索命中的小节 / 表格行闪烁几次，帮助确认落点 */
+.section-block.is-search-target {
+  border-radius: 12px;
+  animation: section-target-blink 0.5s ease-in-out 4;
+}
+
+.md3-tutorial-table tr {
+  scroll-margin-top: 24px;
+}
+
+.md3-tutorial-table tr.is-search-target td {
+  animation: row-target-blink 0.5s ease-in-out 4;
+}
+
+@keyframes section-target-blink {
+  0%, 100% {
+    background-color: transparent;
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+  }
+}
+
+@keyframes row-target-blink {
+  0%, 100% {
+    background-color: transparent;
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--primary) 28%, transparent);
+  }
 }
 
 .section-heading {

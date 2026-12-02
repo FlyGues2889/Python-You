@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { getTutorialSeries, type TutorialSeries, type TutorialTopic } from './tutorialData';
+import { getSeriesById, getTutorialSeries, type TutorialSeries, type TutorialTopic } from './tutorialData';
 import { getTopicQuizScore, getTopicQuiz } from './quizData';
 import { useI18n } from '../../utils/i18n';
+import { safeStorage } from '../../utils/storage';
 import TutorSearchResults from './TutorSearchResults.vue';
+import TutorialFormattedText from './TutorialFormattedText.vue';
+import type { TopicTarget } from './searchIndex';
 
 const props = defineProps<{
   /** 已完成主题 id 集合（由 TutorialView 传入，与目录树的进度同源） */
@@ -13,7 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'open-series', seriesId: string): void;
   (e: 'open-quiz-directory', seriesId: string): void;
-  (e: 'open-topic', topicId: string): void;
+  (e: 'open-topic', target: TopicTarget): void;
 }>();
 
 const { t, tf } = useI18n();
@@ -72,6 +75,23 @@ const quizAverageLabel = (series: TutorialSeries): string => {
 const seriesHasQuiz = (series: TutorialSeries): boolean =>
   topicIdsOf(series).some(id => !!getTopicQuiz(id));
 
+// 「继续上次学习」：最后进入的系列 + 该系列最后读到的文章。
+// 回学习首页会把 TutorialView 的 session.seriesId 清空，所以最后系列单独存一份。
+const LAST_SERIES_KEY = 'python_you_last_series';
+const resume = computed(() => {
+  const seriesId = safeStorage.getItem(LAST_SERIES_KEY);
+  if (!seriesId) return null;
+  const series = getSeriesById(seriesId);
+  if (!series || series.stages.length === 0) return null;
+  const topics = topicsOf(series);
+  const topicId = safeStorage.getItem(`python_you_last_series_topic_${seriesId}`)
+    || safeStorage.getItem('python_you_last_tutorial_topic')
+    || '';
+  const topic = topics.find(t => t.id === topicId) || topics[0];
+  if (!topic) return null;
+  return { seriesId, seriesTitle: series.title, topicTitle: topic.title };
+});
+
 // 有可标完成主题的系列才显示进度条（参考手册整册是查阅材料，标不了完成）
 const seriesCompletable = (series: TutorialSeries): boolean =>
   topicsOf(series).some(topic => topic.kind !== 'reference');
@@ -79,9 +99,9 @@ const seriesCompletable = (series: TutorialSeries): boolean =>
 // 首页搜索：与教程侧栏共用同一个结果视图（同一份索引），点结果直接进对应主题
 const searchQuery = ref('');
 
-const onOpenSearchResult = (topicId: string) => {
+const onOpenSearchResult = (target: TopicTarget) => {
   searchQuery.value = '';
-  emit('open-topic', topicId);
+  emit('open-topic', target);
 };
 </script>
 
@@ -94,6 +114,24 @@ const onOpenSearchResult = (topicId: string) => {
         <h2 class="home-hero-title">{{ t('learnWelcomeTitle') }}</h2>
         <p class="home-hero-text">{{ t('learnWelcomeText') }}</p>
       </header>
+
+      <!-- 继续上次学习：直接回到最后进入的系列与文章 -->
+      <div v-if="resume" class="home-resume">
+        <div class="resume-card">
+          <span class="material-symbols-rounded resume-icon">history</span>
+          <div class="resume-text">
+            <div class="resume-label">{{ t('learnResumeLabel') }}</div>
+            <div class="resume-title">{{ resume.seriesTitle }}</div>
+            <div class="resume-topic">
+              <TutorialFormattedText :text="resume.topicTitle" />
+            </div>
+          </div>
+          <m3e-button variant="tonal" size="small" @click="emit('open-series', resume.seriesId)">
+            {{ t('learnResumeContinue') }}
+            <span slot="trailing-icon" class="material-symbols-rounded">arrow_forward</span>
+          </m3e-button>
+        </div>
+      </div>
 
       <!-- 全站搜索：主题 + 各板块的函数 / 方法 / API（与教程侧栏同一份索引） -->
       <div class="home-search">
@@ -167,7 +205,7 @@ const onOpenSearchResult = (topicId: string) => {
   height: 100%;
   /* 与文章正文/测验页同一套（--bg-color + 1rem + 12px 边距），
      四个页面共用一块阅读区，切页不该跳色跳圆角 */
-  margin: 0 12px 12px;
+  margin: 0 12px 0;
   --m3e-content-pane-container-shape: 1rem;
   --m3e-content-pane-container-color: var(--bg-color);
   --m3e-content-pane-container-padding: 32px;
@@ -212,6 +250,54 @@ const onOpenSearchResult = (topicId: string) => {
 .home-search {
   max-width: 40rem;
   margin: 0 auto 20px;
+}
+
+/* 继续上次：一张与系列卡片同底色的窄条 */
+.home-resume {
+  max-width: 40rem;
+  margin: 0 auto 16px;
+}
+
+.resume-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-color-muted);
+  border-radius: 12px;
+  background-color: var(--surface-color);
+}
+
+.resume-icon {
+  font-size: 1.25rem;
+  color: var(--secondary);
+  flex-shrink: 0;
+}
+
+.resume-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.resume-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  color: var(--text-tertiary);
+}
+
+.resume-title {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-color);
+}
+
+.resume-topic {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .home-search-results {

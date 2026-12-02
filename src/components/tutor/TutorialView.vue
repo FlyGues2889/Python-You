@@ -6,6 +6,7 @@ import QuizDirectory from './QuizDirectory.vue';
 import QuizView from './QuizView.vue';
 import LearningHome from './LearningHome.vue';
 import { type TutorialTopic, type TutorialSeries, getSeriesById, getSeriesByTopicId } from './tutorialData';
+import type { TopicTarget } from './searchIndex';
 import { getTopicQuizScore } from './quizData';
 import { safeStorage } from '../../utils/storage';
 
@@ -27,6 +28,7 @@ type ViewMode = 'article' | 'quiz-directory' | 'quiz';
 // 没有这份记录就会掉回学习首页，把阅读进度丢掉
 const SESSION_KEY = 'python_you_tutorial_session';
 const lastTopicKeyFor = (seriesId: string) => `python_you_last_series_topic_${seriesId}`;
+const LAST_SERIES_KEY = 'python_you_last_series';
 
 interface TutorialSession {
   seriesId: string | null;
@@ -89,6 +91,15 @@ const activeTopicId = ref(
 );
 const isTreeCollapsed = ref(false);
 
+// 搜索结果命中的小节 / 表格行：打开文章后由 TutorialContent 滚动过去。
+// nonce 保证连续点同一条（主题没变）也能重新触发定位。
+const searchTarget = ref<(TopicTarget & { nonce: number }) | null>(null);
+let searchTargetNonce = 0;
+
+// 从测验里搜索跳到文章时记下原来的测验：文章页给出「返回测验」入口，
+// 避免搜一个 API 就把做到一半的测验丢掉。
+const pendingQuizReturn = ref('');
+
 // 系列：null = 学习首页（欢迎 + 系列卡片），选定后进入该系列的文章/测验视图
 const activeSeriesId = ref<string | null>(restoredSeries?.id ?? null);
 const activeSeries = computed(() => getSeriesById(activeSeriesId.value));
@@ -101,10 +112,14 @@ const openSeries = (seriesId: string) => {
   if (!series || series.stages.length === 0) return;
   activeSeriesId.value = seriesId;
   viewMode.value = 'article';
+  searchTarget.value = null;
+  pendingQuizReturn.value = '';
   // 回到该系列上次读到的那篇；第一次进入才从第一篇开始
   const topicId = resumeTopicIdOf(series);
   if (topicId) {
     activeTopicId.value = topicId;
+    safeStorage.setItem('python_you_last_tutorial_topic', topicId);
+    emit('update-active-topic', topicId);
   }
 };
 
@@ -112,14 +127,25 @@ const backToHome = () => {
   activeSeriesId.value = null;
   // 回首页就退出测验视图，否则再次进入系列会先闪一下上次的测验界面
   viewMode.value = 'article';
+  searchTarget.value = null;
+  pendingQuizReturn.value = '';
 };
 
-// 学习首页搜索结果：查到主题所属系列后进入该系列并打开这篇（跨系列搜索用）
-const openTopicFromSearch = (topicId: string) => {
-  const series = getSeriesByTopicId(topicId);
+// 搜索结果：查到主题所属系列后进入该系列并打开这篇（跨系列搜索用）；
+// API 条目还带小节/行下标，正文会滚动到对应表格行
+const openTopicFromSearch = (target: TopicTarget) => {
+  const series = getSeriesByTopicId(target.topicId);
   if (!series) return;
+  // 在测验里搜索：记下正在做的测验，文章页顶部给一个返回入口
+  if (viewMode.value !== 'article' && quizTopicId.value) {
+    pendingQuizReturn.value = quizTopicId.value;
+  }
   activeSeriesId.value = series.id;
-  handleSelectTopic(topicId);
+  handleSelectTopic(target.topicId);
+  // 主题条目只打开文章；API 条目才带小节/行下标，需要定位
+  searchTarget.value = target.sectionIndex === undefined
+    ? null
+    : { ...target, nonce: ++searchTargetNonce };
 };
 
 // 学习首页卡片上的「测验」按钮：先进入该系列，再切到它的测验目录
@@ -127,8 +153,15 @@ const openQuizDirectory = (seriesId: string) => {
   openSeries(seriesId);
   if (activeSeriesId.value !== seriesId) return;
   quizTopicId.value = activeTopicId.value;
+  pendingQuizReturn.value = '';
   viewMode.value = 'quiz-directory';
   refreshQuizStats();
+};
+
+// 侧栏「测验」视图切换：打开当前系列的测验目录
+const openCurrentQuizDirectory = () => {
+  if (!activeSeriesId.value) return;
+  openQuizDirectory(activeSeriesId.value);
 };
 
 const COMPLETED_KEY = 'python_you_completed_topics';
@@ -162,11 +195,15 @@ watch(() => props.activeTopicIdProp, (newVal) => {
 
 // 供外部（编辑器返回）一次性调用：直接打开对应教程的测验界面
 const openQuizExternally = (topicId: string) => {
-  activeTopicId.value = topicId;
   openQuiz(topicId);
 };
 
 defineExpose({ openQuizExternally });
+
+// 记录最后进入的系列：回学习首页后仍能给出「继续上次学习」入口
+watch(activeSeriesId, (seriesId) => {
+  if (seriesId) safeStorage.setItem(LAST_SERIES_KEY, seriesId);
+}, { immediate: true });
 
 watch(activeTopicId, (newTopicId) => {
   if (!newTopicId) return;
@@ -205,6 +242,11 @@ const viewMode = ref<ViewMode>(session.mode);
 const quizTopicId = ref(session.mode === 'article' ? '' : session.topicId);
 const quizRefreshTick = ref(0);
 
+// 离开文章去测验时清掉定位目标：回到文章应恢复阅读位置，而不是再跳一次搜索命中项
+watch(viewMode, (mode) => {
+  if (mode !== 'article') searchTarget.value = null;
+});
+
 // 位置一变就落盘：教程视图被卸载（切 tab）后靠它恢复
 watch([activeSeriesId, viewMode, () => activeTopicId.value, quizTopicId], () => {
   const payload: TutorialSession = {
@@ -235,6 +277,8 @@ const refreshQuizStats = () => {
 };
 
 const handleSelectTopic = (topicId: string) => {
+  // 普通目录/上一节下一节跳转不带定位，清掉上一次搜索留下的小节目标
+  searchTarget.value = null;
   activeTopicId.value = topicId;
   viewMode.value = 'article';
   isTreeCollapsed.value = false;
@@ -243,14 +287,35 @@ const handleSelectTopic = (topicId: string) => {
 };
 
 const openQuiz = (topicId: string) => {
-  quizTopicId.value = topicId;
+  // 测验和所属文章保持同一位置：从测验返回时才知道该回哪一篇
+  if (topicId) {
+    quizTopicId.value = topicId;
+    activeTopicId.value = topicId;
+    safeStorage.setItem('python_you_last_tutorial_topic', topicId);
+    emit('update-active-topic', topicId);
+  }
+  pendingQuizReturn.value = '';
   viewMode.value = 'quiz';
   refreshQuizStats();
 };
 
 const backToArticle = () => {
+  // 从测验 / 测验目录返回时，回到测验所属的那篇文章（而不是进入测验前的那篇）
+  if (quizTopicId.value) {
+    activeTopicId.value = quizTopicId.value;
+    safeStorage.setItem('python_you_last_tutorial_topic', quizTopicId.value);
+    emit('update-active-topic', quizTopicId.value);
+  }
   viewMode.value = 'article';
   refreshQuizStats();
+};
+
+// 文章页「返回测验」：回到搜索前正在做的那道测验
+const resumeQuiz = () => {
+  const topicId = pendingQuizReturn.value;
+  if (!topicId) return;
+  pendingQuizReturn.value = '';
+  openQuiz(topicId);
 };
 
 const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: string; isQuiz?: boolean; questionId?: string; expectedOutput?: string }) => {
@@ -271,17 +336,20 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
 
     <template v-else>
       <!-- Left Tree Navigation -->
-      <!-- 做题时侧栏换成该系列的测验目录，方便直接换题 -->
+      <!-- 文章与测验共用同一栏：顶部切换视图，不再整栏替换；做题时侧栏列出本系列的测验 -->
       <TutorialTree
-        :active-topic-id="viewMode === 'quiz' ? quizTopicId : activeTopicId"
+        :active-topic-id="viewMode === 'article' ? activeTopicId : quizTopicId"
         :collapsed="isTreeCollapsed"
         :completed-topics="completedTopics"
         :quiz-stats="quizStats"
         :stages="seriesStages"
-        :series-title="seriesTitle"
-        :mode="viewMode === 'quiz' ? 'quiz' : 'article'"
+        :series-id="activeSeriesId || ''"
+        :mode="viewMode === 'article' ? 'article' : 'quiz'"
         @select-topic="handleSelectTopic"
+        @open-topic="openTopicFromSearch"
         @open-quiz="openQuiz"
+        @open-quiz-directory="openCurrentQuizDirectory"
+        @select-series="openSeries"
         @toggle-collapse="isTreeCollapsed = !isTreeCollapsed"
         @back-to-tutorial="backToArticle"
       />
@@ -294,10 +362,13 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
         :stages="seriesStages"
         :series-title="seriesTitle"
         :code-theme="codeTheme"
+        :search-target="searchTarget"
+        :return-to-quiz-topic-id="pendingQuizReturn"
         @select-topic="handleSelectTopic"
         @load-code-to-editor="handleLoadCode"
         @toggle-completed="toggleCompleted(activeTopicId)"
         @open-quiz="openQuiz(activeTopicId)"
+        @return-to-quiz="resumeQuiz"
         @contextmenu-tutorial="e => emit('contextmenu-tutorial', e)"
         @back-to-home="backToHome"
       />
@@ -307,6 +378,7 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
         v-else-if="viewMode === 'quiz-directory'"
         :stages="seriesStages"
         :series-title="seriesTitle"
+        :series-id="activeSeriesId || ''"
         :active-topic-id="quizTopicId"
         @open-quiz="openQuiz"
         @back-to-tutorial="backToArticle"
@@ -331,11 +403,7 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
 
 <style scoped>
 .tutorial-main-view {
-  /* 与各面板的 margin-bottom(12px) 对齐：面板 height:100% + margin 12px 会超出容器
-     内容盒，容器是 overflow:hidden 但仍可被脚本滚动 —— 一旦有 scrollIntoView
-     之类的调用落上来，整块视图就被顶上去、面板上圆角被裁掉（表现为圆角越点越小）。
-     padding 正好等于 margin 时不会产生可滚动溢出。 */
-  padding-bottom: 12px;
+  /* 底部由状态栏收边，各面板不再保留 12px 底边距；右侧 12px 外边距由面板各自保留 */
   display: flex;
   width: 100%;
   height: 100%;

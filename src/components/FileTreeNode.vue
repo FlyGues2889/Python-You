@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { FSItem } from '../types';
 import { useI18n } from '../utils/i18n';
+import { nativeApi } from '../utils/native';
 import { vAutofocus, isOverlayCloseBlur, focusInlineInput } from '../utils/inlineEdit';
 import MD3IconButton from './selfComponents/iconButton.vue';
 
 const props = defineProps<{
   item: FSItem;
   activeFileId: string | null;
-  depth?: number;
   editingItemId?: string | null;
   creatingParentId?: string | null;
   creatingIsFolder?: boolean;
@@ -32,6 +32,9 @@ const emit = defineEmits<{
 }>();
 
 const isHovered = ref(false);
+const childrenRef = ref<HTMLElement | null>(null);
+// 导出到本地依赖浏览器下载；桌面端已有原生保存路径，入口不展示
+const isBrowserMode = computed(() => !nativeApi.available());
 const editingName = ref(props.item.name);
 const newChildName = ref('');
 
@@ -61,12 +64,6 @@ const getFileIcon = (name: string, isFolder: boolean) => {
   return 'text_snippet';
 };
 
-const getFileIconColor = (name: string, isFolder: boolean, isActive: boolean) => {
-  if (isActive && !isFolder) return 'var(--on-secondary-container)';
-  if (isFolder) return 'var(--secondary)';
-  return 'var(--text-tertiary)';
-};
-
 const handleClick = () => {
   if (props.editingItemId === props.item.id) return;
   if (props.item.isFolder) {
@@ -76,14 +73,19 @@ const handleClick = () => {
   }
 };
 
-// 键盘可达（无障碍）：行获得焦点时 Enter/Space 触发与点击相同的操作；
-// 忽略来自内部输入框/操作按钮的按键（冒泡时 target 不同）
-const handleKeydown = (e: KeyboardEvent) => {
-  if (e.target !== e.currentTarget) return;
-  if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault();
-    handleClick();
-  }
+// 展开状态由父级数据控制；组件内部先切换了 open，事件回来时只有和 prop 不一致才同步，
+// 避免父级程序化展开（搜索/定位/新建）时被当成一次用户点击再翻回去。
+const onFolderOpening = () => {
+  if (props.item.isOpen !== true) emit('toggle-folder', props.item);
+};
+
+const onFolderClosing = () => {
+  if (props.item.isOpen !== false) emit('toggle-folder', props.item);
+};
+
+// 悬停只针对文件夹自己的表头：指针进入子项区域时隐藏父级操作按钮
+const onItemMouseOver = (e: MouseEvent) => {
+  isHovered.value = !childrenRef.value?.contains(e.target as Node);
 };
 
 const saveRename = () => {
@@ -133,275 +135,206 @@ const cancelInline = () => {
 </script>
 
 <template>
-  <div class="tree-node-wrapper">
-    <!-- Single Node Item -->
-    <div
-      class="tree-node-item"
-      role="button"
-      tabindex="0"
-      :class="{
-        'is-active': activeFileId === item.id && !item.isFolder,
-        'is-folder': item.isFolder,
-        'is-editing': editingItemId === item.id
-      }"
-      :style="{ paddingLeft: `${(depth || 0) * 16 + 12}px` }"
-      @click="handleClick"
-      @keydown="handleKeydown"
-      @contextmenu.prevent="e => emit('contextmenu-item', e, item)"
-      @mouseenter="isHovered = true"
-      @mouseleave="isHovered = false"
-    >
-      <!-- Expand/Collapse arrow for folder -->
-      <span
-        v-if="item.isFolder"
-        class="material-symbols-rounded folder-arrow"
-        :class="{ 'is-open': item.isOpen }"
-      >
-        chevron_right
-      </span>
-      <span v-else class="node-spacer"></span>
+  <!-- Folder：可展开列表项，子项放在 items 槽里 -->
+  <m3e-expandable-list-item
+    v-if="item.isFolder"
+    class="tree-item tree-folder-item"
+    :open="item.isOpen"
+    @opening="onFolderOpening"
+    @closing="onFolderClosing"
+    @mouseover="onItemMouseOver"
+    @mouseleave="isHovered = false"
+    @contextmenu.prevent.stop="e => emit('contextmenu-item', e, item)"
+  >
+    <span slot="leading" class="material-symbols-rounded-fill">{{ item.isOpen ? 'folder_open' : 'folder' }}</span>
 
-      <!-- File / Folder Icon -->
-      <span
-        :class="[
-          activeFileId === item.id && !item.isFolder ? 'material-symbols-rounded-fill' : 'material-symbols-rounded',
-          'node-icon'
-        ]"
-        :style="{ color: getFileIconColor(item.name, item.isFolder, activeFileId === item.id) }"
-      >
-        {{ item.isFolder ? (item.isOpen ? 'folder_open' : 'folder') : getFileIcon(item.name, false) }}
-      </span>
+    <input
+      v-if="editingItemId === item.id"
+      v-autofocus
+      v-model="editingName"
+      type="text"
+      class="node-inline-input"
+      @keyup.enter="saveRename"
+      @keyup.esc="cancelInline"
+      @blur="onRenameBlur"
+      @click.stop
+      @mousedown.stop
+      @keydown.stop
+    />
+    <span v-else class="node-name" :title="item.path">{{ item.name }}</span>
 
-      <!-- Inline Name Edit Input OR Label -->
-      <input
-        v-if="editingItemId === item.id"
-        v-autofocus
-        v-model="editingName"
-        type="text"
-        class="node-inline-input"
-        @keyup.enter="saveRename"
-        @keyup.esc="cancelInline"
-        @blur="onRenameBlur"
-        @click.stop
-      />
-      <span v-else class="node-name" :title="item.path">{{ item.name }}</span>
-
-      <!-- Action Buttons on Hover -->
-      <div v-if="isHovered && editingItemId !== item.id" class="node-actions" @click.stop>
-        <!-- Run button for Python files -->
-        <MD3IconButton
-          v-if="!item.isFolder && item.name.endsWith('.py')"
-          variant="standard"
-          size="SM"
-          icon="play_arrow"
-          color="primary"
-          :title="t('runScriptTooltip')"
-          @click="emit('run-file', item)"
-        />
-
-        <!-- New File inside folder -->
-        <MD3IconButton
-          v-if="item.isFolder"
-          variant="standard"
-          size="SM"
-          icon="note_add"
-          :title="t('newFileTooltip')"
-          @click="emit('start-create-file', item.id)"
-        />
-
-        <!-- New Folder inside folder -->
-        <MD3IconButton
-          v-if="item.isFolder"
-          variant="standard"
-          size="SM"
-          icon="create_new_folder"
-          :title="t('newFolderTooltip')"
-          @click="emit('start-create-folder', item.id)"
-        />
-
-        <!-- Rename -->
-        <MD3IconButton
-          variant="standard"
-          size="SM"
-          icon="edit"
-          :title="t('rename')"
-          @click="emit('start-rename', item)"
-        />
-
-        <!-- Download -->
-        <MD3IconButton
-          v-if="!item.isFolder"
-          variant="standard"
-          size="SM"
-          icon="download"
-          :title="t('downloadExport')"
-          @click="emit('download-file', item)"
-        />
-
-        <!-- Delete -->
-        <MD3IconButton
-          variant="standard"
-          size="SM"
-          icon="delete"
-          color="error"
-          :title="t('delete')"
-          @click="emit('delete-item', item)"
-        />
-      </div>
+    <!-- Action Buttons on Hover -->
+    <div v-if="isHovered && editingItemId !== item.id" class="node-actions" @click.stop
+      @mousedown.stop @pointerdown.stop>
+      <MD3IconButton variant="standard" size="SM" icon="note_add" :title="t('newFileTooltip')"
+        @click="emit('start-create-file', item.id)" />
+      <MD3IconButton variant="standard" size="SM" icon="create_new_folder" :title="t('newFolderTooltip')"
+        @click="emit('start-create-folder', item.id)" />
+      <MD3IconButton variant="standard" size="SM" icon="edit" :title="t('rename')"
+        @click="emit('start-rename', item)" />
+      <MD3IconButton variant="standard" size="SM" icon="delete" color="error" :title="t('delete')"
+        @click="emit('delete-item', item)" />
     </div>
 
     <!-- Recursive Children for Folders -->
-    <Transition name="expand">
-      <div v-if="item.isFolder && item.isOpen" class="tree-node-children">
-        <!-- Inline Create Row inside this folder -->
-        <div
-          v-if="creatingParentId === item.id"
-          class="tree-node-item"
-          :style="{ paddingLeft: `${((depth || 0) + 1) * 16 + 12}px` }"
-        >
-          <span class="node-spacer"></span>
-          <span
-            class="material-symbols-rounded node-icon"
-            :style="{ color: creatingIsFolder ? 'var(--accent-amber-text)' : 'var(--text-secondary)' }"
-          >
-            {{ creatingIsFolder ? 'folder' : 'code_blocks' }}
-          </span>
-          <input
-            v-autofocus
-            v-model="newChildName"
-            type="text"
-            class="node-inline-input"
-            :placeholder="creatingIsFolder ? t('folderNamePlaceholder') : t('fileNamePlaceholder')"
-            @keyup.enter="saveCreateChild"
-            @keyup.esc="cancelInline"
-            @blur="onCreateChildBlur"
-            @click.stop
-          />
-        </div>
-
-        <FileTreeNode
-          v-for="child in item.children"
-          :key="child.id"
-          :item="child"
-          :active-file-id="activeFileId"
-          :depth="(depth || 0) + 1"
-          :editing-item-id="editingItemId"
-          :creating-parent-id="creatingParentId"
-          :creating-is-folder="creatingIsFolder"
-          @select-file="f => emit('select-file', f)"
-          @toggle-folder="f => emit('toggle-folder', f)"
-          @start-create-file="p => emit('start-create-file', p)"
-          @start-create-folder="p => emit('start-create-folder', p)"
-          @start-rename="f => emit('start-rename', f)"
-          @confirm-create="(p, n, isF) => emit('confirm-create', p, n, isF)"
-          @confirm-rename="(f, n) => emit('confirm-rename', f, n)"
-          @cancel-inline="emit('cancel-inline')"
-          @delete-item="f => emit('delete-item', f)"
-          @run-file="f => emit('run-file', f)"
-          @download-file="f => emit('download-file', f)"
-          @contextmenu-item="(e, f) => emit('contextmenu-item', e, f)"
+    <div ref="childrenRef" slot="items" class="tree-children">
+      <!-- Inline Create Row inside this folder -->
+      <m3e-list-item v-if="creatingParentId === item.id" class="tree-inline-create">
+        <span slot="leading" class="material-symbols-rounded"
+          :style="{ color: creatingIsFolder ? 'var(--accent-amber-text)' : 'var(--text-secondary)' }">{{ creatingIsFolder ? 'folder' : 'code_blocks' }}</span>
+        <input
+          v-autofocus
+          v-model="newChildName"
+          type="text"
+          class="node-inline-input"
+          :placeholder="creatingIsFolder ? t('folderNamePlaceholder') : t('fileNamePlaceholder')"
+          @keyup.enter="saveCreateChild"
+          @keyup.esc="cancelInline"
+          @blur="onCreateChildBlur"
+          @click.stop
+          @mousedown.stop
+          @keydown.stop
         />
-      </div>
-    </Transition>
-  </div>
+      </m3e-list-item>
+
+      <FileTreeNode
+        v-for="child in item.children"
+        :key="child.id"
+        :item="child"
+        :active-file-id="activeFileId"
+        :editing-item-id="editingItemId"
+        :creating-parent-id="creatingParentId"
+        :creating-is-folder="creatingIsFolder"
+        @select-file="f => emit('select-file', f)"
+        @toggle-folder="f => emit('toggle-folder', f)"
+        @start-create-file="p => emit('start-create-file', p)"
+        @start-create-folder="p => emit('start-create-folder', p)"
+        @start-rename="f => emit('start-rename', f)"
+        @confirm-create="(p, n, isF) => emit('confirm-create', p, n, isF)"
+        @confirm-rename="(f, n) => emit('confirm-rename', f, n)"
+        @cancel-inline="emit('cancel-inline')"
+        @delete-item="f => emit('delete-item', f)"
+        @run-file="f => emit('run-file', f)"
+        @download-file="f => emit('download-file', f)"
+        @contextmenu-item="(e, f) => emit('contextmenu-item', e, f)"
+      />
+    </div>
+  </m3e-expandable-list-item>
+
+  <!-- File：动作列表项；操作按钮悬浮覆盖在行尾，不挤压文件名 -->
+  <m3e-list-action
+    v-else
+    class="tree-item tree-file-item"
+    :class="{ 'is-active': activeFileId === item.id }"
+    @click="handleClick"
+    @mouseover="onItemMouseOver"
+    @mouseleave="isHovered = false"
+    @contextmenu.prevent.stop="e => emit('contextmenu-item', e, item)"
+  >
+    <span slot="leading"
+      :class="activeFileId === item.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">{{ getFileIcon(item.name, false) }}</span>
+
+    <input
+      v-if="editingItemId === item.id"
+      v-autofocus
+      v-model="editingName"
+      type="text"
+      class="node-inline-input"
+      @keyup.enter="saveRename"
+      @keyup.esc="cancelInline"
+      @blur="onRenameBlur"
+      @click.stop
+      @mousedown.stop
+      @keydown.stop
+    />
+    <span v-else class="node-name" :title="item.path">{{ item.name }}</span>
+
+    <div v-if="isHovered && editingItemId !== item.id" class="node-actions node-actions--file"
+      @click.stop @mousedown.stop @pointerdown.stop>
+      <MD3IconButton v-if="item.name.endsWith('.py')" variant="standard" size="SM" icon="play_arrow"
+        color="primary" :title="t('runScriptTooltip')" @click="emit('run-file', item)" />
+      <MD3IconButton variant="standard" size="SM" icon="edit" :title="t('rename')"
+        @click="emit('start-rename', item)" />
+      <MD3IconButton v-if="isBrowserMode" variant="standard" size="SM" icon="download"
+        :title="t('downloadExport')" @click="emit('download-file', item)" />
+      <MD3IconButton variant="standard" size="SM" icon="delete" color="error" :title="t('delete')"
+        @click="emit('delete-item', item)" />
+    </div>
+  </m3e-list-action>
 </template>
 
 <style scoped>
-.tree-node-wrapper {
+.tree-folder-item {
+  --m3e-list-item-leading-color: var(--secondary);
+  --m3e-expandable-list-item-toggle-icon-container-width: 28px;
+  --m3e-expandable-list-item-toggle-icon-size: 18px;
+  --m3e-expandable-list-item-expanded-toggle-icon-container-color: transparent;
+  --m3e-expandable-list-item-expanded-container-color: transparent;
+}
+
+.tree-file-item {
+  --m3e-list-item-leading-color: var(--text-tertiary);
+}
+
+.tree-file-item.is-active {
+  --m3e-list-item-container-color: var(--secondary-container);
+  --_list-item-container-color: var(--secondary-container);
+  --m3e-list-item-label-text-color: var(--on-secondary-container);
+  --m3e-list-item-leading-color: var(--on-secondary-container);
+  --m3e-list-item-container-shape: 16px;
+  --m3e-list-item-hover-container-shape: 16px;
+  --m3e-list-item-focus-container-shape: 16px;
+  --m3e-list-item-font-weight: 600;
+}
+
+.tree-children {
   display: flex;
   flex-direction: column;
-  width: 100%;
-}
-
-.tree-node-item {
-  display: flex;
-  align-items: center;
-  height: 32px;
-  padding-right: 8px;
-  cursor: pointer;
-  border-radius: 4px; /* M3 List：未选中项 ItemContainerExpressiveShape = CornerExtraSmall */
-  /* 预留透明描边：选中态只换 border-color，行内内容不会因多出 1px 边框而位移 */
-  border: 1px solid transparent;
-  margin: 1px 4px;
-  user-select: none;
-  font-size: 0.8125rem;
-  color: var(--text-secondary);
-  transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
-  position: relative;
-}
-
-.tree-node-item:hover {
-  background-color: var(--surface-variant);
-  color: var(--text-color);
-}
-
-/* 选中态按 M3 List 令牌走填色（与教程目录同一套） */
-.tree-node-item.is-active {
-  background-color: var(--secondary-container);
-  color: var(--on-secondary-container);
-  font-weight: 600;
-  border-radius: 16px; /* M3 List：选中项 ItemSelectedContainerShape = CornerLarge */
-}
-
-.tree-node-item.is-editing {
-  background-color: var(--surface-color);
-}
-
-.folder-arrow {
-  font-size: 1.125rem;
-  color: var(--text-tertiary);
-  transition: transform var(--motion-spatial-fast);
-  margin-right: 2px;
-  flex-shrink: 0;
-}
-
-.folder-arrow.is-open {
-  transform: rotate(90deg);
-}
-
-.node-spacer {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-}
-
-.node-icon {
-  font-size: 1.125rem;
-  margin-right: 6px;
-  flex-shrink: 0;
+  /* 每层缩进 24px，与 18px 图标尺寸拉开明显层级差 */
+  padding-left: 24px;
 }
 
 .node-name {
-  flex: 1;
+  width: 100%;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .node-inline-input {
-  flex: 1;
-  /* input 的固有宽度（默认 20 字符）会让「min-width:auto」拒绝收缩，重命名框在深层级
-     或窄面板里顶出可视范围 —— 显式归零让它跟着行宽收缩 */
+  width: 100%;
   min-width: 0;
   height: 26px;
   padding: 0 8px;
   font-size: 0.8125rem;
   font-family: inherit;
   border: 1px solid var(--border-color-muted);
-  border-radius: 8px;
+  border-radius: 999px;
   background-color: var(--surface-variant);
   color: var(--text-color);
   outline: none;
   box-sizing: border-box;
-  margin-right: 4px;
   transition: border-color var(--motion-effects-fast), border-width var(--motion-effects-fast), background-color var(--motion-effects-fast);
 }
 
 .node-inline-input:focus {
   border: 2px solid var(--primary);
-  border-radius: 8px;
   padding: 0 7px;
   background-color: var(--surface-color);
+}
+
+.tree-inline-create {
+  --m3e-list-item-leading-color: var(--text-secondary);
+}
+
+.tree-inline-create [slot="leading"] {
+  font-size: 18px;
+}
+
+.tree-item [slot="leading"].material-symbols-rounded,
+.tree-item [slot="leading"].material-symbols-rounded-fill {
+  color: var(--m3e-list-item-leading-color, currentColor);
 }
 
 .node-actions {
@@ -412,21 +345,13 @@ const cancelInline = () => {
   padding: 2px 4px;
   border-radius: 9999px;
   position: absolute;
-  right: 6px;
+  right: 30px;
   top: 50%;
   transform: translateY(-50%);
+  z-index: 2;
 }
 
-.expand-enter-active,
-.expand-leave-active {
-  transition: max-height var(--motion-spatial-fast), opacity var(--motion-effects-fast);
-  max-height: 500px;
-  overflow: hidden;
-}
-
-.expand-enter-from,
-.expand-leave-to {
-  max-height: 0;
-  opacity: 0;
+.node-actions--file {
+  right: 6px;
 }
 </style>

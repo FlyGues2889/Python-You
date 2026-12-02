@@ -10,12 +10,15 @@ export const stage3: TutorialStage = {
       id: 'p3_ifelse',
       title: '条件判断 if / else',
       stage: 'Python 控制流',
-      summary: '用 if 让程序「看情况办事」，像红绿灯一样分流。',
+      summary: '`if`、`elif`、`else` 的分支结构、条件表达式与模式匹配。',
       content: {
-        overview: '程序经常要「看情况办事」：如果……就……，否则就……。if 就是干这个的。它根据条件是真是假，决定执行哪一段代码，就像红绿灯决定车往哪走。',
+        overview: '条件判断让程序根据表达式的真假选择执行路径。`if` 语句检查一个条件，条件成立时执行对应代码块；`elif` 提供额外分支；`else` 处理所有条件都不成立的情况。多个分支互斥，只有第一个成立的分支会被执行。',
         sections: [
-          { heading: '分支结构完整语法', text: '出门前看天气：如果下雨就带伞，否则就不带。程序里写成：if rain: 带伞，else: 不带。下雨（True）走带伞的分支，没下雨（False）走另一个分支。\n\n• 基础语法：`if 条件:` 满足时执行\n• 多分支：`elif 条件:` 前面都不满足时判断\n• 收尾：`else:` 所有条件都不满足时执行\n• 注意：if/elif/else 是互斥的，只会执行第一个满足的分支',
+          {
+            heading: '基本语法与执行顺序',
+            text: '`if`、`elif`、`else` 后面必须写冒号，子代码块通过缩进划分。解释器自上而下依次判断条件，遇到第一个为真的分支就执行该分支，并跳过其余分支。`elif` 可以出现多次，`else` 最多一次且必须放在最后。条件表达式可以是比较运算、逻辑运算，也可以直接使用对象本身。',
             code: `score = 88
+
 if score >= 90:
     grade = "A"
 elif score >= 80:
@@ -24,182 +27,280 @@ elif score >= 70:
     grade = "C"
 else:
     grade = "D"
-print(f"分数 {score} 评定等级: {grade}")`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: 'if/elif/else 是互斥分支，只会执行第一个满足条件的分支，elif 可以无限延伸，else 可省略。' }
-            ]
-          },
-          {
-            heading: '三元表达式',
-            text: '简单的二选一赋值一行就能写完，语法：\n`结果1 if 条件 else 结果2`\n条件为真返回结果1，为假返回结果2。简单赋值用着顺手，复杂分支别滥用。',
-            code: `score = 88
-status = "Pass" if score >= 60 else "Fail"
-print("最终考核状态:", status)
 
-# 嵌套三元表达式（不推荐过度使用）
+print(f"分数 {score}，等级 {grade}")`,
+            notes: '缩进不一致会触发 `IndentationError`。同一代码块内必须使用相同的缩进量，PEP 8 建议每级 4 个空格。'
+          },
+          {
+            heading: '条件表达式与真值',
+            text: '比较运算符返回布尔值，`and`、`or`、`not` 用于组合条件。条件位置可以直接放对象，解释器会按真值规则判断：`None`、数值零、空字符串和空容器为假，其余为真。判断对象是否为空时，直接写 `if items:` 比 `if len(items) > 0:` 更简洁。',
+            table: {
+              headers: ['写法', '含义', '说明'],
+              rows: [
+                ['`score >= 60`', '比较运算', '返回 True 或 False'],
+                ['`0 <= score <= 100`', '链式比较', '两个条件同时成立'],
+                ['is_member and `score >= 80`', '逻辑与', '两侧都为真才成立'],
+                ['not items', '逻辑非', '容器为空时为 True'],
+                ['`if value is None:`', '身份判断', '判断空值应使用 is']
+              ]
+            },
+            code: `items = []
+value = None
+
+if not items:
+    print("列表为空")
+
+if value is None:
+    print("value 是 None")
+
+age = 25
+if 18 <= age < 60:
+    print("处于劳动年龄范围")`
+          },
+          {
+            heading: '条件表达式（三元运算）',
+            text: '简单的二选一赋值可以用条件表达式写成一行，语法为「值1 `if` 条件 `else` 值2」。条件成立返回前面的值，否则返回后面的值。嵌套条件表达式可以继续叠加，但超过两层后应改为 `if` 语句，避免阅读困难。',
+            code: `score = 72
+status = "及格" if score >= 60 else "不及格"
+print(status)
+
 level = "优秀" if score >= 90 else "及格" if score >= 60 else "不及格"
-print("评级:", level)`
+print(level)`
           },
           {
-            heading: 'match-case 模式匹配（Python 3.10+）',
-            text: 'Python 3.10 新增 match-case 语法，支持更强大的模式匹配，适合多值分支场景。',
-            code: `day = 3
-match day:
-    case 1:
-        print("星期一")
-    case 2:
-        print("星期二")
-    case 3 | 4 | 5:
-        print("工作日中段")
-    case 6 | 7:
-        print("周末")
+            heading: 'match-case 模式匹配',
+            text: 'Python 3.10 引入 `match-case`，用于按结构或值匹配。`case` 后可以写字面量、多个用竖线分隔的选项、序列模式、映射模式和守卫条件。下划线 _ 是通配模式，匹配任何值。`match-case` 适合分支较多且需要解构数据的场景，普通范围判断仍以 `if-elif` 为主。',
+            code: `command = ("move", 10, 20)
+
+match command:
+    case ("move", x, y):
+        print(f"移动到 ({x}, {y})")
+    case ("quit",):
+        print("退出")
     case _:
-        print("无效日期")`
+        print("未知命令")`
           },
           {
-            heading: '条件判断常见坑',
-            text: '新手容易踩的分支判断陷阱：\n1. 混淆 `=` 和 `==`：赋值和相等判断搞混\n2. 浮点数直接用 `==` 比较：精度误差导致判断失败\n3. 多条件逻辑混乱：and 和 or 优先级搞错',
-            code: `# 浮点数比较的正确姿势
-a = 0.1 + 0.2
+            heading: '常见错误',
+            text: '条件判断中最常见的错误包括把赋值号 `=` 当成比较号 `==`、用 `==` 直接比较浮点数、以及分支顺序不合理导致某些条件永远无法到达。浮点数受二进制表示限制，比较时应判断差值是否小于容差。范围判断应从范围小到范围大排列，或使用互不重叠的条件。',
+            code: `a = 0.1 + 0.2
 b = 0.3
-print("直接 == 比较:", a == b)  # False
-print("差值比较:", abs(a - b) < 1e-6)  # True，推荐写法`,
+print("直接比较:", a == b)
+print("容差比较:", abs(a - b) < 1e-9)
+
+# 下面这行把 == 写成 =，会触发 SyntaxError
+# if value = 5:
+#     print("无法运行")`,
             callouts: [
-              { variant: 'error', label: '常见错误', content: '浮点数不要直接用 == 比较，0.1 + 0.2 == 0.3 结果为 False；应判断 abs(a - b) < 1e-9 差值是否足够小。' }
+              {
+                variant: 'error',
+                label: '注意',
+                content: '`if` 语句的条件末尾必须写冒号。把 `==` 写成 `=` 不会得到布尔值，而是触发 `SyntaxError`。'
+              }
             ]
-          },
+          }
         ],
-        codeExample: `num = -15
-if num > 0:
-    print("数值为正数")
-elif num < 0:
-    print("数值为负数")
-else:
-    print("数值为零")`,
-        tips: [
-          '嵌套分支太深时，用提前返回（Early Return）把层级压平。',
-          '条件较多时优先用字典映射替代多层 elif，代码更简洁易维护。'
-        ]
+        codeExample: `def classify(number):
+    if number > 0:
+        return "正数"
+    if number < 0:
+        return "负数"
+    return "零"
+
+for value in (12, -5, 0):
+    print(value, classify(value))`,
+        takeaways: [
+          '`if`、`elif`、`else` 互斥，只执行第一个成立的分支',
+          '条件可以直接使用对象，空值和零值按假处理',
+          '简单二选一可以用条件表达式，复杂分支仍用 `if` 语句',
+          '`match-case` 适合结构化匹配，普通范围判断用 `if-elif`'
+        ],
+        tips: ['范围判断按从窄到宽排列，避免前面的条件覆盖后面的情况。', '嵌套层级过深时，把不满足条件的情况提前返回，可以减少缩进。']
       }
     },
     {
       id: 'p3_while',
       title: 'while 循环',
       stage: 'Python 控制流',
-      summary: 'while 循环是「只要条件满足就一直重复」的循环。',
+      summary: '`while` 循环的语法、`break`、`continue`、`else` 与死循环防范。',
       content: {
-        overview: 'while 循环就是「只要条件还成立，就一直重复做某件事」。它适合那种不知道要做多少次、由条件决定什么时候停下来的场景。',
+        overview: '`while` 循环在条件为真时反复执行同一段代码，适合循环次数无法预先确定的场景。循环变量需要在进入循环前初始化，并在循环体内更新，否则条件永远成立，形成死循环。',
         sections: [
-          { heading: '循环控制关键字', text: '数钱直到数完：while 口袋里还有钱: 取出一张。条件（还有钱）为真就一直取，取完（没钱）就停。程序里 while count < 5: 就是「还没数到 5 就继续」。\n\n• `break`：立即彻底退出整个循环，不再判断条件\n• `continue`：跳过本次循环剩余代码，直接进入下一轮条件判断\n• `while-else`：当 while 循环自然结束（未被 break 中断）时执行 else 块',
-            code: `count = 1
-while count <= 5:
-    print("循环迭代次数:", count)
-    count += 1
-else:
-    print("while 循环自然执行完毕，未被 break 中断。")`
-          },
           {
-            heading: '死循环的识别与避免',
-            text: '循环条件永远为 True、循环内又没有 break，就会形成死循环，程序卡死。\n写 while 循环要确保：\n1. 循环变量有初始值\n2. 循环体内更新循环变量\n3. 条件最终会变 False',
-            code: `# 正确的循环：count 不断增加，最终条件不成立
-count = 0
-while count < 3:
-    print("安全循环:", count)
+            heading: '基本语法与执行流程',
+            text: '`while` 后写条件表达式和冒号，缩进部分为循环体。每轮循环开始前重新判断条件，为真则执行循环体，为假则退出。循环体必须改变影响条件的变量，或者通过 `break` 主动结束。计数循环、状态循环和交互式读取都适合用 `while` 实现。',
+            code: `count = 1
+total = 0
+
+while count <= 5:
+    total += count
+    print(f"第 {count} 轮，累计 {total}")
     count += 1
 
-# 死循环示例（不要运行！）
-# while True:
-# •    print("死循环")`,
+print("最终结果:", total)`
+          },
+          {
+            heading: 'break、continue 与 else',
+            text: '`break` 立即结束整个循环，`continue` 跳过本轮剩余语句并进入下一轮条件判断。`while` 的 `else` 子句在循环因条件为假而自然结束时执行，被 `break` 中断时不会执行。这一结构适合「循环结束后判断是否找到目标」的场景。',
+            code: `number = 1
+while number <= 10:
+    if number == 6:
+        print("找到 6，提前结束")
+        break
+    number += 1
+else:
+    print("没有找到 6")
+
+print("循环结束后的 number:", number)`,
             callouts: [
-              { variant: 'error', label: '避免踩坑', content: '写 while 循环必须确保循环变量有更新且条件能收敛，否则会形成死循环导致程序卡死；循环次数已知时优先用 for。' }
+              {
+                variant: 'primary',
+                label: '执行规则',
+                content: '`else` 是否执行只取决于循环是否被 `break` 中断，与循环体内部是否出现异常无关。'
+              }
             ]
           },
           {
-            heading: '循环嵌套示例：九九乘法表',
-            text: 'while 嵌套时，外层控制行，内层控制列。',
-            code: `i = 1
-while i <= 9:
-    j = 1
-    while j <= i:
-        print(f"{j}×{i}={i*j}", end="\t")
-        j += 1
-    print()  # 换行
-    i += 1`
+            heading: '死循环的识别与避免',
+            text: '条件恒为真、循环体内没有 `break`，或者循环变量没有更新，都会导致死循环。编写时应确认三点：循环变量有初值，循环体内会改变该变量，条件最终会变为假。需要人为构造无限循环时，使用 `while True` 并在明确位置 `break`，便于阅读。',
+            code: `# 安全的计数循环
+count = 0
+while count < 3:
+    print("第", count + 1, "次")
+    count += 1
+
+# 有意为之的无限循环，由 break 退出
+attempt = 0
+while True:
+    attempt += 1
+    if attempt >= 3:
+        print("达到最大尝试次数")
+        break`
           },
+          {
+            heading: '常见应用',
+            text: '`while` 常用于按位拆分数字、读取不定长输入、重试操作和状态机。与 `for` 相比，`while` 更关注「条件是否仍然成立」，不依赖可迭代对象。循环次数已知或需要遍历序列时，`for` 更清晰。',
+            code: `number = 12345
+digits = []
+
+while number > 0:
+    digits.append(number % 10)
+    number //= 10
+
+print("各位数字:", digits)
+print("数字之和:", sum(digits))`
+          }
         ],
-        codeExample: `idx = 0
-while idx < 10:
-    idx += 1
-    if idx % 2 == 0:
-        continue  # 跳过偶数
-    if idx > 7:
-        break     # 大于7退出循环
-    print("奇数打印:", idx)`,
-        tips: [
-          '写 while 循环要确保条件最终会变 False，否则就是死循环。',
-          '循环次数确定的场景优先用 for 循环，逻辑更清晰，不易写出死循环。'
-        ]
+        codeExample: `balance = 1000
+rate = 0.03
+years = 0
+
+while balance < 2000:
+    balance *= 1 + rate
+    years += 1
+
+print(f"{years} 年后余额为 {balance:.2f}")`,
+        takeaways: [
+          '`while` 在条件为真时重复执行，适合次数不确定的场景',
+          '循环变量必须有初值，并在循环体内更新',
+          '`break` 立即退出，`continue` 跳过本轮剩余语句',
+          '`while-else` 的 `else` 只在循环自然结束时执行'
+        ],
+        tips: ['循环次数已知时优先使用 `for`，减少死循环的可能。', '写 `while True` 时，确保循环体内存在可达的 `break`。']
       }
     },
     {
       id: 'p3_for',
       title: 'for 循环',
       stage: 'Python 控制流',
-      summary: 'for 循环是「挨个处理」的循环，遍历列表、字符串超方便。',
+      summary: '`for` 遍历、`range` 参数、嵌套循环与 `for-else`。',
       content: {
-        overview: 'for 循环用来「挨个处理」一串东西：列表里的每个元素、字符串里的每个字符，都能依次取出来处理。它是最常用的循环，比 while 更适合「数得清」的场景。',
+        overview: '`for` 循环遍历可迭代对象中的元素，按顺序取出每一项执行循环体。列表、元组、字符串、字典、集合、文件和 `range()` 都可以作为遍历对象。`for` 不需要手动维护索引，也不依赖循环条件。',
         sections: [
-          { heading: 'range() 生成整数序列', text: '点名：老师拿着名单，从第一个同学念到最后一个。for name in ["小明", "小红", "小刚"]: 依次把每个人念出来，不用手动数下标，非常省事。\n\n`range(start, stop[, step])` 生成等差整数序列，惰性计算，不占内存。\n• 一个参数：`range(n)` 生成 0 到 n-1\n• 两个参数：`range(a, b)` 生成 a 到 b-1\n• 三个参数：`range(a, b, step)` 指定步长，步长为负可倒序',
-            code: `print("0到4:", list(range(5)))
-print("3到7:", list(range(3, 8)))
-print("0到10偶数:", list(range(0, 11, 2)))
-print("10到1倒序:", list(range(10, 0, -1)))`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: 'range 是惰性序列不占内存，stop 参数是开区间不包含本身；range(10) 生成 0-9 而非 1-10，这是新手常犯的差一错误。' }
-            ]
+          {
+            heading: '遍历可迭代对象',
+            text: '`for` 语句由循环变量和可迭代对象组成，每轮取出一个元素绑定到循环变量。遍历字符串得到单个字符，遍历字典得到键，遍历文件得到行。循环次数由可迭代对象的长度决定，循环体不能直接改变遍历顺序。',
+            code: `languages = ["Python", "Java", "C"]
+for language in languages:
+    print(language, len(language))
+
+text = "abc"
+for char in text:
+    print(char)
+
+user = {"name": "Alice", "age": 18}
+for key in user:
+    print(key, user[key])`
           },
           {
-            heading: '常用迭代辅助工具',
-            text: '• `enumerate(iterable, start=0)`：同时拿到索引和元素，不用手动计数\n• `zip(iter1, iter2)`：并行配对多个可迭代对象，按最短的结束\n• 两个能组合着用',
-            code: `fruits = ["apple", "banana", "cherry"]
-prices = [10.5, 5.0, 15.8]
+            heading: 'range() 的三种形式',
+            text: '`range()` 生成整数序列，不直接创建列表。`range(stop)` 从 0 开始，`range(start, stop)` 指定起点，`range(start, stop, step)` 指定步长。区间左闭右开，`stop` 本身不包含在内。`step` 为负数时从大到小生成。',
+            table: {
+              headers: ['写法', '生成范围', '示例结果'],
+              rows: [
+                ['`range(5)`', '0 到 4', '0, 1, 2, 3, 4'],
+                ['`range(2, 6)`', '2 到 5', '2, 3, 4, 5'],
+                ['`range(0, 10, 3)`', '0 到 9，步长 3', '0, 3, 6, 9'],
+                ['`range(5, 0, -1)`', '5 到 1，步长 -1', '5, 4, 3, 2, 1'],
+                ['list(range(3))', '转换为列表', '[0, 1, 2]']
+              ]
+            },
+            code: `for i in range(5):
+    print(i, end=" ")
+print()
 
-# enumerate 与 zip 结合
-for idx, (fruit, price) in enumerate(zip(fruits, prices), start=1):
-    print(f"序号 [{idx}] 水果: {fruit:<8} | 单价: ￥{price:.2f}")`,
-            callouts: [
-              { variant: 'tertiary', label: '小技巧', content: '需要索引时永远优先用 enumerate，不要写 for i in range(len(lst))；zip 配对时长度不一致会按最短的截断。' }
-            ]
+for i in range(2, 6):
+    print(i, end=" ")
+print()
+
+for i in range(10, 0, -3):
+    print(i, end=" ")
+print()`
           },
           {
-            heading: 'for-else 语法',
-            text: '和 while-else 类似，for 循环正常遍历完（没被 break 中断）就执行 else。常用于查找场景：找到就 break，没找到执行 else 提示。',
-            code: `numbers = [1, 3, 5, 7, 9]
-target = 6
+            heading: '嵌套循环',
+            text: '`for` 可以嵌套，外层每执行一次，内层完整执行一轮。嵌套常用于处理二维数据、生成组合和打印图形。内外层循环变量应使用不同名称，避免相互覆盖。嵌套层数较多时，应把内层逻辑提取为函数。',
+            code: `for row in range(1, 4):
+    for col in range(1, 4):
+        print(f"{row * col:3d}", end="")
+    print()
 
-for num in numbers:
-    if num == target:
-        print("找到目标数字:", target)
+matrix = [[1, 2], [3, 4]]
+for row in matrix:
+    for value in row:
+        print(value, end=" ")
+    print()`
+          },
+          {
+            heading: 'for-else 与提前退出',
+            text: '`for` 循环同样支持 `else` 子句，循环自然结束才执行，被 `break` 中断则跳过。这个结构适合查找场景：找到目标时 `break`，`else` 中处理未找到的情况。也可以用标志变量或函数返回值替代，选择可读性更好的写法。',
+            code: `target = 7
+numbers = [1, 3, 5, 7, 9]
+
+for number in numbers:
+    if number == target:
+        print("找到目标:", number)
         break
 else:
-    print("列表中没有找到", target)`
-          },
+    print("未找到目标")`
+          }
         ],
-        codeExample: `# 用 for 循环逐个遍历列表并累加
-numbers = [10, 20, 30, 40, 50]
+        codeExample: `scores = [88, 92, 79, 95, 67]
 total = 0
-for n in numbers:
-    total += n
-    print(f"加入 {n}，当前合计 {total}")
+for score in scores:
+    total += score
 
-# 再用 for 循环配合 range() 累加 1 到 5 的平方
-squares = 0
-for i in range(1, 6):
-    squares += i * i
-print("1 到 5 的平方和:", squares)`,
+print("总分:", total)
+print("平均分:", round(total / len(scores), 1))`,
+        takeaways: [
+          '`for` 遍历可迭代对象，不需要手动维护索引',
+          '`range()` 区间左闭右开，第三个参数控制步长',
+          '嵌套循环中外层执行一次，内层完整执行一轮',
+          '`for-else` 的 `else` 只在循环未被 `break` 中断时执行'
+        ],
         tips: [
-          '`range()` 不会在内存里预先装完整列表，用到哪个才生成哪个。',
-          '需要索引时优先用 enumerate，不要用 for i in range(len(lst)) 这种写法。'
+          '需要同时取得索引和元素时使用 `enumerate()`，不要手写计数器。',
+          '遍历字典需要键和值时使用 `items()`，直接遍历只得到键。'
         ]
       }
     },
@@ -207,63 +308,84 @@ print("1 到 5 的平方和:", squares)`,
       id: 'p3_input',
       title: '交互输入 input()',
       stage: 'Python 控制流',
-      summary: '用 input() 让程序「问用户问题」，拿到回答再继续。',
+      summary: '`input()` 的返回值、数字转换、多值读取与输入校验。',
       content: {
-        overview: 'input() 让程序停下来问用户问题，等用户输入文字并按回车，再把输入的内容交给程序处理。记住：它拿到的永远是文字（字符串）。',
+        overview: '`input()` 从标准输入读取一行文本，并把内容作为字符串返回。程序可以用它接收用户输入，再通过类型转换和校验得到需要的数据。读取过程中解释器会暂停，直到用户按下回车或输入流结束。',
         sections: [
-          { heading: '基础输入与类型转换', text: '猜年龄小游戏：input("你多大了？") 会停下来等你输入。比如输入 18，程序拿到的是文字 "18"，想用来算年龄，就得先 int() 转成数字。\n\ninput() 永远返回字符串，要算数字必须手动强转。\n非法输入强转会抛 ValueError，得用 try-except 兜住。',
-            code: `# 模拟控制台输入（Python You 环境演示）
-raw_value = "25"
-try:
-    age = int(raw_value)
-    print(f"校验成功，用户年龄: {age} 岁")
-except ValueError:
-    print("输入格式错误，无法转换为有效的整数")`,
-            callouts: [
-              { variant: 'error', label: '常见错误', content: '用户输入的字符串可能不是合法数字，int() 或 float() 转换会抛 ValueError，务必用 try-except 包裹处理。' }
-            ]
+          {
+            heading: '返回值与提示文字',
+            text: '`input()` 的参数会作为提示输出到终端，末尾不加换行。返回值始终是 `str`，不包含行尾换行符。即使输入的是数字，得到的也是文本，参与算术运算前必须转换。标准输入被关闭时，`input()` 会触发 `EOFError`。',
+            code: `# 在终端中运行时可交互输入
+name = input("请输入姓名: ")
+print("类型:", type(name).__name__)
+print("内容:", name)`,
+            notes: '本项目的交互终端页面不支持 `input()`，需要输入的程序请在编辑器或终端面板中运行。教程示例为便于直接运行，常使用字符串模拟输入内容。'
           },
           {
-            heading: '一行输入多个数据',
-            text: '用户输入多个数据时，用 split() 分割，再批量转类型。',
-            code: `# 模拟一行输入多个数字
-mock_input = "10.5, 20.3, 30.2"
-float_numbers = [float(x.strip()) for x in mock_input.split(",") if x.strip()]
-print("解析浮点数据列表:", float_numbers)
-print("求和结果:", sum(float_numbers))`
-          },
-          {
-            heading: '完整交互示例：猜数字游戏',
-            text: '结合循环、分支、输入与异常处理，实现完整小游戏逻辑。',
-            code: `# 简化版猜数字游戏
-import random
-answer = random.randint(1, 100)
-guesses = 0
+            heading: '转换为数字',
+            text: '整数使用 `int()`，小数使用 `float()`。转换前可以先调用 `strip()` 去除首尾空白，避免多余空格导致失败。用户输入的内容无法预知，格式错误会触发 `ValueError`，实际程序应捕获异常并提示重新输入。',
+            code: `raw = " 18 "
+age = int(raw.strip())
+print("年龄:", age, "明年:", age + 1)
 
-# 模拟 3 次猜测
-for guess_str in ["50", "abc", "75"]:
-    guesses += 1
-    try:
-        guess = int(guess_str)
-    except ValueError:
-        print("请输入有效数字！")
-        continue
-    
-    if guess > answer:
-        print("猜大了")
-    elif guess < answer:
-        print("猜小了")
-    else:
-        print(f"恭喜猜对了！答案就是 {answer}，用了 {guesses} 次")
-        break`
+raw_price = "19.90"
+price = float(raw_price)
+print("两件总价:", price * 2)
+
+try:
+    int("abc")
+except ValueError as exc:
+    print("ValueError:", exc)`
           },
+          {
+            heading: '一次读取多个值',
+            text: '一行中输入多个值时，先用 `split()` 按空白或指定分隔符拆分，再用 `map()` 批量转换。`map()` 返回迭代器，可以用 `list()` 接收，也可以直接解包。拆分后的数量必须与接收变量一致，否则触发 `ValueError`。',
+            code: `line = "10 20 30"
+parts = line.split()
+numbers = list(map(int, parts))
+print("拆分:", parts)
+print("转换:", numbers)
+print("总和:", sum(numbers))
+
+a, b = map(int, "3 5".split())
+print("a + b =", a + b)`
+          },
+          {
+            heading: '输入校验与重试',
+            text: '需要确保输入合法时，通常使用循环反复读取，直到转换成功。把读取和校验封装成函数，可以让主流程更清晰。校验失败时给出具体原因，而不是只提示「输入错误」。',
+            code: `def read_int(prompt):
+    while True:
+        raw = input(prompt)
+        try:
+            return int(raw)
+        except ValueError:
+            print("请输入整数")
+
+# 下面用固定值模拟交互过程
+for raw in ("abc", "18"):
+    try:
+        value = int(raw)
+    except ValueError:
+        print(f"{raw!r} 不是整数，重新输入")
+    else:
+        print("读取成功:", value)
+        break`
+          }
         ],
-        codeExample: `mock_input = "10.5, 20.3, 30.2"
-float_numbers = [float(x.strip()) for x in mock_input.split(",") if x.strip()]
-print("解析浮点数据列表:", float_numbers)`,
+        codeExample: `# 模拟一行输入并计算平均分
+raw = "80 92 75"
+scores = list(map(int, raw.split()))
+print("成绩:", scores)
+print(f"平均分: {sum(scores) / len(scores):.1f}")`,
+        takeaways: [
+          '`input()` 返回字符串，提示文字会先输出',
+          '数字输入必须用 `int()` 或 `float()` 转换',
+          '非法输入触发 `ValueError`，应捕获并提示重试',
+          '多个值先用 `split()` 拆分，再用 `map()` 转换'
+        ],
         tips: [
-          'Python You 交互终端能实时模拟用户输入，方便调试。',
-          '处理用户输入一定要加异常校验，不要假设用户会按要求输入。'
+          '读取数字前先 `strip()`，可以避免首尾空格导致的转换失败。',
+          '交互终端页面不支持 `input()`，需要输入的程序在编辑器或终端面板中运行。'
         ]
       }
     },
@@ -271,167 +393,271 @@ print("解析浮点数据列表:", float_numbers)`,
       id: 'p3_formatting',
       title: '字符串格式化',
       stage: 'Python 控制流',
-      summary: '把变量「塞进」句子里，用 f-string 最方便。',
+      summary: '`f-string`、格式说明符、对齐、精度与 `str.format`。',
       content: {
-        overview: '字符串格式化就是把变量的值「塞进」一段文字里。比如「我今年 18 岁」，18 是变量，怎么把它放进句子里？Python 有 f-string、format()、% 三种方法，其中 f-string 最好用。',
+        overview: '字符串格式化把变量和表达式嵌入文本，生成可读的输出。Python 3 提供 `f-string`、`str.format()` 和 `%` 运算符三种方式，其中 `f-string` 语法最直接，也是新代码的推荐写法。格式说明符可以控制宽度、对齐、精度、进制和千分位。',
         sections: [
-          { heading: '三种格式化方案对比', text: '发朋友圈：「今天跑了 5 公里」。如果公里数是变量 km，用 f-string 直接写：f"今天跑了 {km} 公里"，把变量放进花括号里，句子自动拼好。\n\n',
-            table: {
-              headers: ['方案', '语法示例', '优点', '缺点', '推荐程度'],
-              rows: [
-                ['f-string', 'f"{name}: {age}"', '简洁直观、速度最快、功能强', 'Python 3.6+ 才支持', '★★★★★ 推荐'],
-                ['str.format()', '"{}: {}".format(name, age)', '功能丰富、兼容旧版本', '写法稍繁琐', '★★★ 兼容用'],
-                ['% 格式化', '"%s: %d" % (name, age)', '最传统、写法简单', '功能弱、易出错', '• 不推荐']
-              ]
-            },
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '新项目统一用 f-string，语法简洁、速度最快；str.format() 仅在兼容旧代码时使用，% 格式化了解即可不要新写。' }
-            ]
-          },
           {
-            heading: 'f-string 格式修饰符',
-            text: '在大括号 `{value:format_spec}` 内使用格式修饰符控制展示效果：',
-            table: {
-              headers: ['控制格式', '语法', '输入', '输出', '功能说明'],
-              rows: [
-                ['保留小数', '{val:.2f}', '3.14159', '3.14', '四舍五入保留指定位数'],
-                ['百分比', '{val:.1%}', '0.856', '85.6%', '自动转为百分比显示'],
-                ['补零填充', '{val:05d}', '42', '00042', '整数前导补零对齐'],
-                ['对齐宽度', '{val:>10}', '"Py"', '•        Py', '右对齐，限定总宽度'],
-                ['千分位', '{val:,}', '1000000', '1,000,000', '大数值添加千分位分隔符'],
-                ['进制转换', '{val:x}', '255', 'ff', '转十六进制']
-              ]
-            },
-            code: `pi = 3.1415926535
-revenue = 12500000
-print(f"圆周率精确到 4 位小数: {pi:.4f}")
-print(f"公司年度营收(千分位): ￥{revenue:,}")
-print(f"百分比显示: {0.856:.1%}")`
-          },
-          {
-            heading: 'f-string 高级用法',
-            text: 'f-string 大括号里能直接写表达式、调用函数，很灵活。',
+            heading: 'f-string 基本用法',
+            text: '`f-string` 在字符串前加 f 或 F，花括号中可以直接写变量、运算表达式、函数调用和属性访问。花括号内不能出现反斜杠，需要换行时使用三引号。输出字面量花括号时写成双花括号。',
             code: `name = "Alice"
-score = 92
-print(f"学生: {name.upper()}, 评级: {'优秀'• if score >= 90 else '良好'}")
+age = 18
+price = 19.9
 
-# 自文档化写法（Python 3.8+）
-x = 10
-y = 20
-print(f"{x = }, {y = }, {x + y = }")`
+print(f"{name} 今年 {age} 岁")
+print(f"明年 {age + 1} 岁")
+print(f"姓名长度: {len(name)}")
+print(f"价格: {price:.2f}")
+print(f"字面量花括号: {{name}}")`
           },
+          {
+            heading: '格式说明符',
+            text: '格式说明符写在冒号之后，语法为 [[填充]对齐][符号][宽度][,][.精度][类型]。对齐字符 <、>、^ 分别表示左对齐、右对齐和居中。类型 d 表示整数，f 表示定点小数，e 表示科学计数法，`%` 表示百分比，b、o、x 表示二进制、八进制和十六进制。',
+            table: {
+              headers: ['写法', '含义', '示例输出'],
+              rows: [
+                ['{value:.2f}', '保留两位小数', '3.14'],
+                ['{value:>8}', '右对齐，宽度 8', '   Python'],
+                ['{value:<8}', '左对齐，宽度 8', 'Python  '],
+                ['{value:^8}', '居中，宽度 8', ' Python '],
+                ['{value:08d}', '补零，宽度 8', '00000042'],
+                ['{value:,}', '千分位分隔', '1,234,567'],
+                ['{value:.1%}', '百分比，一位小数', '85.6%'],
+                ['{value:x}', '十六进制小写', 'ff'],
+                ['{`value=}`', '输出表达式和值', '`value=42`']
+              ]
+            },
+            code: `value = 42
+ratio = 0.856
+amount = 1234567.89
+
+print(f"[{value:>8}]")
+print(f"[{value:<8}]")
+print(f"[{value:^8}]")
+print(f"{value:08d}")
+print(f"{amount:,.2f}")
+print(f"{ratio:.1%}")
+print(f"{value:x}")
+print(f"{value=}")
+print(f"{value:b}")`
+          },
+          {
+            heading: 'str.format() 与 % 运算符',
+            text: '`str.format()` 使用花括号占位，可以按位置、关键字或属性访问。% 运算符沿用 C 语言风格，常见于旧代码和日志模块。三种方式都能完成格式化，同一项目中应保持统一，新代码优先使用 `f-string`。',
+            code: `name = "Alice"
+age = 18
+
+print("{} 今年 {} 岁".format(name, age))
+print("{0} {1} {0}".format("A", "B"))
+print("{name} 今年 {age} 岁".format(name=name, age=age))
+print("%s 今年 %d 岁" % (name, age))
+print("%.2f" % 3.14159)`
+          },
+          {
+            heading: '常见问题',
+            text: '`f-string` 中花括号必须成对，缺少右花括号会触发 `SyntaxError`。格式说明符与值类型不匹配会触发 `ValueError`，例如对字符串使用 d。宽度设置过小时内容不会被截断，而是完整输出。需要输出百分号本身时写成 `%%`。',
+            code: `value = 3.14159
+print(f"{value:.2f}")
+print(f"{value:10.2f}")
+print(f"{value:<10.2f}")
+
+print(f"完成度 {0.75:.0%}")
+print("字面量百分号: 100%%")`
+          }
         ],
-        codeExample: `val = 42
-print(f"二进制: {val:b} | 八进制: {val:o} | 十六进制: {val:x}")`,
-        tips: [
-          'f-string 的 `{}` 里能直接调用函数或算表达式（如 `{x.upper()}`）。',
-          '新项目统一使用 f-string，旧代码兼容才考虑 str.format()。'
-        ]
+        codeExample: `items = [("apple", 3, 4.5), ("banana", 12, 2.0), ("orange", 5, 6.8)]
+
+print(f"{'商品':<8}{'数量':>6}{'单价':>8}{'小计':>10}")
+for name, count, price in items:
+    print(f"{name:<8}{count:>6}{price:>8.2f}{count * price:>10.2f}")`,
+        takeaways: [
+          '`f-string` 在字符串前加 f，花括号中嵌入表达式',
+          '格式说明符控制宽度、对齐、精度、进制和千分位',
+          '`str.format()` 和 `%` 运算符仍常见于旧代码',
+          '新代码优先使用 `f-string`，同一项目保持风格统一'
+        ],
+        tips: ['调试时使用 f"{`value=}"`，可以同时输出变量名和值。', '表格输出使用等宽字体，并给每列设置固定宽度，才能对齐。']
       }
     },
     {
       id: 'p3_pass',
       title: 'pass 占位语句',
       stage: 'Python 控制流',
-      summary: '语法要求缩进块不能为空，pass 就是那个「先占个位」的空语句。',
+      summary: '`pass` 的占位作用、与注释和省略号的区别。',
       content: {
-        overview: 'Python 的 if、for、while、函数定义后面跟的缩进块至少要有一行代码，否则会报语法错误。但你可能只想先把结构搭好、以后再填实现，这时用 pass 占个位就行，它什么都不做。',
+        overview: '`pass` 是空语句，执行时不做任何操作。它用于满足语法对代码块非空的要求，常见于尚未实现的函数、类和分支，也用于临时占位。`pass` 与注释不同，它是真实语句，会被解释器执行。',
         sections: [
           {
-            heading: 'pass 的作用',
-            text: 'pass 是空操作语句：解释器看到它直接跳过，什么都不做。它专门用来满足「缩进块不能空」的语法要求，常见于暂时没写完的分支、函数、类。',
-            code: `for i in range(3):
-    if i == 1:
-        pass      # 以后再处理 i==1 的情况
-    else:
-        print("处理 i =", i)
-
-# 暂时空着的函数
-def todo():
+            heading: '语法作用',
+            text: 'Python 要求复合语句的代码块至少包含一条语句。函数体、类体、`if` 分支、循环体暂时没有内容时，写入 `pass` 可以保持语法完整。`pass` 不改变程序状态，也不产生输出。',
+            code: `def not_implemented():
     pass
 
-print("程序继续运行")`
+class Empty:
+    pass
+
+if True:
+    pass
+
+for _ in range(3):
+    pass
+
+print("程序正常结束")`
           },
           {
-            heading: 'pass 与注释、... 的区别',
-            text: '只写注释不行，因为注释会被解释器完全忽略，缩进块等于还是空的。`...`（三个点）在 Python 里是 Ellipsis 对象，语法上也能当占位用，但 pass 是语义最明确的占位语句。',
-            code: `# 下面两种占位写法都合法
-def case_a():
+            heading: '占位与后续实现',
+            text: '开发初期可以先用 `pass` 搭出函数和类的结构，再逐步补充实现。占位处应配合 TODO 注释说明待完成的内容，避免长期遗留空实现。`pass` 只解决语法问题，不提供任何默认行为。',
+            code: `def load_config(path):
+    # TODO: 读取并解析配置文件
     pass
 
-def case_b():
+class Plugin:
+    # TODO: 定义插件接口
+    pass
+
+print("占位结构创建完成")`
+          },
+          {
+            heading: 'pass、注释与省略号',
+            text: '注释会被解释器忽略，不能充当代码块中的语句。省略号 ... 是 Ellipsis 对象，也是合法表达式，可以作为占位，但语义上更偏向「有意省略」。`pass` 明确表示「这里暂时什么都不做」，是最常用的占位写法。',
+            table: {
+              headers: ['写法', '是否为语句', '典型用途'],
+              rows: [
+                ['pass', '是', '空函数、空类、空分支占位'],
+                ['# 注释', '否', '说明文字，不能填充空代码块'],
+                ['...', '是', '类型存根、抽象接口中有意省略'],
+                ['return None', '是', '函数提前结束并返回空值']
+              ]
+            },
+            code: `def with_pass():
+    pass
+
+def with_ellipsis():
     ...
 
-print("两个占位函数都能正常调用")`,
-            callouts: [
-              { variant: 'error', label: '注意', content: '缩进块里只写注释不行，注释会被解释器忽略导致语法错误；pass 是真正的空语句，满足「块不能为空」的语法要求。' }
-            ]
+print(with_pass())
+print(with_ellipsis())
+print(type(...).__name__)`
+          },
+          {
+            heading: '常见误用',
+            text: '`pass` 不应被用来吞掉异常或掩盖未完成的逻辑。在 `except` 块中只写 `pass` 会让错误静默消失，增加排查难度；在循环中写 `pass` 则可能让循环空转。需要忽略异常时，至少记录日志或注明原因。',
+            code: `try:
+    value = int("abc")
+except ValueError:
+    print("转换失败，已记录")
+
+# 不推荐：异常被静默吞掉
+# try:
+#     value = int("abc")
+# except ValueError:
+#     pass`
           }
         ],
-        codeExample: `for i in range(3):
-    if i == 1:
-        pass
-    else:
-        print("处理 i =", i)`,
-        tips: [
-          '写完 pass 记得以后回来补上真正的逻辑，否则它会悄悄吞掉该处理的情况。',
-          '在异常处理里 `except: pass` 会吞掉所有错误，调试时要特别小心。'
-        ]
+        codeExample: `def process(items):
+    for item in items:
+        if item is None:
+            pass
+        else:
+            print("处理:", item)
+
+process([1, None, 3])`,
+        takeaways: [
+          '`pass` 是空语句，执行时不产生任何操作',
+          '函数、类、分支暂时没有内容时用 `pass` 保持语法完整',
+          '注释不能填充空代码块，省略号是另一种合法占位',
+          '不要用 `pass` 静默吞掉异常'
+        ],
+        tips: ['占位处配合 TODO 注释，方便后续搜索和补充。', '空实现较多的模块，应尽早补齐或删除，避免遗留死代码。']
       }
     },
     {
       id: 'p3_nested_break',
       title: '嵌套循环中的 break 与 continue',
       stage: 'Python 控制流',
-      summary: 'break 和 continue 只作用于它所在的那一层循环，不会同时跳出外层。',
+      summary: '嵌套循环中 `break` 与 `continue` 的作用范围和多层退出。',
       content: {
-        overview: '循环套循环时，新手常以为 break 能一下子跳出所有层。其实 break 和 continue 都只属于离它最近的那一层 for 或 while，外层循环完全不受影响。想一次跳出多层得用别的办法。',
+        overview: '`break` 和 `continue` 只作用于当前所在的最近一层循环。嵌套循环中，内层的 `break` 不会跳出外层，内层的 `continue` 也只跳过内层本轮。需要一次退出多层时，可以使用标志变量、函数返回或循环 `else` 结构。',
         sections: [
           {
-            heading: 'break 只跳出内层',
-            text: '下面这段代码里，break 在内层循环，它只结束内层那一遍，外层继续走下一行。要跳出外层，得用标志变量或把循环包进函数里用 return。',
-            code: `for outer in range(3):
-    print("外层:", outer)
-    for inner in range(5):
-        if inner == 2:
-            break       # 只跳出内层
-        print("  内层:", inner)`,
-            callouts: [
-              { variant: 'error', label: '常见误解', content: 'break 和 continue 只作用于离它最近的一层循环，不会跳出外层；要一次跳出多层需用标志变量或把循环封装成函数用 return。' }
-            ]
+            heading: '作用范围',
+            text: '`break` 结束最近一层的循环，程序继续执行该循环之后的语句。`continue` 跳过最近一层循环的剩余部分，进入下一轮。外层循环不受内层控制语句影响，仍会按自己的条件继续执行。',
+            code: `for i in range(1, 4):
+    print("外层", i)
+    for j in range(1, 4):
+        if j == 2:
+            break
+        print("  内层", j)
+
+print("循环结束")`
           },
           {
-            heading: 'continue 也只跳过内层本次',
-            text: 'continue 同样只影响内层：它跳过内层本轮剩下的代码，进入内层下一次迭代，外层照常继续。',
-            code: `for outer in range(2):
-    print("外层:", outer)
-    for inner in range(4):
-        if inner == 1:
-            continue    # 跳过内层 inner==1
-        print("  内层:", inner)`
-          },
-          {
-            heading: '一次跳出多层的常用办法',
-            text: 'Python 没有「break 两层」的语法。常见做法是用一个标志变量，外层每轮检查一次；或者把多层循环写进一个函数，找到就用 return 直接返回。',
+            heading: '用标志变量退出多层',
+            text: '需要在内层满足条件时退出所有循环，可以设置一个布尔标志，每层循环都检查该标志。标志变量应在进入循环前初始化，退出后根据标志判断结果。这种写法直观，但层数多时判断语句会重复。',
             code: `found = False
-for outer in range(3):
-    for inner in range(3):
-        if outer == 1 and inner == 1:
+
+for i in range(3):
+    for j in range(3):
+        if i * j == 2:
             found = True
             break
     if found:
         break
-print("找到了，两层都退出")`
+
+print("找到组合:", found)`
+          },
+          {
+            heading: '封装为函数',
+            text: '把嵌套循环放进函数，找到目标后直接 `return`，可以一次退出所有层级，是最清晰的写法。函数还能把查找逻辑与调用方分离，便于复用和测试。返回值可以携带找到的元素或索引。',
+            code: `def find_pair(matrix, target):
+    for row in range(len(matrix)):
+        for col in range(len(matrix[row])):
+            if matrix[row][col] == target:
+                return row, col
+    return None
+
+matrix = [[1, 2], [3, 4]]
+print(find_pair(matrix, 4))
+print(find_pair(matrix, 9))`
+          },
+          {
+            heading: 'continue 与循环 else',
+            text: '`continue` 适合跳过不满足条件的元素，让主逻辑保持在较浅的缩进层级。循环的 `else` 子句只在没有 `break` 时执行，可以与 `break` 配合表达「找到即停止，否则执行兜底逻辑」。',
+            code: `numbers = [1, 2, 3, 4, 5, 6]
+
+for number in numbers:
+    if number % 2:
+        continue
+    print("偶数:", number)
+
+for number in numbers:
+    if number > 10:
+        print("找到大于 10 的数")
+        break
+else:
+    print("没有大于 10 的数")`
           }
         ],
-        codeExample: `for outer in range(3):
-    for inner in range(5):
-        if inner == 2:
-            break
-        print(outer, inner)`,
+        codeExample: `target = 6
+
+def find_product(target):
+    for a in range(1, 10):
+        for b in range(1, 10):
+            if a * b == target:
+                return a, b
+    return None
+
+result = find_product(target)
+print("找到组合:", result)`,
+        takeaways: [
+          '`break` 和 `continue` 只影响最近一层循环',
+          '标志变量可以让外层循环感知内层结果',
+          '封装为函数并用 `return` 退出，是多层退出的清晰写法',
+          '循环 `else` 适合表达「找到就停，否则兜底」'
+        ],
         tips: [
-          'break/continue 永远作用于最近的一层循环，这是 Python 的固定规则。',
-          '嵌套超过两层会很难维护，考虑拆成函数或用列表推导式简化。'
+          '嵌套超过两层时，优先考虑拆分函数或使用 `itertools.product`。',
+          '标志变量命名应表达含义，例如 found、matched，而不是 flag。'
         ]
       }
     },
@@ -439,45 +665,91 @@ print("找到了，两层都退出")`
       id: 'p3_builtins',
       title: '内置函数 min、max、sum',
       stage: 'Python 控制流',
-      summary: '求最小值、最大值、求和，不用手写循环，一行内置函数搞定。',
+      summary: '`min`、`max`、`sum` 的参数、`key` 与空序列处理。',
       content: {
-        overview: '求一串数的最大、最小、总和，是最常见的统计操作。Python 内置了 min()、max()、sum() 三个函数，直接传进去一个可迭代对象就行，比手写循环又短又快。',
+        overview: '`min()`、`max()` 和 `sum()` 是对序列做聚合计算的常用内置函数。`min()` 和 `max()` 返回最小值和最大值，`sum()` 返回元素总和。三者都接受可迭代对象，`min()` 和 `max()` 还支持 `key` 参数，`sum()` 支持起始值。',
         sections: [
           {
-            heading: 'min 与 max',
-            text: '`min(可迭代对象)` 返回最小值，`max(可迭代对象)` 返回最大值。也能直接传多个参数 `min(3, 1, 2)`。字符串列表按字典序比；要按长度比，传 key 参数。',
-            code: `nums = [5, 2, 9, 1, 7]
-print("最小值:", min(nums))
-print("最大值:", max(nums))
+            heading: '基本用法',
+            text: '`min()` 和 `max()` 可以接收多个位置参数，也可以接收一个可迭代对象。`sum()` 只接收一个可迭代对象，第二个参数为起始值，默认为 0。传入空序列时，`min()` 和 `max()` 会触发 `ValueError`，`sum()` 返回起始值。',
+            code: `numbers = [7, 3, 9, 1]
+print(min(numbers))
+print(max(numbers))
+print(sum(numbers))
+print(sum(numbers, 100))
 
-print("直接传多个参数:", min(3, 1, 2))
+print(min(7, 3, 9, 1))
+print(max("apple", "banana", key=len))
 
-words = ["banana", "pi", "apple"]
-print("最短单词:", min(words, key=len))
-print("最长单词:", max(words, key=len))`,
-            callouts: [
-              { variant: 'error', label: '注意', content: 'min([]) 和 max([]) 对空列表会抛 ValueError，调用前要先判断非空；sum([]) 返回 0 是安全的。' }
-            ]
+print(sum([], 10))
+
+try:
+    min([])
+except ValueError as exc:
+    print("ValueError:", exc)`
           },
           {
-            heading: 'sum 求和',
-            text: '`sum(可迭代对象)` 把里面所有数加起来。可选第二个参数指定初始值，默认从 0 开始。sum 只能算数字，拼接字符串要用 "".join()。',
-            code: `nums = [1, 2, 3, 4, 5]
-print("总和:", sum(nums))
-print("从 100 开始加:", sum(nums, 100))
+            heading: 'key 参数',
+            text: '`min()` 和 `max()` 的 `key` 接收一个函数，元素先传给该函数，再按返回值比较。返回的是原元素，而不是 `key` 的结果。`key` 适合按字符串长度、字典字段或自定义规则比较。多个元素 `key` 相同时，返回最先出现的那个。',
+            code: `words = ["Python", "C", "JavaScript", "Go"]
+print(max(words, key=len))
+print(min(words, key=len))
 
-# 1 到 100 求和
-print("1+...+100 =", sum(range(1, 101)))`,
-            callouts: [
-              { variant: 'error', label: '注意', content: 'sum 只能对数字求和，不能拼接字符串，拼接字符串用 "".join(list)；sum 的第二个参数可指定初始值，默认从 0 开始。' }
-            ]
+students = [
+    {"name": "Alice", "score": 88},
+    {"name": "Bob", "score": 95},
+    {"name": "Cara", "score": 79},
+]
+best = max(students, key=lambda item: item["score"])
+print(best)
+print(best["name"])`
+          },
+          {
+            heading: 'default 与生成器',
+            text: '`min()` 和 `max()` 支持 `default` 参数，序列为空时返回默认值而不是抛出异常。三者都可以接收生成器表达式，避免创建中间列表。`sum()` 对布尔序列求和可以得到 `True` 的个数。',
+            code: `values = []
+print(min(values, default=None))
+print(max(values, default=0))
+
+print(sum(x ** 2 for x in range(5)))
+
+flags = [True, False, True, True]
+print("True 的个数:", sum(flags))
+
+print(min((x for x in range(10) if x % 3 == 0), default=-1))`
+          },
+          {
+            heading: '常见错误',
+            text: '对空序列调用 `min()` 或 `max()` 而不提供 `default` 会触发 `ValueError`。`sum()` 不能直接对字符串列表求和，字符串拼接应使用 `join()`。对字典直接调用 `sum()` 会累加键而不是值，需要明确遍历 `values()`。',
+            code: `try:
+    print(max([]))
+except ValueError as exc:
+    print("ValueError:", exc)
+
+try:
+    print(sum(["a", "b"]))
+except TypeError as exc:
+    print("TypeError:", exc)
+
+scores = {1: 88, 2: 95}
+print("键之和:", sum(scores))
+print("值之和:", sum(scores.values()))`
           }
         ],
-        codeExample: `nums = [5, 2, 9, 1, 7]
-print("最小值:", min(nums), "最大值:", max(nums), "总和:", sum(nums))`,
+        codeExample: `scores = [88, 92, 79, 95, 67]
+print("最低分:", min(scores))
+print("最高分:", max(scores))
+print("总分:", sum(scores))
+print("平均分:", round(sum(scores) / len(scores), 1))`,
+        takeaways: [
+          '`min`、`max`、`sum` 接收可迭代对象，`min` 和 `max` 也接收多个位置参数',
+          '`key` 参数决定比较依据，返回的仍是原元素',
+          '空序列调用 `min` 或 `max` 时使用 `default` 避免异常',
+          '`sum` 用于数值求和，字符串拼接使用 `join`'
+        ],
         tips: [
-          'sum([]) 返回 0，对空列表安全；min([]) 和 max([]) 会报错。',
-          '拼接字符串用 `"".join(list)`，不要用 sum，又慢又容易错。'
+          '需要同时得到最小值和最大值时，分别调用 `min` 和 `max` 即可，数据量很大时再考虑单次遍历。',
+          '`sum` 的起始值可以用于累加非零初始值，例如 `sum(values, 100)`。'
         ]
       }
     },
@@ -485,165 +757,270 @@ print("最小值:", min(nums), "最大值:", max(nums), "总和:", sum(nums))`,
       id: 'p3_loop_else',
       title: 'while-else 与 for-else 应用场景',
       stage: 'Python 控制流',
-      summary: '循环自然结束才执行 else，被 break 打断就跳过，最适合「找没找到」。',
+      summary: '`for-else` 与 `while-else` 的执行规则和适用场景。',
       content: {
-        overview: 'Python 的循环能带一个 else 块：循环从头到尾自然走完（没被 break 打断）时执行 else；中途 break 了，else 就不执行。看着反直觉，但用在「查找失败」的场景正合适。',
+        overview: '`for` 和 `while` 都可以带 `else` 子句。`else` 在循环自然结束时执行，被 `break` 中断时跳过。这个结构适合表达「查找成功就停止，否则执行兜底逻辑」，但理解成本较高，团队代码中应谨慎使用。',
         sections: [
           {
             heading: '执行规则',
-            text: 'else 对应的是「没被 break 的循环」。while 条件变 False 自然结束、for 遍历完所有元素，都会走 else；任何一条 break 都会让 else 被跳过。continue 不影响 else。',
-            code: `# 自然结束：走 else
-n = 3
-while n > 0:
-    print("倒数:", n)
-    n -= 1
-else:
-    print("循环自然结束")
-
-# 被 break：不走 else
-for x in [1, 2, 3]:
-    if x == 2:
+            text: '循环正常结束包括条件变为假、可迭代对象耗尽两种情况。只要循环体内执行了 `break`，`else` 就不会运行。`continue` 不影响 `else`，异常退出也不会执行 `else`。`else` 与循环体同级缩进，不属于循环体。',
+            code: `for number in [1, 3, 5]:
+    if number == 3:
+        print("找到 3")
         break
 else:
-    print("这行不会打印")`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: 'else 对应的是「没被 break 的循环」：循环自然结束走 else，中途 break 则跳过 else，这最适合「查找失败」的场景。' }
-            ]
+    print("没有找到 3")
+
+for number in [1, 3, 5]:
+    if number == 4:
+        print("找到 4")
+        break
+else:
+    print("没有找到 4")`
           },
           {
-            heading: '典型应用：查找失败',
-            text: '最经典的用法是在列表里找某个值：找到就 break，没找到就走 else 报告「不存在」。比单独设个 found 标志变量简洁。',
-            code: `numbers = [4, 8, 15, 16, 23]
-target = 42
+            heading: '查找场景',
+            text: '循环 `else` 最常见的用途是查找：找到目标时 `break`，`else` 处理未找到。相比标志变量，这种写法少一个变量，但要求读者理解 `else` 的语义。返回值需要区分「找到」和「未找到」时，封装为函数通常更清晰。',
+            code: `def find_index(items, target):
+    for index, item in enumerate(items):
+        if item == target:
+            return index
+    return -1
 
-for num in numbers:
-    if num == target:
-        print("找到目标:", target)
+numbers = [10, 20, 30]
+print(find_index(numbers, 20))
+print(find_index(numbers, 99))
+
+for index, item in enumerate(numbers):
+    if item == 30:
+        print("索引:", index)
         break
 else:
-    print("列表里没有", target)`
+    print("未找到")`
+          },
+          {
+            heading: 'while-else',
+            text: '`while` 的 `else` 在条件变为假时执行，被 `break` 中断时跳过。它适合「循环直到满足某个条件，超时则兜底」的场景。循环条件本身已经表达了结束原因时，`else` 可能并不是最直观的写法。',
+            code: `count = 0
+while count < 3:
+    print("尝试", count + 1)
+    count += 1
+else:
+    print("尝试次数用尽")
+
+count = 0
+while count < 5:
+    if count == 2:
+        print("提前成功")
+        break
+    count += 1
+else:
+    print("未成功")`
+          },
+          {
+            heading: '可读性取舍',
+            text: '循环 `else` 不属于常见语法，阅读者容易误以为 `else` 在循环条件不成立时总会执行。团队代码中，如果 `else` 能让逻辑更短且团队成员熟悉该语法，可以使用；否则用标志变量或函数返回更稳妥。',
+            table: {
+              headers: ['写法', '优点', '缺点'],
+              rows: [
+                ['for-else', '少一个标志变量', '语义不直观，容易误解'],
+                ['标志变量', '逻辑显式，容易调试', '多一个变量和判断'],
+                ['函数返回', '结构清晰，可复用', '需要额外定义函数'],
+                ['`any()` / `all()`', '表达力强，代码短', '只适合布尔判断场景']
+              ]
+            },
+            code: `numbers = [2, 4, 6]
+has_odd = any(number % 2 for number in numbers)
+print("是否存在奇数:", has_odd)
+
+all_positive = all(number > 0 for number in numbers)
+print("是否全部为正:", all_positive)`
           }
         ],
-        codeExample: `numbers = [4, 8, 15, 16, 23]
-for num in numbers:
-    if num == 42:
-        print("找到了")
-        break
-else:
-    print("没找到 42")`,
-        tips: [
-          'else 属于循环而不是 if，新手容易忽略这一点，缩进要对齐 for/while。',
-          '不是所有循环都需要 else，只在「查找失败要提示」这类场景才用它。'
-        ]
+        codeExample: `def is_prime(number):
+    if number < 2:
+        return False
+    for divisor in range(2, int(number ** 0.5) + 1):
+        if number % divisor == 0:
+            return False
+    return True
+
+for value in (2, 9, 17):
+    print(value, is_prime(value))`,
+        takeaways: [
+          '循环 `else` 在自然结束时执行，被 `break` 中断时跳过',
+          '`for-else` 适合表达查找成功与未找到两种结果',
+          '`while-else` 适合条件驱动并需要兜底的场景',
+          '可读性优先，必要时改用标志变量或函数返回'
+        ],
+        tips: ['`else` 与循环体同级缩进，不要误写进循环体内部。', '团队不熟悉该语法时，用函数封装查找逻辑更稳妥。']
       }
     },
     {
       id: 'p3_iter_tools',
       title: 'enumerate 与 zip 正式教学',
       stage: 'Python 控制流',
-      summary: 'enumerate 同时拿到下标和元素，zip 把多个列表按位置配对。',
+      summary: '`enumerate` 与 `zip` 的配对遍历、解压和长度处理。',
       content: {
-        overview: '遍历列表时，你经常既想要元素本身，又想要它的序号；或者想同时遍历两个列表。手写 range(len()) 又丑又慢，Python 提供了 enumerate 和 zip 两个专门工具。',
+        overview: '`enumerate()` 在遍历时同时提供索引和元素，`zip()` 把多个可迭代对象按位置配对。两者都返回迭代器，适合在 `for` 循环中直接使用，可以避免手写计数器或按下标访问多个序列。',
         sections: [
           {
-            heading: 'enumerate：带序号遍历',
-            text: '`enumerate(可迭代对象, start=0)` 每次返回一个 (序号, 元素) 元组。start 指定序号从几开始，默认从 0。它替代了 `for i in range(len(lst)): lst[i]` 这种写法。',
-            code: `fruits = ["apple", "banana", "cherry"]
+            heading: 'enumerate()',
+            text: '`enumerate(iterable, start=0)` 返回 (索引, 元素) 二元组。`start` 指定索引起始值，默认为 0。索引由 `enumerate` 生成，不受元素内容影响。需要同时输出序号和内容时，比 `range(len(...))` 更直接。',
+            code: `languages = ["Python", "Java", "C"]
 
-for i, fruit in enumerate(fruits):
-    print(f"{i}: {fruit}")
+for index, language in enumerate(languages):
+    print(index, language)
 
-# 序号从 1 开始
-for i, fruit in enumerate(fruits, start=1):
-    print(f"第 {i} 名: {fruit}")`
+for rank, language in enumerate(languages, start=1):
+    print(f"第 {rank} 名: {language}")
+
+pairs = list(enumerate(languages))
+print(pairs)`
           },
           {
-            heading: 'zip：并行配对多个可迭代对象',
-            text: '`zip(a, b, c...)` 把多个可迭代对象按位置一一配对，每次返回一个元组 `(a[0], b[0])`、`(a[1], b[1])`……最短的那个用完就停。把两个列表合成键值对时特别好用。',
+            heading: 'zip()',
+            text: '`zip(*iterables)` 从每个可迭代对象中依次取出一个元素，组成元组。结果长度等于最短的输入长度，多余元素被忽略。Python 3.10 起可以使用 `strict=True`，长度不一致时抛出 `ValueError`。`zip()` 返回迭代器，遍历一次后耗尽。',
             code: `names = ["Alice", "Bob", "Cara"]
-scores = [95, 88, 76]
+scores = [88, 95, 79]
 
 for name, score in zip(names, scores):
-    print(f"{name}: {score} 分")
+    print(name, score)
 
-# 长度不一致时按短的截断
-print("配对结果:", list(zip([1, 2, 3], ["a", "b"])))
+print(list(zip(names, scores)))
 
-# 合成字典
-d = dict(zip(names, scores))
-print("字典:", d)`,
-            callouts: [
-              { variant: 'error', label: '注意', content: 'zip 配对时按最短的可迭代对象截断，长的部分会被丢弃；需要按最长补齐用 itertools.zip_longest。' }
-            ]
+pairs = [("a", 1), ("b", 2)]
+print(dict(pairs))
+print(dict(zip(names, scores)))`
           },
           {
-            heading: 'enumerate 与 zip 组合',
-            text: '两个工具能一起用：既想编号，又想同时遍历两个列表。zip 出来的是元组，要先解包再和 enumerate 的序号组合。',
-            code: `names = ["Alice", "Bob", "Cara"]
-scores = [95, 88, 76]
+            heading: '解压与矩阵转置',
+            text: '`zip(*matrix)` 可以把二维结构的行转成列，实现矩阵转置。星号把矩阵解包为多个参数传给 `zip`。转置结果是元组组成的迭代器，需要列表时再转换。输入行长度不一致时，结果按最短行截断。',
+            code: `matrix = [
+    [1, 2, 3],
+    [4, 5, 6],
+]
 
-for i, (name, score) in enumerate(zip(names, scores), 1):
-    print(f"[{i}] {name} = {score}")`
+transposed = list(zip(*matrix))
+print(transposed)
+
+for column in zip(*matrix):
+    print(column, sum(column))`
+          },
+          {
+            heading: '常见问题',
+            text: '`zip()` 默认按最短序列截断，数据长度不一致时可能静默丢失内容。需要严格校验时使用 `strict=True`。`enumerate()` 的索引是生成值，不能用来修改原序列；需要修改元素时通过索引赋值或生成新序列。',
+            code: `names = ["Alice", "Bob", "Cara"]
+scores = [88, 95]
+
+print(list(zip(names, scores)))
+
+try:
+    print(list(zip(names, scores, strict=True)))
+except ValueError as exc:
+    print("ValueError:", exc)
+
+for index, value in enumerate([10, 20]):
+    print(index, value)`
           }
         ],
-        codeExample: `for i, (name, score) in enumerate(zip(["Alice", "Bob"], [95, 88]), 1):
-    print(f"[{i}] {name}: {score}")`,
-        tips: [
-          'zip 在 Python 3 里返回的是惰性对象，要用 list() 才能看到全部结果。',
-          '需要索引时永远优先 enumerate，不要写 range(len())。'
-        ]
+        codeExample: `names = ["Alice", "Bob", "Cara"]
+scores = [88, 95, 79]
+
+for rank, (name, score) in enumerate(zip(names, scores), start=1):
+    print(f"{rank}. {name}: {score}")`,
+        takeaways: [
+          '`enumerate` 同时提供索引和元素，`start` 控制索引起点',
+          '`zip` 按位置配对多个序列，长度默认取最短',
+          '`zip(*matrix)` 可以实现矩阵转置',
+          '长度不一致时使用 `strict=True` 让错误显式暴露'
+        ],
+        tips: ['遍历多个序列时优先使用 `zip`，避免用同一个下标访问多个列表。', '`zip` 返回迭代器，需要重复使用时先转换为列表。']
       }
     },
     {
       id: 'p3_func_tools',
       title: 'map、filter 与 sorted',
       stage: 'Python 控制流',
-      summary: 'map 批量变换、filter 批量筛选，sorted 配合 key 灵活排序。',
+      summary: '`map`、`filter`、`sorted` 的用法及与推导式的取舍。',
       content: {
-        overview: '对整组数据做「每个都变换一下」或「挑出符合条件的」，除了写 for 循环和列表推导式，Python 还有 map() 和 filter() 两个内置函数。另外 sorted() 和 list.sort() 的区别以及 key 用法值得专门记一下。',
+        overview: '`map()`、`filter()` 和 `sorted()` 是常用的函数式工具。`map()` 对每个元素应用函数并返回结果，`filter()` 保留使函数返回真的元素，`sorted()` 按指定键生成排序后的新列表。三者都可以与 `lambda` 表达式配合使用。',
         sections: [
           {
-            heading: 'map：批量变换',
-            text: '`map(函数, 可迭代对象)` 把函数依次作用到每个元素上，返回一个惰性的 map 对象。比如 `map(int, ["1","2","3"])` 把字符串列表批量转成整数。要看到结果用 list()。',
-            code: `nums_str = ["1", "2", "3", "4"]
-nums = list(map(int, nums_str))
-print("批量转整数:", nums)
+            heading: 'map()',
+            text: '`map(function, iterable, ...)` 把函数依次应用到每个元素，返回迭代器。传入多个可迭代对象时，函数接收对应位置的多个参数，结果长度取最短。`map()` 是惰性的，只有迭代时才计算。需要列表时用 `list()` 转换。',
+            code: `numbers = ["1", "2", "3"]
+converted = map(int, numbers)
+print(list(converted))
 
-# 配合 lambda
-doubled = list(map(lambda x: x * 2, nums))
-print("翻倍:", doubled)`
+values = [1, 2, 3]
+squares = map(lambda x: x ** 2, values)
+print(list(squares))
+
+sums = map(lambda a, b: a + b, [1, 2], [10, 20])
+print(list(sums))`
           },
           {
-            heading: 'filter：批量筛选',
-            text: '`filter(函数, 可迭代对象)` 只保留函数返回 True 的元素。等价于列表推导式 `[x for x in lst if 条件]`。',
-            code: `nums = [1, 2, 3, 4, 5, 6]
-evens = list(filter(lambda x: x % 2 == 0, nums))
-print("偶数:", evens)
+            heading: 'filter()',
+            text: '`filter(function, iterable)` 保留 function 返回真的元素。function 为 `None` 时，按元素本身的真值过滤，等价于筛选非空、非零值。`filter()` 同样返回迭代器。筛选条件复杂时，使用生成器表达式或列表推导式通常更易读。',
+            code: `numbers = [0, 1, 2, 3, 4, 5]
+evens = filter(lambda x: x % 2 == 0, numbers)
+print(list(evens))
 
-# 等价的列表推导式写法
-print("推导式写法:", [x for x in nums if x % 2 == 0])`
+truthy = filter(None, [0, "", "a", [], [1], None])
+print(list(truthy))
+
+words = ["Python", "", "Java", ""]
+print(list(filter(None, words)))`
           },
           {
-            heading: 'sorted 与 key 参数',
-            text: '`sorted(可迭代对象)` 返回一个排好序的新列表，原列表不动；支持 key 和 reverse 参数。和 list.sort() 的区别是：sort 原位修改返回 None，sorted 返回新列表。',
-            code: `pairs = [("小明", 85), ("小红", 92), ("小刚", 78)]
-by_score = sorted(pairs, key=lambda x: x[1])
-print("按成绩升序:", by_score)
+            heading: 'sorted()',
+            text: '`sorted(iterable, key=None, reverse=False)` 返回新列表，不修改原对象。`key` 接收一个函数，按返回值排序；`reverse=True` 表示降序。排序是稳定的，相等元素的相对顺序保持不变。需要原位排序列表时使用 `list.sort()`。',
+            code: `words = ["Python", "java", "C", "javascript"]
+print(sorted(words))
+print(sorted(words, key=str.lower))
+print(sorted(words, key=len, reverse=True))
 
-by_score_desc = sorted(pairs, key=lambda x: x[1], reverse=True)
-print("按成绩降序:", by_score_desc)`,
-            callouts: [
-              { variant: 'error', label: '注意', content: 'list.sort() 是原位排序返回 None，sorted() 返回新列表不改动原数据；不要写 lst = lst.sort()，结果 lst 会变成 None。' }
-            ]
+records = [("Alice", 88), ("Bob", 95), ("Cara", 79)]
+print(sorted(records, key=lambda item: item[1], reverse=True))
+
+print("原列表:", words)`
+          },
+          {
+            heading: '与推导式的取舍',
+            text: '`map()` 和 `filter()` 适合直接复用已有函数，例如 `int`、`str.strip`、`abs`。需要复杂表达式或条件分支时，列表推导式更直观。`sorted()` 没有直接替代品，排序场景优先使用它。Python 3 中 `map()` 和 `filter()` 返回迭代器，不再返回列表。',
+            table: {
+              headers: ['需求', '推荐写法', '说明'],
+              rows: [
+                ['批量转换类型', 'list(map(int, values))', '直接复用内置函数'],
+                ['按条件筛选', '`[x for x in values if x > 0]`', '条件清晰'],
+                ['同时转换和筛选', '`[f(x) for x in values if cond(x)]`', '一次完成'],
+                ['排序', '`sorted(values, key=...)`', '返回新列表']
+              ]
+            },
+            code: `values = [" 1 ", " 2 ", " 3 "]
+print(list(map(int, values)))
+print([int(value) for value in values])
+
+numbers = range(-3, 4)
+print(list(filter(lambda x: x > 0, numbers)))
+print([x for x in numbers if x > 0])`
           }
         ],
-        codeExample: `nums = [1, 2, 3, 4, 5, 6]
-print("翻倍:", list(map(lambda x: x*2, nums)))
-print("偶数:", list(filter(lambda x: x%2==0, nums)))
-print("排序:", sorted([3, 1, 2]))`,
+        codeExample: `records = [("Alice", 88), ("Bob", 95), ("Cara", 79)]
+passed = filter(lambda item: item[1] >= 80, records)
+ranked = sorted(passed, key=lambda item: item[1], reverse=True)
+for name, score in ranked:
+    print(f"{name}: {score}")`,
+        takeaways: [
+          '`map` 对每个元素应用函数，返回惰性迭代器',
+          '`filter` 保留使函数返回真的元素，function 为 `None` 时按真值过滤',
+          '`sorted` 返回新列表，`key` 决定排序依据，`reverse` 控制升降序',
+          '复杂表达式优先使用列表推导式，可读性更好'
+        ],
         tips: [
-          'map 和 filter 返回惰性对象，不 list() 一下不会立刻算出结果。',
-          '实际项目里列表推导式通常比 map/filter 更易读，map/filter 了解即可。'
+          '`map` 和 `filter` 返回迭代器，遍历一次后耗尽，需要重复使用时转成列表。',
+          '排序键需要多次计算时，先构造包含键的元组再排序。'
         ]
       }
     },
@@ -651,87 +1028,175 @@ print("排序:", sorted([3, 1, 2]))`,
       id: 'p3_percent_fmt',
       title: '% 格式化详细用法',
       stage: 'Python 控制流',
-      summary: '最古老的百分号格式化，虽然不推荐新项目用，但读旧代码一定会遇到。',
+      summary: '百分号格式化的占位符、宽度、精度与旧代码阅读。',
       content: {
-        overview: '% 格式化是 Python 最早的字符串拼接方式，语法来自 C 语言。现在新项目推荐 f-string，但你在旧代码、日志里还会大量见到它，所以必须认识。',
+        overview: '百分号格式化是 Python 早期的字符串格式化方式，语法沿用 C 语言的 printf。虽然新代码推荐 `f-string`，但标准库日志、旧项目和大量现有代码仍在使用这种写法，阅读和维护时需要掌握基本规则。',
         sections: [
           {
-            heading: '常用格式符',
-            text: '在字符串里用 `%格式符` 占位，字符串后面跟 `% (值1, 值2...)`。常用格式符：`%s` 字符串、`%d` 整数、`%f` 浮点数、`%.2f` 保留两位小数、`%x` 十六进制。',
+            heading: '常用占位符',
+            text: '百分号后跟转换类型，常见的有 `%s` 字符串、`%d` 整数、`%f` 浮点数、`%r` `repr` 表示、`%x` 十六进制。右侧可以是单个值，也可以是元组；多个占位符必须用元组提供对应数量的值。类型不匹配会触发 `TypeError`。',
             table: {
-              headers: ['格式符', '含义', '例子', '输出'],
+              headers: ['占位符', '含义', '示例'],
               rows: [
-                ['%s', '字符串', '"%s" % "hi"', 'hi'],
-                ['%d', '整数', '"%d" % 42', '42'],
-                ['%f', '浮点数', '"%f" % 3.14', '3.140000'],
-                ['%.2f', '两位小数', '"%.2f" % 3.14159', '3.14'],
-                ['%5d', '宽度5右对齐', '"%5d" % 42', '   42'],
-                ['%-5d', '宽度5左对齐', '"%-5d" % 42', '42   ']
+                ['%s', '字符串', '"%s" % "abc"'],
+                ['%d', '十进制整数', '"%d" % 42'],
+                ['%f', '浮点数，默认 6 位小数', '"%f" % 3.14'],
+                ['%.2f', '保留两位小数', '"%.2f" % 3.14159'],
+                ['%r', 'repr 表示', '"%r" % "abc"'],
+                ['%x', '十六进制小写', '"%x" % 255'],
+                ['%%', '字面量百分号', '"100%%"']
               ]
             },
             code: `name = "Alice"
 age = 18
-pi = 3.14159
+price = 19.9
 
 print("%s 今年 %d 岁" % (name, age))
-print("圆周率保留两位: %.2f" % pi)
-print("整数补宽度: [%5d]" % 42)`
+print("价格: %.2f" % price)
+print("十六进制: %x" % 255)
+print("repr: %r" % name)
+print("完成度: %d%%" % 85)`
           },
           {
-            heading: '字典式 % 格式化',
-            text: '`%(名字)s` 这种命名占位也行，后面传一个字典。拼 SQL 或模板的旧代码里常见。',
-            code: `info = {"name": "Bob", "score": 90}
-print("%(name)s 的成绩是 %(score)d 分" % info)`
+            heading: '宽度、精度与对齐',
+            text: '百分号格式化支持宽度和精度，写法为 %[标志][宽度][.精度]类型。宽度不足时默认右对齐，减号表示左对齐，0 表示补零。精度对浮点数表示小数位数，对字符串表示最大长度。',
+            code: `value = 42
+ratio = 0.856
+
+print("[%8d]" % value)
+print("[%-8d]" % value)
+print("[%08d]" % value)
+print("[%8.2f]" % 3.14159)
+print("[%-8.2f]" % 3.14159)
+print("[%.1f%%]" % (ratio * 100))`
+          },
+          {
+            heading: '映射占位符',
+            text: '占位符可以写成 `%(name)s`，右侧传入字典，按名称取值。这种写法在旧代码的模板和日志中较常见。字典缺少对应键时触发 `KeyError`。映射写法可读性优于位置元组，但仍不如 `f-string` 直接。',
+            code: `user = {"name": "Alice", "age": 18}
+print("%(name)s 今年 %(age)d 岁" % user)
+
+config = {"host": "localhost", "port": 8000}
+print("服务地址: %(host)s:%(port)d" % config)`
+          },
+          {
+            heading: '与 f-string 的对比',
+            text: '百分号格式化的占位符与值分离，阅读时需要来回对照；`f-string` 把表达式直接写在文本中，更直观，也支持任意表达式和格式说明符。维护旧代码时保留原有风格即可，新增代码优先使用 `f-string`。日志模块使用惰性格式化，应继续使用 `%s` 占位符，把参数作为额外参数传入。',
+            code: `import logging
+
+logging.basicConfig(level=logging.INFO)
+name = "Alice"
+logging.info("用户 %s 登录", name)
+
+print(f"用户 {name} 登录")
+print("%s 的长度是 %d" % (name, len(name)))`
           }
         ],
-        codeExample: `print("%s 今年 %d 岁，圆周率 %.2f" % ("Alice", 18, 3.14159))`,
-        tips: [
-          '% 格式化占位数量和后面值的数量必须一致，多一个少一个都会报错。',
-          '新项目一律用 f-string，这里只为读懂旧代码。'
-        ]
+        codeExample: `items = [("apple", 3, 4.5), ("banana", 12, 2.0)]
+for name, count, price in items:
+    print("%-8s %6d %8.2f %10.2f" % (name, count, price, count * price))`,
+        takeaways: [
+          '`%s`、`%d`、`%f` 是最常用的占位符，多个值必须用元组传入',
+          '宽度、精度和对齐标志写在百分号与类型之间',
+          '映射占位符 `%(name)s` 接收字典',
+          '新代码优先使用 `f-string`，日志模块保留惰性 `%s` 写法'
+        ],
+        tips: ['只有一个占位符时右侧可以省略元组，多个占位符必须使用元组。', '输出字面量百分号要写成 `%%`，否则会被当作占位符。']
       }
     },
     {
       id: 'p3_float',
       title: 'float() 类型转换',
       stage: 'Python 控制流',
-      summary: '把字符串或整数转成带小数的浮点数，处理用户输入的小数必备。',
+      summary: '`float()` 的转换规则、浮点精度、特殊值与取整区别。',
       content: {
-        overview: 'input() 拿到的永远是字符串，就算用户输入的是 "3.14" 也不能直接算。float() 把它转成带小数的数字。整数也能用 float() 转成 3.0 这种形式。',
+        overview: '`float()` 把整数、数字字符串或支持 `__float__` 的对象转换为浮点数。浮点数遵循 IEEE 754 双精度标准，能表示小数和科学计数法，但无法精确表示大多数十进制小数。类型转换失败会触发 `ValueError` 或 `TypeError`。',
         sections: [
           {
-            heading: 'float 的常见用法',
-            text: '`float(字符串)` 把 "3.14"、"10" 这种合法字符串转成浮点数；`float(整数)` 把整数转成浮点。非法字符串（比如 "abc"）会抛 ValueError，要配合 try-except。',
-            code: `print(float("3.14"))
-print(float("10"))
-print(float(5))
+            heading: '基本转换',
+            text: '`float()` 接收整数、浮点数、数字字符串和实现了 `__float__` 的对象。字符串可以包含正负号、小数点、指数部分和首尾空白，但不能包含千分位逗号或单位。转换结果始终是 `float`，整数部分会补上 .0。',
+            code: `print(float(3))
+print(float("3.14"))
+print(float("-2.5e3"))
+print(float("  10  "))
+print(float(True))
 
-# 模拟用户输入小数字符串
-raw = "12.5"
 try:
-    value = float(raw)
-    print("转换成功:", value, "乘以2 =", value * 2)
-except ValueError:
-    print("不是合法数字")`
+    float("1,000")
+except ValueError as exc:
+    print("ValueError:", exc)
+
+try:
+    float(None)
+except TypeError as exc:
+    print("TypeError:", exc)`
           },
           {
-            heading: '浮点数精度问题',
-            text: '浮点数在计算机里是二进制近似存储，所以 0.1 + 0.2 不等于 0.3。做相等判断时要用 abs(a - b) < 1e-9 这种差值比较，不要直接 ==。',
-            code: `print("0.1 + 0.2 =", 0.1 + 0.2)
-print("等于 0.3 吗:", 0.1 + 0.2 == 0.3)
-print("差值比较:", abs((0.1 + 0.2) - 0.3) < 1e-9)`,
-            callouts: [
-              { variant: 'error', label: '常见错误', content: '浮点数用二进制近似存储，0.1 + 0.2 != 0.3 是所有语言的共性问题；做相等判断必须用差值比较而非 ==。' }
-            ]
+            heading: '精度与比较',
+            text: '二进制浮点数无法精确表示 0.1、0.2 等十进制小数，运算结果可能出现微小误差。判断两个浮点数是否相等时，应比较差值的绝对值是否小于容差。涉及金额等需要精确十进制的场景，使用 `decimal.Decimal`。',
+            code: `a = 0.1 + 0.2
+b = 0.3
+print(a)
+print(a == b)
+print(abs(a - b) < 1e-9)
+
+from decimal import Decimal
+print(Decimal("0.1") + Decimal("0.2"))
+print(Decimal("0.1") + Decimal("0.2") == Decimal("0.3"))`
+          },
+          {
+            heading: '特殊值与边界',
+            text: '`float()` 可以解析 inf、-inf 和 nan，分别表示正无穷、负无穷和非数字。nan 与任何值比较都为 `False`，包括自身，判断时应使用 `math.isnan()`。浮点数的取值范围很大，但超过上限会得到 inf，运算结果不合法时也会产生 nan。',
+            code: `import math
+
+positive = float("inf")
+negative = float("-inf")
+not_a_number = float("nan")
+
+print(positive, negative)
+print(math.isinf(positive))
+print(math.isnan(not_a_number))
+print(not_a_number == not_a_number)
+print(positive > 1e308)`
+          },
+          {
+            heading: '与 int、round 的区别',
+            text: '`int()` 转换浮点数时直接截断小数部分，不进行四舍五入；`round()` 按银行家舍入返回整数或指定精度的小数。`float()` 只负责类型转换，不改变数值精度。需要格式化输出时使用 `f-string` 的格式说明符，而不是先转换再拼接。',
+            table: {
+              headers: ['函数', '输入 3.7', '输入 2.5', '说明'],
+              rows: [
+                ['`int()`', '3', '2', '截断小数部分'],
+                ['`round()`', '4', '2', '银行家舍入'],
+                ['`float()`', '3.7', '2.5', '保持原值，仅改变类型'],
+                ['f"{x:.0f}"', '4', '2', '格式化输出，同样采用银行家舍入']
+              ]
+            },
+            code: `value = 3.7
+print(int(value))
+print(round(value))
+print(float(value))
+print(f"{value:.0f}")
+
+print(int(2.5), round(2.5))
+print(int(-2.5), round(-2.5))`
           }
         ],
-        codeExample: `raw = "12.5"
-value = float(raw)
-print("转换后:", value, "两倍:", value * 2)
-print("0.1+0.2 == 0.3 ?", (0.1+0.2) == 0.3)`,
+        codeExample: `raw_values = ["3.14", " 2.5 ", "1e3"]
+total = 0.0
+for raw in raw_values:
+    value = float(raw)
+    total += value
+    print(f"{raw!r} -> {value}")
+print("总和:", total)`,
+        takeaways: [
+          '`float()` 接收整数、数字字符串和实现了 `__float__` 的对象',
+          '浮点数不能精确表示大多数十进制小数，比较时使用容差',
+          'inf 表示无穷，nan 表示非数字，判断 nan 使用 `math.isnan`',
+          '`int` 截断小数，`round` 使用银行家舍入，`float` 只转换类型'
+        ],
         tips: [
-          '金额计算不要直接用 float，用 decimal.Decimal 避免精度误差。',
-          'float("inf") 和 float("nan") 是合法值，做输入校验时要留意。'
+          '金额计算使用 `Decimal`，并在构造时传入字符串。',
+          '格式化浮点数时直接使用 `f-string`，不要先 `round` 再拼接。'
         ]
       }
     },
@@ -739,48 +1204,99 @@ print("0.1+0.2 == 0.3 ?", (0.1+0.2) == 0.3)`,
       id: 'p3_is_vs_eq',
       title: 'is 与 == 的区别',
       stage: 'Python 控制流',
-      summary: '== 比值是否相等，is 比是不是同一个对象，判断 None 永远用 is。',
+      summary: '`==` 与 `is` 的区别、单例判断和自定义相等。',
       content: {
-        overview: '新手最容易混淆 == 和 is。== 问的是「两个东西的值一样吗」，is 问的是「两个东西是不是同一个东西」。判断是否为 None、True、False 时一律用 is。',
+        overview: '`==` 比较两个对象的值是否相等，`is` 比较两个名称是否引用同一个对象。值相等的对象不一定是同一个对象，同一个对象的值一定相等。判断 `None`、`True`、`False` 等单例时应使用 `is`，其余比较使用 `==`。',
         sections: [
           {
-            heading: '== 比值，is 比身份',
-            text: '`a == b` 调用 a 的 __eq__ 方法，比较内容。`a is b` 比较两者在内存里是不是同一个对象（id() 是否相同）。两个内容相同的列表 == 为 True，但 is 为 False，因为它们是两块不同的内存。',
+            heading: '值相等与身份相同',
+            text: '`==` 调用对象的 `__eq__` 方法，比较内容；`is` 比较对象的 `id`，判断是否为同一块内存。两个列表内容相同但分别创建时，`==` 为 `True`，`is` 为 `False`。同一个列表赋给两个名称时，两者都指向同一对象，`is` 为 `True`。',
             code: `a = [1, 2, 3]
 b = [1, 2, 3]
 c = a
 
-print("a == b:", a == b)   # 内容相同
-print("a is b:", a is b)   # 不同对象
-print("a is c:", a is c)   # c 就是 a`,
-            callouts: [
-              { variant: 'primary', label: '核心概念', content: '== 调用 __eq__ 比较值，is 比较内存地址是否相同；两个内容相同的列表 == 为 True 但 is 为 False，因为它们是不同对象。' }
-            ]
+print("a == b:", a == b)
+print("a is b:", a is b)
+print("a is c:", a is c)
+print("id(a):", id(a))
+print("id(b):", id(b))
+print("id(c):", id(c))`
           },
           {
-            heading: '判断 None 用 is None',
-            text: 'None 在整个程序里只有一个对象，Python 官方规范要求判断是否为 None 用 `is None` 而不是 `== None`。自定义类可能重写 __eq__ 导致 == 行为异常，is 比较身份永远可靠。',
-            code: `result = None
+            heading: 'None 与单例判断',
+            text: '`None`、`True`、`False` 在程序中是单例对象，判断时应使用 `is` 或 `is not`。使用 `==` 判断 `None` 可能被自定义的 `__eq__` 方法干扰，产生意外结果。PEP 8 明确建议用 `is None` 而不是 `== None`。',
+            code: `value = None
+print(value is None)
+print(value is not None)
 
-if result is None:
-    print("结果是空")
+flag = True
+print(flag is True)
 
-x = 0
-print("x 是 None 吗:", x is None)
-print("x 不是 None 吗:", x is not None)`,
-            callouts: [
-              { variant: 'error', label: '最佳实践', content: '判断 None 必须用 is None 而非 == None，因为自定义类可能重写 __eq__ 导致 == 行为异常，is 比较身份永远可靠。' }
-            ]
+class AlwaysEqual:
+    def __eq__(self, other):
+        return True
+
+item = AlwaysEqual()
+print("item == None:", item == None)
+print("item is None:", item is None)`
+          },
+          {
+            heading: '小整数与字符串驻留',
+            text: 'CPython 会缓存一定范围内的小整数，并驻留部分字符串常量，因此某些用 `is` 比较的结果可能恰好为 `True`。这种行为属于实现细节，不应在代码中依赖。需要比较值时始终使用 `==`，需要判断同一对象时使用 `is`。',
+            code: `x = int("256")
+y = int("256")
+print("256 is 256:", x is y)
+
+a = int("257")
+b = int("257")
+print("257 is 257:", a is b)
+print("257 == 257:", a == b)
+
+s1 = "hello"
+s2 = "hello"
+print("字符串 is:", s1 is s2)
+print("字符串 ==:", s1 == s2)`
+          },
+          {
+            heading: '可变对象与自定义相等',
+            text: '可变对象的内容变化后，`==` 的结果会随之变化，但 `is` 始终判断是否为同一对象。自定义类可以重写 `__eq__` 定义相等规则，此时应同时实现 `__hash__`，否则实例不能作为字典键或集合元素。',
+            code: `class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __eq__(self, other):
+        return isinstance(other, Point) and (self.x, self.y) == (other.x, other.y)
+
+    def __hash__(self):
+        return hash((self.x, self.y))
+
+p1 = Point(1, 2)
+p2 = Point(1, 2)
+print("p1 == p2:", p1 == p2)
+print("p1 is p2:", p1 is p2)
+print("集合去重:", len({p1, p2}))`
           }
         ],
-        codeExample: `a = [1, 2, 3]
-b = [1, 2, 3]
-print("== 比值:", a == b, "| is 比身份:", a is b)
-result = None
-print("判断 None:", result is None)`,
+        codeExample: `a = [1, 2]
+b = [1, 2]
+c = a
+
+print("a == b:", a == b)
+print("a is b:", a is b)
+print("a is c:", a is c)
+
+value = None
+print("value is None:", value is None)`,
+        takeaways: [
+          '`==` 比较值，`is` 比较是否为同一个对象',
+          '判断 `None`、`True`、`False` 使用 `is`',
+          '小整数缓存和字符串驻留属于实现细节，不能依赖',
+          '重写 `__eq__` 时应同时考虑 `__hash__`'
+        ],
         tips: [
-          '判断 None、True、False 永远用 is，这是 Python 代码规范。',
-          '小整数和短字符串在 CPython 里有缓存，is 可能恰好为 True，但不要依赖这个行为。'
+          '不要用 `is` 比较数值或字符串，结果依赖解释器实现。',
+          '判断容器是否为空使用 `if not items:`，不要与 `None` 混用。'
         ]
       }
     }

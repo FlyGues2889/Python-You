@@ -159,6 +159,11 @@ const handleAction = (action: string) => {
 </template>
 
 <style scoped>
+/* 右键菜单的分隔线只做分组，不占上下间距 */
+.context-menu {
+  --m3e-menu-divider-spacing: 0px;
+}
+
 /* 光标锚点：零尺寸，仅用于定位菜单 */
 .context-menu-anchor {
   position: fixed;

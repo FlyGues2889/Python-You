@@ -12,7 +12,8 @@ import PackageManager from './components/PackageManager.vue';
 import TutorialView from './components/tutor/TutorialView.vue';
 import SettingsView from './components/SettingsView.vue';
 import PluginPanel from './components/PluginPanel.vue';
-import { getPluginPanels, getPluginThemes, getEnabledPlugins, resolvePluginsCss, activatePluginScripts, setWorkspaceRoot, ensurePluginsDir, scanPlugins } from './utils/pluginManager';
+import StatusBar from './components/StatusBar.vue';
+import { getPluginPanels, getPluginThemes, pluginRevision, resolvePluginsCss, activatePluginScripts, setWorkspaceRoot, ensurePluginsDir, scanPlugins } from './utils/pluginManager';
 import MD3LoadingModal from './components/selfComponents/loadingModal.vue';
 import { minimizeWindow, maximizeWindow, closeWindow } from './utils/tauriWindow';
 import ContextMenu from './components/ContextMenu.vue';
@@ -27,8 +28,8 @@ import { revealItemInDir, openPath } from '@tauri-apps/plugin-opener';
 import { uid } from './utils/id';
 import { resolveCodeTheme } from './utils/theme';
 import { checkUpdateOnStartup, appUpdate } from './utils/appUpdate';
-import { backendTasks, addBackendTask, updateBackendTask, finishBackendTask, type BackendTask } from './utils/backendTasks';
-import { notifications, activeNotification, pushNotification, dismissActiveNotification, executeNotificationAction, type NotificationItem } from './utils/notifications';
+import { addBackendTask, updateBackendTask, finishBackendTask } from './utils/backendTasks';
+import { pushNotification } from './utils/notifications';
 import { setQuizQuestionResult, syncQuizCompletion, getQuizQuestionResult } from './components/tutor/quizData';
 import { useSplitLayout } from './composables/useSplitLayout';
 import { useEditorTabs } from './composables/useEditorTabs';
@@ -270,6 +271,9 @@ const loadingStatus = ref(t('loadingStart'));
 const activeNavTab = ref<string>('explorer');
 const updateDialogTrigger = ref(0);
 
+// 导出到本地依赖浏览器下载；桌面端已有原生保存路径，入口不展示
+const isBrowserMode = computed(() => !nativeApi.available());
+
 // 内层 Split Pane 仅在 explorer 视图下渲染，切换到 explorer 时确保终端最小高度的观察器已就位
 watch(
   () => activeNavTab.value,
@@ -287,6 +291,7 @@ const config = ref<AppConfig>({
   autoSave: true,
   showLineNumbers: true,
   codeTheme: 'github-dark',
+  contrastLevel: 'low',
   enableWheelZoom: true,
   autoPairQuotes: true,
   demoMode: false,
@@ -340,25 +345,9 @@ const engineLabel = computed(() => nativePython.statusLabel.value);
 // 网页端环境（非 Tauri）：显示环境提示条（FR-6.8：数据仅存本浏览器）
 const isWebEnv = computed(() => !nativeApi.available());
 
-// ---- 标题栏后台任务：指示器按钮 + 弹窗任务列表 ----
+// ---- 全局底部状态栏：后台任务、行列定位、解释器、更新与通知 ----
 // 任务状态集中在 utils/backendTasks 单例：包安装等子组件可直接登记并更新进度（FR-5.6）
-
-// 指示器主显示：由任务列表派生（有运行中任务 → 转圈 + 任务文字；无 → 后台无内容）
-const activeBackendTask = computed(() => backendTasks.value.find((t) => t.status === 'running'));
-// 列表只显示未完成任务（进行中 / 失败），已完成的不再展示（数据仍保留供状态复用）
-const visibleBackendTasks = computed(() => backendTasks.value.filter((t) => t.status !== 'done'));
-const backendBusy = computed(() => !!activeBackendTask.value);
-const backendStatus = computed(() => activeBackendTask.value?.label || '');
-// 后台任务列表用弹窗查看（点击标题栏状态栏打开）
-const isBackendTasksOpen = ref(false);
 const hasUpdate = computed(() => !!appUpdate.info?.hasUpdate);
-// 有真实进度时在状态文字后追加百分比（无进度数据不显示，保持不确定态）
-const backendProgressSuffix = computed(() => {
-  const p = activeBackendTask.value?.progress;
-  return typeof p === 'number' ? ` ${p}%` : '';
-});
-const backendTaskStatusText = (s: BackendTask['status']) =>
-  s === 'running' ? t('backendTaskRunning') : s === 'done' ? t('backendTaskDone') : t('backendTaskFailed');
 
 const handleNavigateToUpdate = () => {
   activeNavTab.value = 'settings';
@@ -391,31 +380,61 @@ const schedulePluginRefresh = () => {
   pluginRefreshTimer = window.setTimeout(() => { void refreshPluginRuntime(); }, 300);
 };
 
+// 工作区里的插件文件变化（外部编辑或应用内保存）都触发重扫，避免必须重启才能生效
+const isPluginPath = (path: string) => {
+  const normalized = path.replace(/\\/g, '/').toLowerCase();
+  return normalized === '/plugins' || normalized.startsWith('/plugins/');
+};
+
+let pluginRescanTimer: number | undefined;
+const schedulePluginRescan = () => {
+  if (!workspaceRootPath.value) return;
+  window.clearTimeout(pluginRescanTimer);
+  pluginRescanTimer = window.setTimeout(() => { void scanPlugins(); }, 500);
+};
+
+watch(pluginRevision, schedulePluginRefresh);
+
 watch(workspaceRootPath, async (path) => {
   setWorkspaceRoot(path);
   if (path) {
     await ensurePluginsDir();
     await scanPlugins();
-    await refreshPluginRuntime();
   }
 }, { immediate: true });
 
-watch(
-  () => getEnabledPlugins().map((p) => `${p.manifest.id}:${p.enabled}:${p.manifest.version}`).join('|'),
-  schedulePluginRefresh
-);
+// 当前面板所属插件被禁用/移除后回到代码编辑页，避免主区域空白
+watch(pluginPanels, (panels) => {
+  const tab = activeNavTab.value;
+  if (!tab.startsWith('plugin:')) return;
+  const key = tab.slice(6);
+  if (!panels.some((entry) => `${entry.pluginId}:${entry.panel.id}` === key)) {
+    activeNavTab.value = 'explorer';
+  }
+});
 
 const pluginThemes = computed(() => getPluginThemes());
+const appliedPluginThemeVars = new Set<string>();
+
+const clearPluginThemeVars = () => {
+  const root = document.documentElement;
+  for (const key of appliedPluginThemeVars) root.style.removeProperty(key);
+  appliedPluginThemeVars.clear();
+};
+
 watch(
   () => [config.value.pluginThemeId, pluginThemes.value] as const,
   ([themeId, themes]) => {
-    const root = document.documentElement;
-    root.querySelectorAll('[data-plugin-theme-var]').forEach((el) => el.remove());
+    clearPluginThemeVars();
     if (!themeId) return;
     const entry = themes.find((e) => `${e.pluginId}:${e.theme.id}` === themeId);
     if (!entry) return;
+    const root = document.documentElement;
     for (const [key, value] of Object.entries(entry.theme.colors)) {
+      // 主题契约只允许覆盖 CSS 变量，避免插件借 colors 设置任意样式属性
+      if (!key.startsWith('--') || typeof value !== 'string') continue;
       root.style.setProperty(key, value);
+      appliedPluginThemeVars.add(key);
     }
   },
   { immediate: true, flush: 'post' }
@@ -765,6 +784,7 @@ const updateTheme = () => {
   } else {
     root.classList.remove('dark');
   }
+  root.dataset.contrast = config.value.contrastLevel || 'low';
 };
 
 // File Navigation & Helpers
@@ -785,6 +805,8 @@ const writeDiskFile = async (item: FSItem, abs: string, content: string) => {
     await nativeApi.writeFile(abs, content);
     item.mtime = await nativeApi.statMtime(abs);
     noteSelfChange();
+    // 应用内保存会刷新 watcher 基线，插件目录的改动要在这里主动触发重扫
+    if (isPluginPath(item.path)) schedulePluginRescan();
   } catch (e) { }
 };
 
@@ -888,6 +910,10 @@ const applyWorkspaceChange = async (change: WorkspaceChange) => {
   if (applyingWorkspaceChange) return;
   applyingWorkspaceChange = true;
   try {
+    // 插件目录里的任何增删改都需要重扫（清单、CSS、脚本都可能在磁盘上被改）
+    const pluginPaths = [...change.added.map((entry) => entry.path), ...change.removed, ...change.modified];
+    if (pluginPaths.some(isPluginPath)) schedulePluginRescan();
+
     for (const path of change.removed) removeItemByPath(workspaceItems.value, path);
     for (const entry of change.added) addEntryToTree(entry);
 
@@ -993,7 +1019,12 @@ const handleCreateFolder = (parentId: string | null, name: string) => {
     const parentAbs = parentId
       ? absPath(workspaceRootPath.value, getParentPath(parentId))
       : workspaceRootPath.value;
-    nativeApi.createDir(parentAbs, name).then(noteSelfChange).catch(() => { });
+    nativeApi.createDir(parentAbs, name)
+      .then(() => {
+        noteSelfChange();
+        if (isPluginPath(newFolder.path)) schedulePluginRescan();
+      })
+      .catch(() => { });
   }
 
 
@@ -1015,7 +1046,12 @@ const handleRenameItem = (item: FSItem, newName: string) => {
 
   // 原生工作区：重命名磁盘上的真实文件/文件夹
   if (workspaceRootPath.value) {
-    nativeApi.renamePath(absPath(workspaceRootPath.value, oldPath), newName).then(noteSelfChange).catch(() => { });
+    nativeApi.renamePath(absPath(workspaceRootPath.value, oldPath), newName)
+      .then(() => {
+        noteSelfChange();
+        if (isPluginPath(oldPath) || isPluginPath(item.path)) schedulePluginRescan();
+      })
+      .catch(() => { });
   }
 
 };
@@ -1025,7 +1061,13 @@ const confirmDelete = () => {
     const item = deleteTargetItem.value;
     // 原生工作区：先删除磁盘上的真实文件/文件夹
     if (workspaceRootPath.value) {
-      nativeApi.deletePath(absPath(workspaceRootPath.value, item.path)).then(noteSelfChange).catch(() => { });
+      const deletedPath = item.path;
+      nativeApi.deletePath(absPath(workspaceRootPath.value, deletedPath))
+        .then(() => {
+          noteSelfChange();
+          if (isPluginPath(deletedPath)) schedulePluginRescan();
+        })
+        .catch(() => { });
     }
     removeItemFromTree(workspaceItems.value, item.id);
     // Close tab if open
@@ -1328,7 +1370,7 @@ onMounted(() => {
               <span slot="icon" class="material-symbols-rounded">save</span>
               {{ t('save') }}
             </m3e-menu-item>
-            <m3e-menu-item @click="activeTabObject && handleDownloadFile(activeTabObject)">
+            <m3e-menu-item v-if="isBrowserMode" @click="activeTabObject && handleDownloadFile(activeTabObject)">
               <span slot="icon" class="material-symbols-rounded">download</span>
               {{ t('downloadFile') }}
             </m3e-menu-item>
@@ -1463,35 +1505,22 @@ onMounted(() => {
             </m3e-icon-button>
           </div>
 
-          <div class="toolbar-group run-group">
+          <div class="run-group">
             <!-- 运行 / 停止：停止按钮只在当前后端可中断时出现（演示引擎瞬时执行且不可中断，不显示停止） -->
             <template v-if="pythonRunner.isRunning.value && pythonRunner.capabilities.value.interrupt !== 'none'">
               <m3e-button variant="outlined" size="extra-small" class="stopBtn" width="wide" :title="t('stopCode')"
                 @click="codeEditorRef?.stopCode()">
-                <span slot="icon" class="material-symbols-rounded">stop</span>
+                <span slot="icon" class="material-symbols-rounded-fill">stop</span>
                 {{ t('stopCode') }}
               </m3e-button>
             </template>
             <template v-else>
               <m3e-button variant="filled" size="extra-small" class="runBtn" width="wide" :disabled="!activeTabObject"
                 :title="t('runCode')" @click="codeEditorRef?.runCode()">
-                <span slot="icon" class="material-symbols-rounded">play_arrow</span>
+                <span slot="icon" class="material-symbols-rounded-fill">play_arrow</span>
                 {{ t('runCode') }}
               </m3e-button>
             </template>
-
-            <!-- 解释器版本管理器：点击按钮弹出选择弹窗（文字超长省略） -->
-            <m3e-button size="extra-small" class="interpreter-btn marginBtn" @click="isInterpreterOpen = true">
-              <span slot="trailing-icon" class="material-symbols-rounded">keyboard_arrow_down</span>
-              <span class="interpreter-btn-label">{{ engineLabel || t('engineLabelDefault') }}</span>
-            </m3e-button>
-          </div>
-
-          <div class="right-toolbar-group">
-            <span class="cursor-position-tag">
-              {{ t('cursorPositionText').replace('{line}', String(editorCursor.line)).replace('{col}',
-                String(editorCursor.col)) }}
-            </span>
           </div>
         </div>
 
@@ -1505,15 +1534,10 @@ onMounted(() => {
             <m3e-card slot="start">
               <FileTree ref="fileTreeRef" :workspace-items="workspaceItems"
                 :active-file-id="activeTabObject?.fileId || null" :workspace-root="workspaceRootPath"
-                :backend-status-text="backendStatus || t('statusIdle') + backendProgressSuffix"
-                :backend-busy="backendBusy" :has-update="hasUpdate"
-                :active-notification="activeNotification"
                 @select-file="handleSelectFile" @toggle-folder="handleToggleFolder" @create-file="handleCreateFile"
                 @create-folder="handleCreateFolder" @rename-item="handleRenameItem" @delete-item="requestDeleteItem"
                 @run-file="handleRunFile" @download-file="handleDownloadFile" @show-toast="showToast"
-                @contextmenu-filetree="(e, item) => openContextMenu(e, 'filetree', item)"
-                @open-backend-tasks="isBackendTasksOpen = true" @navigate-to-update="handleNavigateToUpdate"
-                @dismiss-notification="dismissActiveNotification()" />
+                @contextmenu-filetree="(e, item) => openContextMenu(e, 'filetree', item)" />
             </m3e-card>
 
             <!-- 代码编辑区域 / 终端区域（编辑区 75% / 终端 25%，受控绑定：拖拽比例随窗口变化保持） -->
@@ -1567,41 +1591,15 @@ onMounted(() => {
             :icon="activePluginPanel.panel.icon" />
         </main>
       </div>
+
+      <!-- 全局状态栏：所有页面可见（后台任务 / 行列 / 解释器 / 更新 / 通知） -->
+      <StatusBar :engine-label="engineLabel" :has-update="hasUpdate" :cursor-line="editorCursor.line"
+        :cursor-col="editorCursor.col" :show-cursor="activeNavTab === 'explorer' && !!activeTabObject"
+        @open-interpreter="isInterpreterOpen = true" @navigate-to-update="handleNavigateToUpdate" @click.stop />
     </div>
 
     <!-- App Initialization Loading Modal -->
     <MD3LoadingModal :show="isInitializing" :status="loadingStatus" />
-
-    <!-- 后台任务和通知 Dialog：点击标题栏状态栏弹出 -->
-    <m3e-dialog :open="isBackendTasksOpen" @cancel="isBackendTasksOpen = false" @closed="isBackendTasksOpen = false">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="material-symbols-rounded m3e-dialog-icon">sync</span>
-        <span class="m3e-dialog-title">{{ t('backendTasksTitle') }}</span>
-      </span>
-      <div class="backend-task-panel">
-        <div v-if="visibleBackendTasks.length === 0 && notifications.length === 0" class="backend-task-empty">{{
-          t('backendTasksEmpty') }}</div>
-        <div v-for="task in visibleBackendTasks" :key="`task-${task.id}`" class="backend-task-row">
-          <div class="backend-task-item">
-            <span class="backend-task-dot" :class="`is-${task.status}`"></span>
-            <span class="backend-task-label">{{ task.label }}</span>
-            <span class="backend-task-status">{{ task.status === 'running' && typeof task.progress === 'number' ?
-              `${task.progress}%` : backendTaskStatusText(task.status) }}</span>
-          </div>
-          <m3e-linear-progress-indicator v-if="task.status === 'running' && typeof task.progress === 'number'"
-            class="backend-task-progress" :value="task.progress"></m3e-linear-progress-indicator>
-        </div>
-        <div v-for="item in notifications" :key="`notif-${item.id}`" class="notification-history-item"
-          :class="{ 'has-action': item.action }" @click="item.action && executeNotificationAction(item)">
-          <span class="material-symbols-rounded notification-history-icon">notifications</span>
-          <span class="notification-history-text">{{ item.message }}</span>
-          <span v-if="item.action" class="notification-history-action">{{ item.action }}</span>
-        </div>
-      </div>
-      <div slot="actions" class="m3e-dialog-actions">
-        <m3e-button variant="filled" size="small" @click="isBackendTasksOpen = false">{{ t('closeTitle') }}</m3e-button>
-      </div>
-    </m3e-dialog>
 
     <!-- Delete Confirmation Dialog -->
     <m3e-dialog :open="isDeleteDialogOpen" @cancel="isDeleteDialogOpen = false" @closed="isDeleteDialogOpen = false">
@@ -1858,6 +1856,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* 标题栏下拉菜单的分隔线只做分组，不占上下间距 */
+.app-top-menu-bar m3e-menu {
+  --m3e-menu-divider-spacing: 0px;
+}
+
 .app-container {
   --titlebar-height: 32px;
   height: 100vh;
@@ -1905,7 +1908,7 @@ m3e-nav-rail {
 }
 
 .title-bar-brand {
-  padding-left: 1rem;
+  padding-left: 0.5rem;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1925,100 +1928,23 @@ m3e-nav-rail {
   z-index: 35000;
 }
 
-/* 标题栏中央承载层：用 flex 居中，不用 transform——
-   m3e 的浮层锚定走 offsetLeft/offsetTop（不含 transform），带位移的按钮会让
-   后台任务列表浮层整体偏掉半个按钮宽度，文字越长偏得越多 */
-
-/* rich-tooltip 内后台任务列表 */
-.backend-task-panel {
-  min-width: 15rem;
-  padding: 2px 0;
-}
-
-.backend-task-empty {
-  padding: 8px 0;
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-}
-
-.backend-task-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  font-size: 0.75rem;
-  color: var(--text-color);
-}
-
-.backend-task-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.backend-task-dot.is-running {
-  background-color: var(--primary);
-  animation: backend-dot-pulse 1s ease-in-out infinite;
-}
-
-.backend-task-dot.is-done {
-  background-color: var(--success);
-}
-
-.backend-task-dot.is-failed {
-  background-color: var(--error);
-}
-
-@keyframes backend-dot-pulse {
-
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.35;
-  }
-}
-
-.backend-task-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.backend-task-status {
-  flex-shrink: 0;
-  font-size: 0.6875rem;
-  color: var(--text-tertiary);
-}
-
-/* 安装等任务的真实进度条（M3 LinearProgressIndicator：4dp 高、全圆角、primary 活动段） */
-/* 只是给它留位置：厚度/圆角/配色都由 m3e-linear-progress-indicator 自己的 token 决定 */
-.backend-task-progress {
-  display: block;
-  margin: 2px 0 4px 16px;
-}
-
-
 .app-layout-wrapper {
   width: 100%;
-  height: calc(100vh - var(--titlebar-height));
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   background-color: var(--surface-color);
   display: flex;
   flex-direction: column;
 }
 
-/* 外层 Split Pane：工作区布局的 flex 子项，占满工具栏下方的剩余高度 */
+/* 外层 Split Pane：工作区布局的 flex 子项，占满工具栏下方的剩余高度；
+   底部由状态栏收边，不再给内容留底部外边距；右侧 12px 与教程内容面板对齐 */
 .app-layout-wrapper>m3e-split-pane {
   flex: 1;
   height: auto;
   min-height: 0;
-  margin: 0 0.4rem 0.4rem 0
+  margin: 0 12px 0 0;
 }
 
 .app-layout-wrapper m3e-split-pane m3e-split-pane {
@@ -2044,48 +1970,6 @@ m3e-nav-rail {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-
-/* --- 标题栏通知 --- */
-
-/* --- 通知历史 --- */
-.notification-history-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  font-size: 0.75rem;
-  color: var(--text-color);
-  border-radius: 4px;
-}
-
-.notification-history-item.has-action {
-  cursor: pointer;
-}
-
-.notification-history-item.has-action:hover {
-  background-color: var(--surface-variant);
-}
-
-.notification-history-icon {
-  font-size: 14px;
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-}
-
-.notification-history-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.notification-history-action {
-  flex-shrink: 0;
-  font-size: 0.6875rem;
-  color: var(--primary);
-  font-weight: 600;
 }
 
 /* 网页端环境提示条：无底色/无边框的纯文字信息条，不遮挡操作 */
@@ -2130,31 +2014,8 @@ m3e-nav-rail {
 .run-group {
   gap: 0;
   padding: 0.1rem 0.4rem 0.1rem 0;
-}
 
-.right-toolbar-group {
-  position: absolute;
-  right: 12px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-}
-
-.cursor-position-tag {
-  font-family: var(--font-mono);
-}
-
-/* 版本管理器按钮：最长 16rem，文字超长省略 */
-.interpreter-btn {
-  max-width: 16rem;
-}
-
-.interpreter-btn-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  margin-left: 2rem;
 }
 
 .marginBtn {

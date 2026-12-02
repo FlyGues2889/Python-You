@@ -27,11 +27,15 @@ async function loadAppData() {
   try {
     const result = await build({
       root: ROOT,
+      configFile: false, // 不加载应用配置：应用侧的 manualChunks 会把产物拆成多块，无法用 data URL 直接导入
       logLevel: 'error',
       build: {
         write: false,
         minify: false,
         lib: { entry: ENTRY, formats: ['es'], fileName: 'data' },
+        rollupOptions: {
+          output: { inlineDynamicImports: true, manualChunks: undefined },
+        },
       },
     });
     const chunk = result[0].output.find((o) => o.type === 'chunk');

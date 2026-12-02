@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import type { FSItem } from '../types';
 
 interface FsEntry {
@@ -57,6 +58,14 @@ export const nativeApi = {
 
   pickFile(filters?: { name: string; extensions: string[] }[]): Promise<string | null> {
     return open({ multiple: false, filters }) as Promise<string | null>;
+  },
+
+  // ---------- 外部链接 ----------
+  // 桌面端交给系统默认浏览器；网页端退回新标签页
+  openUrl(url: string): Promise<void> {
+    if (this.available()) return openUrl(url);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return Promise.resolve();
   },
 
   // ---------- 文件系统 ----------

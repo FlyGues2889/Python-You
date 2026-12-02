@@ -1,9 +1,11 @@
 ﻿<script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { getTopicQuizScore, type QuizScore } from './quizData';
 import { type TutorialStage, type TutorialTopic } from './tutorialData';
 import TutorialFormattedText from './TutorialFormattedText.vue';
 import { useI18n } from '../../utils/i18n';
+import { safeStorage } from '../../utils/storage';
+import { paneScroller, whenPaneScroller } from '../../utils/contentPane';
 
 const { t } = useI18n();
 
@@ -11,6 +13,7 @@ const props = defineProps<{
   /** 当前系列的阶段（由 TutorialView 传入，目录只展示该系列） */
   stages?: TutorialStage[];
   seriesTitle?: string;
+  seriesId?: string;
   activeTopicId?: string;
 }>();
 
@@ -60,10 +63,39 @@ const stagesWithRows = computed(() =>
     .map(stage => ({ stage, rows: topicRows(stage) }))
     .filter(item => item.rows.length > 0)
 );
+
+// 目录页的阅读位置：从测验返回目录时落回上次看的那一段
+const viewRef = ref<HTMLElement | null>(null);
+const scrollKeyOf = (seriesId: string) => `python_you_quizdir_scroll_${seriesId || 'default'}`;
+
+const saveScroll = (seriesId: string) => {
+  const sc = paneScroller(viewRef.value);
+  if (sc) safeStorage.setItem(scrollKeyOf(seriesId), sc.scrollTop.toString());
+};
+
+const restoreScroll = (seriesId: string) => {
+  whenPaneScroller(viewRef.value, (sc) => {
+    const raw = safeStorage.getItem(scrollKeyOf(seriesId));
+    const top = raw ? Number(raw) : 0;
+    sc.scrollTop = Number.isFinite(top) ? Math.max(0, top) : 0;
+  });
+};
+
+let lastSeriesId = props.seriesId || '';
+
+watch(() => props.seriesId, (id) => {
+  const next = id || '';
+  if (lastSeriesId) saveScroll(lastSeriesId);
+  lastSeriesId = next;
+  nextTick(() => restoreScroll(next));
+});
+
+onMounted(() => restoreScroll(lastSeriesId));
+onBeforeUnmount(() => saveScroll(lastSeriesId));
 </script>
 
 <template>
-  <m3e-content-pane class="quiz-directory">
+  <m3e-content-pane ref="viewRef" class="quiz-directory">
     <div class="quiz-dir-wrapper">
       <!-- 面包屑：学习 / 当前系列 / 测验 / 目录（与文章页同一套层级，只是第三级是「测验」） -->
       <m3e-breadcrumb class="dir-breadcrumb density-3">
@@ -75,9 +107,9 @@ const stagesWithRows = computed(() =>
 
       <div class="quiz-dir-header">
         <!-- 返回学习首页：与文章正文标题栏、测验题头同一位置同一款式 -->
-        <m3e-icon-button class="dir-back-btn" variant="text" :title="t('backToLearnHome')"
-          @click="emit('back-to-home')"disabled>
-          <span class="material-symbols-rounded">done_all</span>
+        <m3e-icon-button class="dir-back-btn" variant="outlined" :title="t('backToLearnHome')"
+          @click="emit('back-to-home')">
+          <span class="material-symbols-rounded">home</span>
         </m3e-icon-button>
         <div>
           <div class="dir-title">{{ t('quizDirectoryTitle') }}</div>
@@ -141,7 +173,7 @@ const stagesWithRows = computed(() =>
   /* 外边距留在 host 上（露出的空隙由父级 --bg-color 填充 → 边距可见）；
      背景/圆角/内边距由 m3e-content-pane 的 shadow 内元素绘制，经变量控制
      （与测验答题页/文章正文同一套:--bg-color + 1rem + 32px 内边距） */
-  margin: 0 12px 12px;
+  margin: 0 12px 0;
   --m3e-content-pane-container-shape: 1rem;
   --m3e-content-pane-container-color: var(--bg-color);
   --m3e-content-pane-container-padding: 32px;
