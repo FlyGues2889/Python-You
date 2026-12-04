@@ -58,13 +58,6 @@ m3e-option-panel m3e-optgroup m3e-option {
   --m3e-option-color: var(--on-surface);
 }
 
-/* 主布局 split-pane 拖拽手柄：全局唯一布局组件 */
-m3e-split-pane {
-  --m3e-split-pane-drag-handle-container-width: 8px;
-  --m3e-split-pane-drag-handle-width: 2px;
-  --m3e-split-pane-drag-handle-pressed-width: 6px;
-}
-
 m3e-button {
   --m3e-button-extra-small-label-text-font-size: var(--text-size-xs);
   /* 禁用态容器 = onSurface 12% 透明度（M3 的 disabled container 规范）；

@@ -1,11 +1,13 @@
 import { createApp } from 'vue';
 import App from './App.vue';
+import DetachedEditorApp from './components/DetachedEditorApp.vue';
 
 import "@m3e/web/all";
 import './assets/index.css';
 import { minimizeWindow, maximizeWindow, closeWindow } from './utils/tauriWindow';
 
-const app = createApp(App);
+const isDetached = new URLSearchParams(window.location.search).has('detachedGroup');
+const app = createApp(isDetached ? DetachedEditorApp : App);
 app.mount('#root');
 
 // Window control handlers (supports Tauri v1/v2 & Web fallback)

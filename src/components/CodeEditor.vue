@@ -11,25 +11,43 @@ import { focusInlineInput, isOverlayCloseBlur } from '../utils/inlineEdit';
 import { formatCodeText } from '../utils/codeFormat';
 import { backspaceIndent, indentForNewLine, indentLines, isInsideStringAt, outdentLines, reindentText, stringAndCommentRanges } from '../utils/pythonIndent';
 import CodeUsageTooltip from './CodeUsageTooltip.vue';
+import { resetTabDrag, tabDrag, type TabDropTarget } from '../utils/tabDrag';
 import 'highlight.js/styles/github-dark.css';
 
 const { t, tf } = useI18n();
 
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   tabs: EditorTab[];
   activeTabId: string | null;
+  groupId: string;
+  /** 当前编辑器组是否是最后获得焦点/交互的组（用于持久焦点边界） */
+  focused?: boolean;
+  /** 只有最近拆分出的编辑器组显示拆分按钮，避免多组时每栏都出现入口 */
+  showSplit?: boolean;
+  /** 独立窗口里禁用标签拖拽，避免产生当前窗口无法处理的落点 */
+  tabDragEnabled?: boolean;
+  splitHorizontal?: 'before' | 'after';
+  splitVertical?: 'before' | 'after';
   config: AppConfig;
   workspaceFiles: FSItem[];
   codeTheme?: string; // 已解析的代码主题（'system' 由 App.vue 映射为具体主题）
   initialCursors?: Record<string, { line: number; col: number }>;
   // App 侧命令通道（批次 4）：标题栏/工具栏/右键菜单经 command prop 触发编辑器内部动作
   command?: { cmd: string; arg?: unknown; seq: number } | null;
-}>();
+  commandActive?: boolean;
+}>(), {
+  showSplit: true,
+  tabDragEnabled: true,
+});
 
 const emit = defineEmits<{
   (e: 'select-tab', tabId: string): void;
   (e: 'close-tab', tabId: string): void;
+  (e: 'split-group', orientation: 'horizontal' | 'vertical', position: 'before' | 'after'): void;
+  (e: 'contextmenu-tab', payload: { event: MouseEvent; tabId: string; groupId: string }): void;
+  (e: 'contextmenu-tabbar', payload: { event: MouseEvent; groupId: string }): void;
+  (e: 'tab-drop', payload: { tabId: string; fromGroupId: string; target: TabDropTarget }): void;
   (e: 'content-change', tabId: string, newContent: string): void;
   (e: 'save-tab', tabId: string): void;
   (e: 'add-console-output', output: ConsoleOutput): void;
@@ -53,6 +71,23 @@ const cursorCol = ref(1);
 const activeTab = computed(() => {
   return props.tabs.find((t) => t.id === props.activeTabId) || null;
 });
+
+const altPressed = ref(false);
+const activeSplit = computed(() =>
+  altPressed.value
+    ? {
+        orientation: 'vertical' as const,
+        position: props.splitVertical || 'after',
+        title: t('splitEditorDown'),
+        icon: props.splitVertical === 'before' ? 'splitscreen_top' : 'splitscreen_bottom',
+      }
+    : {
+        orientation: 'horizontal' as const,
+        position: props.splitHorizontal || 'after',
+        title: t('splitEditorRight'),
+        icon: props.splitHorizontal === 'before' ? 'splitscreen_left' : 'splitscreen_right',
+      },
+);
 
 // Detect language from file extension
 const getLanguage = (fileName: string) => {
@@ -414,18 +449,27 @@ const applyCursor = (line: number, col: number) => {
   let offset = 0;
   for (let i = 0; i < targetLine - 1; i++) offset += (lines[i]?.length ?? 0) + 1;
   const targetCol = Math.max(1, col);
-  offset += Math.min(targetCol - 1, lines[targetLine - 1]?.length ?? 0);
+  const targetColInLine = Math.min(targetCol - 1, lines[targetLine - 1]?.length ?? 0);
+  offset += targetColInLine;
   el.setSelectionRange(offset, offset);
-  const fontSize = parseFloat(getComputedStyle(el).fontSize) || 15;
+  const style = getComputedStyle(el);
+  const fontSize = parseFloat(style.fontSize) || 15;
+  const paddingLeft = parseFloat(style.paddingLeft) || 12;
+  const caretX = paddingLeft + measureTextWidth((lines[targetLine - 1] ?? '').slice(0, targetColInLine), style.font);
+  if (caretX - el.scrollLeft < paddingLeft) {
+    el.scrollLeft = Math.max(0, caretX - paddingLeft);
+  } else if (caretX - el.scrollLeft > el.clientWidth - paddingLeft) {
+    el.scrollLeft = Math.max(0, caretX - el.clientWidth + paddingLeft);
+  }
   el.scrollTop = Math.max(0, (targetLine - 3) * fontSize * 1.5);
   updateCursorPosition();
 };
 
 const restoreCursorForTab = (path: string) => {
   const mem = cursorMemory.value[path];
-  if (mem) {
-    nextTick(() => applyCursor(mem.line, mem.col));
-  }
+  // 没有记忆时也落回开头：新建的 textarea 默认把光标放在文末，窗口重挂载后
+  // 聚焦会把视图横向滚到最长行末尾，看起来像代码被裁掉了
+  nextTick(() => applyCursor(mem?.line ?? 1, mem?.col ?? 1));
 };
 
 // 切换标签页时恢复该文件的记忆光标位置
@@ -1342,10 +1386,24 @@ const execEditorCommand = (cmd: string, arg?: unknown) => {
       break;
     case 'focus': textareaRef.value?.focus(); break;
     case 'reveal': if (typeof arg === 'number') revealLine(arg); break;
+    case 'pluginInsertText':
+    case 'pluginReplaceSelection': {
+      if (typeof arg !== 'string' || !activeTab.value) break;
+      const el = textareaRef.value;
+      const value = activeTab.value.content;
+      const start = el ? el.selectionStart : value.length;
+      const end = el ? el.selectionEnd : value.length;
+      const next = value.slice(0, start) + arg + value.slice(end);
+      applyContentEdit(activeTab.value.id, next, start + arg.length);
+      break;
+    }
   }
 };
-watch(() => props.command?.seq, (seq, oldSeq) => {
-  if (!seq || seq === oldSeq || !props.command) return;
+let lastCommandSeq = props.command?.seq ?? 0;
+watch(() => props.command?.seq, (seq) => {
+  if (!seq || seq === lastCommandSeq || !props.command) return;
+  lastCommandSeq = seq;
+  if (props.commandActive === false) return;
   execEditorCommand(props.command.cmd, props.command.arg);
 });
 // 撤销/重做可用状态经事件上抛（App 工具栏禁用态；不再经 expose 读取）
@@ -1384,14 +1442,175 @@ const handleTabKeydown = (e: KeyboardEvent, tabId: string) => {
   emit('select-tab', tabId);
 };
 
+// ---- 标签拖拽：组内排序、跨组移动、拖到组边缘拆分 ----
+const DROP_EDGE_RATIO = 0.25;
+let tabPress: {
+  tabId: string;
+  label: string;
+  startX: number;
+  startY: number;
+  dragging: boolean;
+} | null = null;
+const suppressTabClick = ref(false);
+
+const computeDropTarget = (x: number, y: number): TabDropTarget | null => {
+  // 先按几何范围找标签条：滚动按钮/标签间隙用 elementFromPoint 会落到按钮上，
+  // 被误判成组边缘拆分；整条 wrap 区域都应优先当作“插入/排序”落点。
+  for (const wrap of document.querySelectorAll('.editor-tabs-wrap') as NodeListOf<HTMLElement>) {
+    const wrapRect = wrap.getBoundingClientRect();
+    if (x < wrapRect.left || x > wrapRect.right || y < wrapRect.top || y > wrapRect.bottom) continue;
+    const tabsBar = wrap.querySelector('.editor-tabs-bar') as HTMLElement | null;
+    const groupId = tabsBar?.dataset.groupId || '';
+    if (!tabsBar || !groupId) continue;
+    const barRect = tabsBar.getBoundingClientRect();
+    const items = [...tabsBar.querySelectorAll('.editor-tab-item')] as HTMLElement[];
+    let index = items.length;
+    for (let i = 0; i < items.length; i++) {
+      const rect = items[i].getBoundingClientRect();
+      if (x < rect.left + rect.width / 2) {
+        index = i;
+        break;
+      }
+    }
+    // 落在左侧滚动按钮区域时插入到最前；标签条右侧空白插入到末尾
+    if (x < barRect.left - 8) index = 0;
+    return { kind: 'tab', groupId, index };
+  }
+
+  // 单栏也允许拖到边缘拆分；落点不在标签条上时按组区域计算拆分方向。
+  const hit = document.elementFromPoint(x, y) as HTMLElement | null;
+  const groupEl = hit?.closest('[data-editor-group-id]') as HTMLElement | null;
+  const groupId = groupEl?.dataset.editorGroupId || '';
+  if (!groupEl || !groupId) return null;
+  // 源组只有这一个标签时，拖回本组边缘不会产生新组（源组会随空关闭），
+  // 预览按整个区域显示，避免误导成会拆分。
+  if (groupId === props.groupId && props.tabs.length <= 1) {
+    return { kind: 'group', groupId, edge: 'center' };
+  }
+  const rect = groupEl.getBoundingClientRect();
+  const rx = (x - rect.left) / Math.max(1, rect.width);
+  const ry = (y - rect.top) / Math.max(1, rect.height);
+  if (rx < DROP_EDGE_RATIO) return { kind: 'group', groupId, edge: 'left' };
+  if (rx > 1 - DROP_EDGE_RATIO) return { kind: 'group', groupId, edge: 'right' };
+  if (ry < DROP_EDGE_RATIO) return { kind: 'group', groupId, edge: 'top' };
+  if (ry > 1 - DROP_EDGE_RATIO) return { kind: 'group', groupId, edge: 'bottom' };
+  return { kind: 'group', groupId, edge: 'center' };
+};
+
+const cleanupTabDragListeners = () => {
+  window.removeEventListener('pointermove', onTabPointerMove);
+  window.removeEventListener('pointerup', onTabPointerUp);
+  window.removeEventListener('pointercancel', onTabPointerUp);
+};
+
+const finishTabDrag = (cancelled: boolean) => {
+  const press = tabPress;
+  const target = tabDrag.target;
+  const fromGroupId = tabDrag.fromGroupId;
+  tabPress = null;
+  cleanupTabDragListeners();
+  document.body.classList.remove('is-tab-dragging');
+  const wasDragging = !!press?.dragging;
+  resetTabDrag();
+  if (!wasDragging || cancelled || !press || !target) return;
+  suppressTabClick.value = true;
+  setTimeout(() => {
+    suppressTabClick.value = false;
+  }, 0);
+  emit('tab-drop', { tabId: press.tabId, fromGroupId, target });
+};
+
+const onTabPointerMove = (e: PointerEvent) => {
+  if (!tabPress) return;
+  const dx = e.clientX - tabPress.startX;
+  const dy = e.clientY - tabPress.startY;
+  if (!tabPress.dragging) {
+    if (Math.hypot(dx, dy) < 5) return;
+    tabPress.dragging = true;
+    tabDrag.active = true;
+    tabDrag.tabId = tabPress.tabId;
+    tabDrag.fromGroupId = props.groupId;
+    tabDrag.label = tabPress.label;
+    document.body.classList.add('is-tab-dragging');
+  }
+  tabDrag.x = e.clientX;
+  tabDrag.y = e.clientY;
+  tabDrag.target = computeDropTarget(e.clientX, e.clientY);
+  e.preventDefault();
+};
+
+const onTabPointerUp = () => finishTabDrag(false);
+
+const onTabPointerDown = (e: PointerEvent, tab: EditorTab) => {
+  if (props.tabDragEnabled === false) return;
+  if (e.button !== 0) return;
+  if ((e.target as HTMLElement).closest('.tab-close-btn')) return;
+  tabPress = {
+    tabId: tab.id,
+    label: tab.name,
+    startX: e.clientX,
+    startY: e.clientY,
+    dragging: false,
+  };
+  window.addEventListener('pointermove', onTabPointerMove);
+  window.addEventListener('pointerup', onTabPointerUp);
+  window.addEventListener('pointercancel', onTabPointerUp);
+};
+
+const handleTabClick = (tabId: string) => {
+  if (suppressTabClick.value) return;
+  emit('select-tab', tabId);
+};
+
+const isTabDropAt = (index: number) =>
+  tabDrag.active
+  && tabDrag.target?.kind === 'tab'
+  && tabDrag.target.groupId === props.groupId
+  && tabDrag.target.index === index;
+
+const dropEdge = computed(() =>
+  tabDrag.active && tabDrag.target?.kind === 'group' && tabDrag.target.groupId === props.groupId
+    ? tabDrag.target.edge
+    : null,
+);
+
+const dropEdgeStyle = computed(() => {
+  switch (dropEdge.value) {
+    case 'left':
+      return { left: '0%', top: '0%', width: '50%', height: '100%' };
+    case 'right':
+      return { left: '50%', top: '0%', width: '50%', height: '100%' };
+    case 'top':
+      return { left: '0%', top: '0%', width: '100%', height: '50%' };
+    case 'bottom':
+      return { left: '0%', top: '50%', width: '100%', height: '50%' };
+    case 'center':
+      return { left: '0%', top: '0%', width: '100%', height: '100%' };
+    default:
+      return null;
+  }
+});
+
 watch(() => [props.tabs.length, props.activeTabId], () => {
   nextTick(updateTabsScrollState);
 }, { deep: true });
 
 let tabsResizeObserver: ResizeObserver | null = null;
 let editorScrollbarObserver: ResizeObserver | null = null;
+const handleAltKeyDown = (e: KeyboardEvent) => {
+  if (e.key === 'Alt') altPressed.value = true;
+};
+const handleAltKeyUp = (e: KeyboardEvent) => {
+  if (e.key === 'Alt') altPressed.value = false;
+};
+const handleWindowBlur = () => {
+  altPressed.value = false;
+};
 onMounted(() => {
   updateTabsScrollState();
+  window.addEventListener('keydown', handleAltKeyDown);
+  window.addEventListener('keyup', handleAltKeyUp);
+  window.addEventListener('blur', handleWindowBlur);
   const el = tabsBarRef.value;
   if (el) {
     tabsResizeObserver = new ResizeObserver(updateTabsScrollState);
@@ -1407,59 +1626,94 @@ onMounted(() => {
   });
 });
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleAltKeyDown);
+  window.removeEventListener('keyup', handleAltKeyUp);
+  window.removeEventListener('blur', handleWindowBlur);
   tabsResizeObserver?.disconnect();
   tabsResizeObserver = null;
   editorScrollbarObserver?.disconnect();
   editorScrollbarObserver = null;
   clearTimeout(scrollbarHideTimer);
   stopLineSelect(); // 卸载时摘掉行号拖选挂在 document 上的监听
+  cleanupTabDragListeners();
+  document.body.classList.remove('is-tab-dragging');
 });
 
 </script>
 
 <template>
-  <div class="code-editor-container">
+  <div class="code-editor-container" :data-editor-group-id="groupId">
     <!-- Editor Tabs Header（与代码区连体的圆角标签条：无标签页时不渲染；两侧滚动按钮在未溢出时禁用） -->
-    <div v-if="tabs.length > 0" class="editor-tabs-wrap">
+    <div v-if="tabs.length > 0" class="editor-tabs-wrap"
+      @contextmenu.prevent.stop="emit('contextmenu-tabbar', { event: $event, groupId })">
       <m3e-icon-button class="tabs-scroll-btn" variant="standard" width="narrow" size="extra-small"
         :disabled="!canTabsScrollLeft" :title="t('tabScrollLeft')" @click="scrollTabs(-1)">
         <span class="material-symbols-rounded">keyboard_double_arrow_left</span>
       </m3e-icon-button>
-      <div ref="tabsBarRef" class="editor-tabs-bar" @scroll="updateTabsScrollState">
-        <div v-for="tab in tabs" :key="tab.id" class="editor-tab-item" role="button" tabindex="0"
-          :class="{ 'is-active': tab.id === activeTabId }" @click="emit('select-tab', tab.id)"
-          @keydown="handleTabKeydown($event, tab.id)">
-          <span class="material-symbols-rounded tab-icon">
-            {{ getTabIcon(tab.name) }}
-          </span>
-          <span class="tab-name">{{ tab.name }}</span>
-          <!-- 右侧固定槽位：未保存圆点与关闭按钮共用同一格、同一尺寸（同 VS Code），
-               两者互换时不推动标签里的任何元素 -->
-          <span class="tab-action-slot">
-            <span v-if="tab.isDirty" class="dirty-dot" :title="t('tabUnsavedTitle')"></span>
-            <m3e-icon-button class="tab-close-btn" variant="standard" size="extra-small" :title="t('tabCloseTitle')"
-              @click.stop="emit('close-tab', tab.id)">
-              <span class="material-symbols-rounded">close</span>
-            </m3e-icon-button>
-          </span>
-        </div>
+      <div ref="tabsBarRef" class="editor-tabs-bar" :data-group-id="groupId" @scroll="updateTabsScrollState">
+        <template v-for="(tab, index) in tabs" :key="tab.id">
+          <span v-if="isTabDropAt(index)" class="tab-drop-line" aria-hidden="true"></span>
+          <div class="editor-tab-item" role="button" tabindex="0"
+            :class="{ 'is-active': tab.id === activeTabId, 'is-dragging': tabDrag.active && tabDrag.tabId === tab.id }"
+            @click="handleTabClick(tab.id)" @pointerdown="onTabPointerDown($event, tab)"
+            @contextmenu.prevent.stop="emit('contextmenu-tab', { event: $event, tabId: tab.id, groupId })"
+            @keydown="handleTabKeydown($event, tab.id)">
+            <span class="material-symbols-rounded tab-icon">
+              {{ getTabIcon(tab.name) }}
+            </span>
+            <span class="tab-name">{{ tab.name }}</span>
+            <!-- 右侧固定槽位：未保存圆点与关闭按钮共用同一格、同一尺寸（同 VS Code），
+                 两者互换时不推动标签里的任何元素 -->
+            <span class="tab-action-slot">
+              <span v-if="tab.isDirty" class="dirty-dot" :title="t('tabUnsavedTitle')"></span>
+              <m3e-icon-button class="tab-close-btn" variant="standard" size="extra-small" :title="t('tabCloseTitle')"
+                @click.stop="emit('close-tab', tab.id)">
+                <span class="material-symbols-rounded">close</span>
+              </m3e-icon-button>
+            </span>
+          </div>
+        </template>
+        <span v-if="isTabDropAt(tabs.length)" class="tab-drop-line" aria-hidden="true"></span>
       </div>
       <m3e-icon-button class="tabs-scroll-btn" variant="standard" width="narrow" size="extra-small"
         :disabled="!canTabsScrollRight" :title="t('tabScrollRight')" @click="scrollTabs(1)">
         <span class="material-symbols-rounded">keyboard_double_arrow_right</span>
       </m3e-icon-button>
+      <m3e-icon-button v-if="showSplit" class="group-split-btn" :class="{ 'is-unfocused': !focused }" variant="standard" width="narrow"
+        size="extra-small" :title="activeSplit.title" @click="emit('split-group', activeSplit.orientation, activeSplit.position)">
+        <span :key="activeSplit.icon" class="material-symbols-rounded split-icon">{{ activeSplit.icon }}</span>
+      </m3e-icon-button>
     </div>
+
+    <Transition name="drop-preview">
+      <div v-if="dropEdge" class="tab-drop-edge" :class="`edge-${dropEdge}`" :style="dropEdgeStyle" aria-hidden="true"></div>
+    </Transition>
+
+    <Teleport to="body">
+      <div v-if="tabDrag.active && tabDrag.fromGroupId === groupId" class="tab-drag-ghost"
+        :style="{ left: `${tabDrag.x + 14}px`, top: `${tabDrag.y + 14}px` }">
+        {{ tabDrag.label }}
+      </div>
+    </Teleport>
 
     <!-- Empty Editor State -->
     <div v-if="!activeTab" class="empty-editor-view" @contextmenu.prevent="e => emit('contextmenu-editor', e)">
       <div class="empty-editor-content">
+        <span class="material-symbols-rounded empty-editor-icon">code</span>
         <h2>{{ t('welcomeTitle') }}</h2>
         <p>{{ t('welcomeSubtitle') }}</p>
+        <div v-if="showSplit" class="empty-editor-actions">
+          <m3e-icon-button variant="standard" size="small" class="group-split-btn" :class="{ 'is-unfocused': !focused }" :title="activeSplit.title"
+            @click="emit('split-group', activeSplit.orientation, activeSplit.position)">
+            <span :key="activeSplit.icon" class="material-symbols-rounded split-icon">{{ activeSplit.icon }}</span>
+          </m3e-icon-button>
+        </div>
       </div>
     </div>
 
     <!-- Active Code Editor View -->
     <div v-else class="active-editor-view">
+      <div class="editor-focus-ring" :class="{ 'is-visible': focused }" aria-hidden="true"></div>
       <!-- Floating Find & Replace Widget Bar -->
       <div v-if="showFindBar" class="find-replace-widget">
         <div class="find-row">
@@ -1580,6 +1834,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .code-editor-container {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1589,6 +1844,87 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: hidden;
   border-radius: 12px;
+  animation: editor-group-in var(--motion-effects) both;
+}
+
+@keyframes editor-group-in {
+  from { opacity: 0.55; transform: scale(0.992); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.tab-drop-line {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  width: 2px;
+  height: 24px;
+  align-self: center;
+  border-radius: 9999px;
+  background-color: var(--secondary);
+  animation: tab-drop-line-in var(--motion-effects-fast) both;
+}
+
+@keyframes tab-drop-line-in {
+  from { opacity: 0; transform: scaleY(0.35); }
+  to { opacity: 1; transform: scaleY(1); }
+}
+
+.editor-tab-item.is-dragging {
+  opacity: 0.45;
+}
+
+.tab-drop-edge {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--secondary) 14%, transparent);
+  border-radius: 12px;
+  transform-origin: center;
+  transition:
+    left var(--motion-effects-fast),
+    top var(--motion-effects-fast),
+    width var(--motion-effects-fast),
+    height var(--motion-effects-fast),
+    border-radius var(--motion-effects-fast);
+}
+
+.drop-preview-enter-active,
+.drop-preview-leave-active {
+  transition:
+    opacity var(--motion-effects-fast),
+    transform var(--motion-effects-fast),
+    left var(--motion-effects-fast),
+    top var(--motion-effects-fast),
+    width var(--motion-effects-fast),
+    height var(--motion-effects-fast);
+}
+
+.drop-preview-enter-from,
+.drop-preview-leave-to {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+.tab-drag-ghost {
+  position: fixed;
+  z-index: 99999;
+  max-width: 220px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background-color: var(--surface-container-high);
+  color: var(--text-color);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--md-sys-color-shadow) 24%, transparent);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  animation: tab-drag-ghost-in var(--motion-effects-fast) both;
+}
+
+@keyframes tab-drag-ghost-in {
+  from { opacity: 0; transform: translateY(2px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 /* 标签条外框：承载两侧滚动按钮与内部可横向滚动的标签列表 */
@@ -1602,8 +1938,48 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.tabs-scroll-btn {
+.tabs-scroll-btn,
+.group-split-btn {
   flex-shrink: 0;
+}
+
+.tabs-scroll-btn {
+  --m3e-icon-button-extra-small-icon-size: 16px;
+  --m3e-icon-button-extra-small-container-height: 26px;
+  --m3e-icon-button-extra-small-narrow-leading-space: 3px;
+  --m3e-icon-button-extra-small-narrow-trailing-space: 3px;
+}
+
+.group-split-btn {
+  margin-left: 2px;
+  animation: split-btn-in var(--motion-effects-fast) both;
+}
+
+@keyframes split-btn-in {
+  from { opacity: 0; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.split-icon {
+  animation: split-icon-in var(--motion-effects-fast) both;
+}
+
+@keyframes split-icon-in {
+  from { opacity: 0; transform: scale(0.7) rotate(-12deg); }
+  to { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+.group-split-btn.is-unfocused {
+  --m3e-standard-icon-button-icon-color: color-mix(in srgb, var(--text-tertiary) 55%, transparent);
+  --m3e-standard-icon-button-hover-icon-color: var(--text-color);
+  --m3e-standard-icon-button-focus-icon-color: var(--text-color);
+}
+
+.empty-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
 }
 
 .editor-tabs-bar {
@@ -1636,6 +2012,12 @@ onBeforeUnmount(() => {
   font-size: 0.8125rem;
   cursor: pointer;
   transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
+  animation: tab-item-in var(--motion-effects-fast) both;
+}
+
+@keyframes tab-item-in {
+  from { opacity: 0; transform: translateY(3px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .editor-tab-item:hover {
@@ -1714,6 +2096,12 @@ onBeforeUnmount(() => {
   padding: 2rem;
 }
 
+.empty-editor-icon {
+  font-size: 3rem;
+  color: var(--text-tertiary);
+  margin-bottom: 0.75rem;
+}
+
 .empty-editor-content h2 {
   font-size: 1.25rem;
   color: var(--text-color);
@@ -1736,11 +2124,28 @@ kbd {
 
 /* Active Editor Workspace */
 .active-editor-view {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-radius: 1rem;
+}
+
+.editor-focus-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  border: 2px solid var(--secondary);
+  border-radius: 1rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-effects-fast);
+}
+
+.editor-focus-ring.is-visible {
+  opacity: 1;
 }
 
 /* Editor Workspace Body */
@@ -2179,5 +2584,23 @@ kbd {
 .code-highlight-overlay .hljs-decorator,
 .code-highlight-overlay .hljs-meta {
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .code-editor-container,
+  .editor-tab-item,
+  .group-split-btn,
+  .tab-drop-line,
+  .tab-drag-ghost,
+  .split-icon {
+    animation: none;
+  }
+  .drop-preview-enter-active,
+  .drop-preview-leave-active {
+    transition: none;
+  }
+  .tab-drop-edge {
+    transition: none;
+  }
 }
 </style>

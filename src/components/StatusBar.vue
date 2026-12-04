@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from '../utils/i18n';
+import EmptyState from './selfComponents/emptyState.vue';
 import { backendTasks, pruneSettledBackendTasks, type BackendTask } from '../utils/backendTasks';
 import {
   activeNotification,
@@ -19,11 +20,14 @@ const props = defineProps<{
   cursorLine: number;
   cursorCol: number;
   showCursor: boolean;
+  pluginItems?: { id: string; text?: string; icon?: string; tooltip?: string; alignment: 'left' | 'right' }[];
 }>();
 
 const emit = defineEmits<{
   (e: 'open-interpreter'): void;
   (e: 'navigate-to-update'): void;
+  (e: 'open-command-palette'): void;
+  (e: 'plugin-item-click', id: string): void;
 }>();
 
 const { t } = useI18n();
@@ -33,6 +37,8 @@ const openPanel = ref<'tasks' | 'notifications' | null>(null);
 
 const runningTasks = computed(() => backendTasks.value.filter((task) => task.status === 'running'));
 const activeTask = computed(() => runningTasks.value[0] ?? null);
+const leftPluginItems = computed(() => (props.pluginItems || []).filter((item) => item.alignment === 'left'));
+const rightPluginItems = computed(() => (props.pluginItems || []).filter((item) => item.alignment !== 'left'));
 
 const taskStatusText = computed(() => {
   const task = activeTask.value;
@@ -115,6 +121,12 @@ onBeforeUnmount(() => {
 <template>
   <footer ref="rootEl" class="status-bar">
     <div class="status-left">
+      <button class="status-item status-command" :title="t('commandPaletteTitle')"
+        @click="emit('open-command-palette')">
+        <span class="material-symbols-rounded status-icon">keyboard_command_key</span>
+        <span class="status-text">{{ t('commandPaletteTitle') }}</span>
+      </button>
+
       <button class="status-item status-task" :class="{ 'is-active': openPanel === 'tasks' }"
         :title="runningTasks.length > 0 ? taskStatusText : t('backendTasksTitle')"
         :aria-expanded="openPanel === 'tasks'" @click="togglePanel('tasks')">
@@ -122,10 +134,22 @@ onBeforeUnmount(() => {
         <span v-else class="material-symbols-rounded status-icon">sync</span>
         <span class="status-text">{{ taskStatusText }}</span>
       </button>
+
+      <button v-for="item in leftPluginItems" :key="item.id" class="status-item" :title="item.tooltip || item.text"
+        @click="emit('plugin-item-click', item.id)">
+        <span v-if="item.icon" class="material-symbols-rounded status-icon">{{ item.icon }}</span>
+        <span v-if="item.text" class="status-text">{{ item.text }}</span>
+      </button>
     </div>
 
     <div class="status-right">
       <span v-if="showCursor" class="status-item status-cursor" :title="cursorText">{{ cursorText }}</span>
+
+      <button v-for="item in rightPluginItems" :key="item.id" class="status-item" :title="item.tooltip || item.text"
+        @click="emit('plugin-item-click', item.id)">
+        <span v-if="item.icon" class="material-symbols-rounded status-icon">{{ item.icon }}</span>
+        <span v-if="item.text" class="status-text">{{ item.text }}</span>
+      </button>
 
       <button class="status-item" :title="t('interpreterSubtitle')" @click="emit('open-interpreter')">
         <span class="material-symbols-rounded status-icon">terminal</span>
@@ -162,7 +186,7 @@ onBeforeUnmount(() => {
         <m3e-divider></m3e-divider>
 
         <div class="status-panel-body">
-          <div v-if="backendTasks.length === 0" class="status-empty">{{ t('backendTasksEmpty') }}</div>
+          <EmptyState v-if="backendTasks.length === 0" icon="task_alt" :text="t('backendTasksEmpty')" />
           <div v-for="task in backendTasks" :key="`task-${task.id}`" class="task-row">
             <span class="task-dot" :class="`is-${task.status}`"></span>
             <div class="task-main">
@@ -195,7 +219,7 @@ onBeforeUnmount(() => {
         <m3e-divider></m3e-divider>
 
         <div class="status-panel-body">
-          <div v-if="notifications.length === 0" class="status-empty">{{ t('notificationsEmpty') }}</div>
+          <EmptyState v-if="notifications.length === 0" icon="notifications_off" :text="t('notificationsEmpty')" />
           <button v-for="item in notifications.slice(0, 20)" :key="`notif-${item.id}`" class="notify-row"
             :class="{ 'has-action': item.action }" :disabled="!item.action" :title="item.message"
             @click="onNotificationClick(item)">
@@ -223,7 +247,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .status-bar {
-  --statusbar-height: 26px;
   position: relative;
   z-index: 8;
   flex-shrink: 0;
@@ -303,8 +326,8 @@ onBeforeUnmount(() => {
 }
 
 .status-spinner {
+  --m3e-loading-indicator-active-indicator-size: 16px;
   --m3e-loading-indicator-container-size: 16px;
-  --m3e-loading-indicator-size: 16px;
   display: inline-flex;
   flex-shrink: 0;
 }
@@ -443,13 +466,6 @@ onBeforeUnmount(() => {
   padding: 6px 4px;
   overflow-y: auto;
   background-color: var(--md-sys-color-surface);
-}
-
-.status-empty {
-  padding: 14px 10px;
-  text-align: center;
-  color: var(--text-tertiary);
-  font-size: 0.9375rem;
 }
 
 /* ---- 任务行 ---- */

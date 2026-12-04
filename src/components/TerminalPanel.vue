@@ -102,6 +102,23 @@ const scrollTerminalToBottom = () => {
   sc.scrollTop = sc.scrollHeight;
 };
 
+// 点击输出内容时把焦点交回 >>> 输入框；交互控件（展开按钮、图片等）保持原行为。
+const focusTerminalInput = (e: MouseEvent) => {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('button, a, input, img, .terminal-img, .log-toggle')) return;
+  inputRef.value?.focus({ preventScroll: true });
+};
+
+const onTerminalPointerDown = (e: PointerEvent) => {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('button, a, input, img, .terminal-img, .log-toggle')) return;
+  // 阻止默认的焦点落点，确保点击输出区后焦点稳定停在 >>> 输入框。
+  e.preventDefault();
+  inputRef.value?.focus({ preventScroll: true });
+};
+
 watch(() => props.outputs.length, () => {
   nextTick(scrollTerminalToBottom);
 });
@@ -125,7 +142,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="terminal-panel" @contextmenu.prevent="e => emit('contextmenu-terminal', e)">
+  <div class="terminal-panel" @contextmenu.prevent="e => emit('contextmenu-terminal', e)"
+    @pointerdown="onTerminalPointerDown" @click="focusTerminalInput">
     <div class="terminal-header">
       <div class="terminal-title">
         <span>{{ t('outputTerminalTitle') }}</span>

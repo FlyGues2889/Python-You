@@ -214,8 +214,8 @@ const filteredItems = computed(() => {
     <div class="tree-content">
       <!-- Tree Header Bar -->
       <m3e-list-item class="tree-header-item">
-        <span slot="overline">{{ t('explorerLabel') }}</span>
-        {{ rootName || t('workspace') }}
+        <span slot="overline" class="tree-root-overline">{{ t('explorerLabel') }}</span>
+        <span class="tree-root-name">{{ rootName || t('workspace') }}</span>
       </m3e-list-item>
 
       <!-- Quick Filter Search Input -->
@@ -278,6 +278,7 @@ const filteredItems = computed(() => {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -375,7 +376,27 @@ const filteredItems = computed(() => {
 
 .tree-header-item {
   margin-top: -0.2rem;
+  min-width: 0;
+  overflow: hidden;
   --md-sys-density-scale: -2;
   --m3e-list-item-container-color: var(--surface-color);
+}
+
+.tree-root-name {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-root-overline {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

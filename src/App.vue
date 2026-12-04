@@ -1,19 +1,45 @@
 ﻿<script setup lang="ts">
-import { ref, onMounted, watch, computed } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount, watch, computed, nextTick, provide } from 'vue';
 import { FSItem, ConsoleOutput, AppConfig } from './types';
+import type { PaletteCommand } from './types/palette';
 import { DEFAULT_WORKSPACE_ITEMS } from './utils/defaultWorkspace';
 import { pythonRunner } from './utils/pythonRunner';
 import { useI18n } from './utils/i18n';
 import FileTree from './components/FileTree.vue';
-import CodeEditor from './components/CodeEditor.vue';
+import ResizablePane from './components/layout/ResizablePane.vue';
+import EditorLayoutNode from './components/editor/EditorLayoutNode.vue';
 import TerminalPanel from './components/TerminalPanel.vue';
 import REPLConsole from './components/REPLConsole.vue';
 import PackageManager from './components/PackageManager.vue';
 import TutorialView from './components/tutor/TutorialView.vue';
+import TutorialReaderPane from './components/tutor/TutorialReaderPane.vue';
 import SettingsView from './components/SettingsView.vue';
 import PluginPanel from './components/PluginPanel.vue';
 import StatusBar from './components/StatusBar.vue';
-import { getPluginPanels, getPluginThemes, pluginRevision, resolvePluginsCss, activatePluginScripts, setWorkspaceRoot, ensurePluginsDir, scanPlugins } from './utils/pluginManager';
+import CommandPalette from './components/CommandPalette.vue';
+import {
+  getPluginPanels,
+  getPluginThemes,
+  getPlugin,
+  getPluginCommands,
+  pluginRevision,
+  resolvePluginsCss,
+  activatePluginScripts,
+  setPluginRoot,
+  ensurePluginsDir,
+  scanPlugins,
+} from './utils/pluginManager';
+import {
+  pluginRuntimeCommands,
+  pluginRuntimeContextItems,
+  pluginRuntimeNavItems,
+  pluginRuntimeStatusItems,
+  pluginRuntimeToolbarButtons,
+  setPluginHostBridge,
+  emitPluginWorkspaceChange,
+  runPluginAction,
+} from './utils/pluginHost';
+import { matchesKeybinding } from './utils/keybinding';
 import MD3LoadingModal from './components/selfComponents/loadingModal.vue';
 import { minimizeWindow, maximizeWindow, closeWindow } from './utils/tauriWindow';
 import ContextMenu from './components/ContextMenu.vue';
@@ -27,44 +53,81 @@ import { revealItemInDir, openPath } from '@tauri-apps/plugin-opener';
 
 import { uid } from './utils/id';
 import { resolveCodeTheme } from './utils/theme';
+import { onEditorWindowMessage, postEditorWindowMessage } from './utils/editorWindowBus';
+import { openDetachedEditorWindow } from './utils/editorWindows';
 import { checkUpdateOnStartup, appUpdate } from './utils/appUpdate';
 import { addBackendTask, updateBackendTask, finishBackendTask } from './utils/backendTasks';
 import { pushNotification } from './utils/notifications';
 import { setQuizQuestionResult, syncQuizCompletion, getQuizQuestionResult } from './components/tutor/quizData';
-import { useSplitLayout } from './composables/useSplitLayout';
-import { useEditorTabs } from './composables/useEditorTabs';
+import { useEditorTabs, type SplitOrientation, type DetachedGroupPlacement } from './composables/useEditorTabs';
+import type { TabDropTarget } from './utils/tabDrag';
 import { useLearningSession } from './composables/useLearningSession';
 import { useEditorCommands } from './composables/useEditorCommands';
 
 const { t, tf } = useI18n();
 
 // Component refs
-const codeEditorRef = ref<any>(null);
+const editorInstances = reactive<Record<string, any>>({});
 // 编辑器命令通道 + 上抛状态（useEditorCommands）：标题栏/工具栏/右键菜单远程触发、撤销态/光标标签
 const { editorCommand, sendEditorCommand, editorUndoState, editorCursor, onEditorCursorChange, handleEditorCopyResult } = useEditorCommands({ onCursorChange: (p) => handleCursorChange(p), showToast });
 const fileTreeRef = ref<any>(null);
 const openFileInputRef = ref<HTMLInputElement | null>(null);
 const openFolderInputRef = ref<HTMLInputElement | null>(null);
 
-// 分栏布局（工作区栏折叠阻尼 + 终端面板像素高度）：见 src/composables/useSplitLayout.ts（提示词 6 批次 1）
-const {
-  workspaceSplitValue,
-  onWorkspaceSplitPointerDown,
-  handleWorkspaceSplitInput,
-  innerSplitPaneRef,
-  innerSplitValue,
-  innerSplitMax,
-  onInnerSplitInput,
-  attachInnerSplitResizeObserver,
-} = useSplitLayout();
+// 工作区布局：文件树比例 + 编辑器/终端固定像素高度（阻尼、折叠等后续再补）
+const treePaneValue = ref(20);
+const editorPaneValue = ref(75);
+const workbenchSplitRef = ref<HTMLElement | null>(null);
+let terminalHeightPx: number | null = null;
+let workbenchObserver: ResizeObserver | null = null;
+
+const updateEditorPane = () => {
+  const host = workbenchSplitRef.value;
+  if (!host) return;
+  const height = host.clientHeight;
+  if (height <= 0) return;
+  const available = Math.max(0, height - 8);
+  if (terminalHeightPx === null) {
+    terminalHeightPx = Math.max(28, ((100 - editorPaneValue.value) / 100) * available);
+  }
+  const px = Math.min(terminalHeightPx, available);
+  editorPaneValue.value = Math.max(0, Math.min(100, ((available - px) / height) * 100));
+};
+
+const onEditorPaneInput = (value: number) => {
+  editorPaneValue.value = value;
+  const height = workbenchSplitRef.value?.clientHeight || 0;
+  if (height > 0) {
+    terminalHeightPx = Math.max(0, ((100 - value) / 100) * Math.max(0, height - 8));
+  }
+};
+
+const attachWorkbenchObserver = () => {
+  const host = workbenchSplitRef.value;
+  if (!host) return;
+  if (!workbenchObserver) workbenchObserver = new ResizeObserver(updateEditorPane);
+  workbenchObserver.disconnect();
+  workbenchObserver.observe(host);
+  updateEditorPane();
+};
 
 // Context menu state
+type ContextMenuTabTarget = {
+  tabId: string;
+  groupId: string;
+  name: string;
+  path: string;
+  isDirty: boolean;
+  isPython: boolean;
+};
 const contextMenuState = ref<{
   visible: boolean;
   x: number;
   y: number;
-  type: 'editor' | 'terminal' | 'filetree' | 'tutorial' | 'general';
+  type: 'editor' | 'terminal' | 'filetree' | 'tutorial' | 'general' | 'tab' | 'tabbar';
   targetItem: FSItem | null;
+  tabTarget: ContextMenuTabTarget | null;
+  tabGroupId: string | null;
   source: 'repl' | 'run' | null;
 }>({
   visible: false,
@@ -72,12 +135,14 @@ const contextMenuState = ref<{
   y: 0,
   type: 'editor',
   targetItem: null,
+  tabTarget: null,
+  tabGroupId: null,
   source: null
 });
 
 const openContextMenu = (
   e: MouseEvent,
-  type: 'editor' | 'terminal' | 'filetree' | 'tutorial' | 'general',
+  type: 'editor' | 'terminal' | 'filetree' | 'tutorial' | 'general' | 'tab' | 'tabbar',
   item: FSItem | null = null,
   source: 'repl' | 'run' | null = null
 ) => {
@@ -90,8 +155,31 @@ const openContextMenu = (
     y: e.clientY,
     type,
     targetItem: item,
+    tabTarget: null,
+    tabGroupId: null,
     source
   };
+};
+
+const openTabContextMenu = (payload: { event: MouseEvent; tabId: string; groupId: string }) => {
+  const tab = openTabs.value.find((t) => t.id === payload.tabId);
+  if (!tab) return;
+  const item = findItemById(workspaceItems.value, tab.fileId);
+  openContextMenu(payload.event, 'tab', item);
+  contextMenuState.value.tabTarget = {
+    tabId: tab.id,
+    groupId: payload.groupId,
+    name: tab.name,
+    path: tab.path,
+    isDirty: tab.isDirty,
+    isPython: tab.name.endsWith('.py'),
+  };
+};
+
+const openTabBarContextMenu = (payload: { event: MouseEvent; groupId: string }) => {
+  if (!groups.value.some((group) => group.id === payload.groupId)) return;
+  openContextMenu(payload.event, 'tabbar');
+  contextMenuState.value.tabGroupId = payload.groupId;
 };
 
 const handleContextMenuCopy = async () => {
@@ -274,11 +362,14 @@ const updateDialogTrigger = ref(0);
 // 导出到本地依赖浏览器下载；桌面端已有原生保存路径，入口不展示
 const isBrowserMode = computed(() => !nativeApi.available());
 
-// 内层 Split Pane 仅在 explorer 视图下渲染，切换到 explorer 时确保终端最小高度的观察器已就位
+// 工作区布局仅在 explorer 视图下渲染，切入时重新挂载终端固定高度观察器
 watch(
   () => activeNavTab.value,
-  (v) => {
-    if (v === 'explorer') attachInnerSplitResizeObserver();
+  async (v) => {
+    if (v === 'explorer') {
+      await nextTick();
+      attachWorkbenchObserver();
+    }
   }
 );
 
@@ -296,6 +387,7 @@ const config = ref<AppConfig>({
   autoPairQuotes: true,
   demoMode: false,
   disableUpdateCheck: false,
+  detachedKeepLayout: false,
   interpreter: 'auto'
 });
 
@@ -326,6 +418,15 @@ const editorTabs = useEditorTabs({
   writeDiskFile: (item, abs, content) => writeDiskFile(item, abs, content),
   showToast: (msg) => showToast(msg),
   setActiveNavTab: (v: string) => { activeNavTab.value = v; },
+  onDidSave: (path, content) => {
+    const tab = openTabs.value.find((item) => item.path === path);
+    emitEditorEvent(editorSaveListeners, {
+      path,
+      name: tab?.name || path.split('/').filter(Boolean).pop() || path,
+      content,
+      isDirty: false,
+    });
+  },
 });
 const {
   openTabs, activeEditorTabId, sessionCursors, unsavedDialogState, conflictState, activeTabObject,
@@ -334,7 +435,286 @@ const {
   handleUnsavedSave, handleUnsavedDontSave, handleUnsavedCancel,
   handleContentChange, handleSaveTab, handleConflictOverwrite, handleConflictCancel,
   closeTabForFileId, resetTabs, renameTabForFile, refreshTabContent,
+  groups, layout: editorLayout, activeGroupId, setActiveGroup,
+  splitActiveGroup, splitGroup, moveTab, closeGroup, setSplitRatio, collapseSplit,
+  detachGroupFromLayout, reattachGroupToLayout,
+  resetLayout, resetSplitRatios,
 } = editorTabs;
+
+const activeEditor = computed(() => editorInstances[activeGroupId.value] || null);
+const focusedArea = ref<'editor' | 'terminal'>('editor');
+const focusTerminal = () => {
+  focusedArea.value = 'terminal';
+};
+
+const TUTORIAL_PANE_RATIO_KEY = 'python_you_editor_tutorial_ratio';
+const readTutorialPaneValue = () => {
+  const raw = safeStorage.getItem(TUTORIAL_PANE_RATIO_KEY);
+  if (raw === null || raw === '') return 68;
+  const value = Number(raw);
+  return Number.isFinite(value) ? Math.min(100, Math.max(45, value)) : 68;
+};
+const workbenchPaneValue = ref(readTutorialPaneValue());
+const lastTutorialPaneValue = ref(workbenchPaneValue.value >= 100 ? 68 : workbenchPaneValue.value);
+const isTutorialPaneCollapsed = computed(() => workbenchPaneValue.value >= 100);
+const persistWorkbenchRatio = () => {
+  safeStorage.setItem(TUTORIAL_PANE_RATIO_KEY, String(workbenchPaneValue.value));
+};
+const onWorkbenchPaneInput = (value: number) => {
+  workbenchPaneValue.value = value;
+  if (value < 100) lastTutorialPaneValue.value = value;
+  persistWorkbenchRatio();
+};
+const collapseEditorTutorialPane = () => {
+  if (workbenchPaneValue.value < 100) lastTutorialPaneValue.value = workbenchPaneValue.value;
+  workbenchPaneValue.value = 100;
+  persistWorkbenchRatio();
+  nextTick(() => {
+    attachWorkbenchObserver();
+    updateEditorPane();
+  });
+};
+const openEditorTutorialPane = () => {
+  workbenchPaneValue.value = lastTutorialPaneValue.value;
+  persistWorkbenchRatio();
+  activeNavTab.value = 'explorer';
+  nextTick(() => {
+    attachWorkbenchObserver();
+    updateEditorPane();
+  });
+};
+const openTutorialQuizFromPane = (topicId: string) => {
+  setTutorialTopicId(topicId);
+  activeNavTab.value = 'tutorial';
+  nextTick(() => tutorialViewRef.value?.openQuizExternally(topicId));
+};
+
+const resetPaneSizes = () => {
+  treePaneValue.value = 20;
+  editorPaneValue.value = 75;
+  terminalHeightPx = null;
+  nextTick(updateEditorPane);
+};
+const handleResetLayout = () => {
+  resetLayout();
+  resetPaneSizes();
+};
+const handleResetSplitRatios = () => {
+  resetSplitRatios();
+  resetPaneSizes();
+};
+
+// ---- 独立编辑器窗口 ----
+const mainWindowId = uid();
+const DETACHED_GROUPS_KEY = 'python_you_detached_groups';
+const DETACHED_PLACEMENTS_KEY = 'python_you_detached_placements';
+const readDetachedGroupIds = (): string[] => {
+  try {
+    const raw = window.sessionStorage.getItem(DETACHED_GROUPS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+};
+const readDetachedPlacements = (): Record<string, DetachedGroupPlacement> => {
+  try {
+    const raw = window.sessionStorage.getItem(DETACHED_PLACEMENTS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+};
+const detachedGroupIds = ref<string[]>(readDetachedGroupIds());
+const detachedPlacements = ref<Record<string, DetachedGroupPlacement>>(readDetachedPlacements());
+const persistDetachedGroupIds = () => {
+  try {
+    window.sessionStorage.setItem(DETACHED_GROUPS_KEY, JSON.stringify(detachedGroupIds.value));
+  } catch (e) { /* 会话存储不可用时只保留内存态 */ }
+};
+const persistDetachedPlacements = () => {
+  try {
+    window.sessionStorage.setItem(DETACHED_PLACEMENTS_KEY, JSON.stringify(detachedPlacements.value));
+  } catch (e) { /* 会话存储不可用时只保留内存态 */ }
+};
+const isGroupDetached = (groupId: string) => detachedGroupIds.value.includes(groupId);
+
+const buildDetachedSnapshot = (groupId: string) => {
+  const group = groups.value.find((g) => g.id === groupId);
+  if (!group) return null;
+  const tabs = group.tabIds
+    .map((tabId) => openTabs.value.find((tab) => tab.id === tabId))
+    .filter(Boolean)
+    .map((tab) => ({ ...tab! }));
+  return {
+    groupId,
+    tabs,
+    activeTabId: group.activeTabId,
+    cursors: { ...sessionCursors.value },
+  };
+};
+
+const detachGroup = async (groupId: string) => {
+  const group = groups.value.find((g) => g.id === groupId);
+  if (!group || isGroupDetached(groupId)) return;
+  detachedGroupIds.value = detachedGroupIds.value
+    .filter((id) => groups.value.some((g) => g.id === id))
+    .concat(groupId);
+  persistDetachedGroupIds();
+
+  // 默认不占主窗口布局；最后一个组没有兄弟可分栏，仍保留占位避免主窗口无编辑器。
+  const keepLayout = config.value.detachedKeepLayout === true;
+  const nextPlacements = { ...detachedPlacements.value };
+  if (keepLayout) {
+    delete nextPlacements[groupId];
+  } else {
+    const placement = detachGroupFromLayout(groupId);
+    if (placement) nextPlacements[groupId] = placement;
+    else delete nextPlacements[groupId];
+  }
+  detachedPlacements.value = nextPlacements;
+  persistDetachedPlacements();
+
+  if (activeGroupId.value === groupId) {
+    const next = groups.value.find((g) => g.id !== groupId);
+    if (next) {
+      focusedArea.value = 'editor';
+      setActiveGroup(next.id);
+    }
+  }
+  const names = group.tabIds
+    .map((tabId) => openTabs.value.find((tab) => tab.id === tabId)?.name)
+    .filter(Boolean) as string[];
+  const title = names.length > 0 ? `Python You — ${names.join(' · ')}` : 'Python You';
+  const opened = await openDetachedEditorWindow(groupId, title);
+  if (!opened) {
+    detachedGroupIds.value = detachedGroupIds.value.filter((id) => id !== groupId);
+    persistDetachedGroupIds();
+    const placement = detachedPlacements.value[groupId];
+    if (placement) {
+      reattachGroupToLayout(placement);
+      const next = { ...detachedPlacements.value };
+      delete next[groupId];
+      detachedPlacements.value = next;
+      persistDetachedPlacements();
+    }
+    showToast(t('toastDetachWindowFailed'));
+    return;
+  }
+  showToast(t('toastDetachedWindow'));
+};
+
+const reattachGroup = (groupId: string, notify = true) => {
+  if (!isGroupDetached(groupId)) return;
+  const placement = detachedPlacements.value[groupId];
+  if (placement) {
+    reattachGroupToLayout(placement);
+    const next = { ...detachedPlacements.value };
+    delete next[groupId];
+    detachedPlacements.value = next;
+    persistDetachedPlacements();
+  }
+  detachedGroupIds.value = detachedGroupIds.value.filter((id) => id !== groupId);
+  persistDetachedGroupIds();
+  if (notify) {
+    void postEditorWindowMessage({ type: 'main:reattach', payload: { groupId } });
+  }
+  focusedArea.value = 'editor';
+  setActiveGroup(groupId);
+  showToast(t('toastReattachedWindow'));
+};
+
+const suppressDetachedBroadcast = new Set<string>();
+const lastDetachedContent = new Map<string, { content: string; savedContent: string; isDirty: boolean }>();
+
+const handleEditorWindowMessage = (message: { type: string; target?: string; source?: string; payload?: any }) => {
+  if (!message || !message.type) return;
+  if (message.type === 'detached:request') {
+    const groupId = message.payload?.groupId;
+    if (!groupId || !message.source) return;
+    const snapshot = buildDetachedSnapshot(groupId);
+    if (snapshot) {
+      void postEditorWindowMessage({ type: 'main:snapshot', target: message.source, payload: snapshot });
+    }
+    return;
+  }
+  if (message.type === 'detached:content') {
+    const { groupId, tabId, content } = message.payload || {};
+    if (typeof groupId !== 'string' || typeof tabId !== 'string' || typeof content !== 'string') return;
+    const group = groups.value.find((g) => g.id === groupId);
+    const tab = openTabs.value.find((item) => item.id === tabId);
+    if (!group || !tab || !group.tabIds.includes(tabId) || tab.content === content) return;
+    suppressDetachedBroadcast.add(tabId);
+    handleContentChange(tabId, content);
+    window.setTimeout(() => suppressDetachedBroadcast.delete(tabId), 0);
+    return;
+  }
+  if (message.type === 'detached:cursor') {
+    if (message.payload?.path) handleCursorChange(message.payload);
+    return;
+  }
+  if (message.type === 'detached:select-tab') {
+    const { groupId, tabId } = message.payload || {};
+    const group = groups.value.find((g) => g.id === groupId);
+    if (!group || !group.tabIds.includes(tabId)) return;
+    group.activeTabId = tabId;
+    if (activeGroupId.value === groupId) activeEditorTabId.value = tabId;
+    return;
+  }
+  if (message.type === 'detached:save-tab') {
+    const tabId = message.payload?.tabId;
+    if (typeof tabId === 'string') void handleSaveTab(tabId);
+    return;
+  }
+  if (message.type === 'detached:close-tab') {
+    const { groupId, tabId } = message.payload || {};
+    if (typeof groupId === 'string' && typeof tabId === 'string') {
+      forceCloseTab(tabId, groupId);
+    }
+    return;
+  }
+  if (message.type === 'detached:reattach') {
+    const groupId = message.payload?.groupId;
+    if (typeof groupId === 'string') reattachGroup(groupId, false);
+  }
+};
+
+// 主窗口侧的内容变化同步给独立窗口（独立窗口回传的内容不回声）
+watch(openTabs, () => {
+  if (detachedGroupIds.value.length === 0) return;
+  for (const groupId of detachedGroupIds.value) {
+    const group = groups.value.find((g) => g.id === groupId);
+    if (!group) continue;
+    for (const tabId of group.tabIds) {
+      if (suppressDetachedBroadcast.has(tabId)) continue;
+      const tab = openTabs.value.find((item) => item.id === tabId);
+      if (!tab) continue;
+      const last = lastDetachedContent.get(tabId);
+      if (last
+        && last.content === tab.content
+        && last.savedContent === tab.savedContent
+        && last.isDirty === tab.isDirty) continue;
+      lastDetachedContent.set(tabId, {
+        content: tab.content,
+        savedContent: tab.savedContent,
+        isDirty: tab.isDirty,
+      });
+      void postEditorWindowMessage({
+        type: 'main:content',
+        payload: {
+          groupId,
+          tabId,
+          content: tab.content,
+          savedContent: tab.savedContent,
+          isDirty: tab.isDirty,
+        },
+      });
+    }
+  }
+}, { deep: true });
+const editorUndoStates = reactive<Record<string, { canUndo: boolean; canRedo: boolean }>>({});
+watch(activeGroupId, (id) => {
+  editorUndoState.value = editorUndoStates[id] || { canUndo: false, canRedo: false };
+});
 // REPL 交互终端会话记录：提升到 App 级，切换页面时保留；内存态，应用重启自动清空
 const replLogs = ref<ConsoleOutput[]>([]);
 
@@ -380,10 +760,10 @@ const schedulePluginRefresh = () => {
   pluginRefreshTimer = window.setTimeout(() => { void refreshPluginRuntime(); }, 300);
 };
 
-// 工作区里的插件文件变化（外部编辑或应用内保存）都触发重扫，避免必须重启才能生效
+// 插件目录已移到 WorkSpace 同级；watcher 用 @plugins/ 前缀区分插件文件
 const isPluginPath = (path: string) => {
   const normalized = path.replace(/\\/g, '/').toLowerCase();
-  return normalized === '/plugins' || normalized.startsWith('/plugins/');
+  return normalized === '@plugins' || normalized.startsWith('@plugins/');
 };
 
 let pluginRescanTimer: number | undefined;
@@ -396,11 +776,12 @@ const schedulePluginRescan = () => {
 watch(pluginRevision, schedulePluginRefresh);
 
 watch(workspaceRootPath, async (path) => {
-  setWorkspaceRoot(path);
-  if (path) {
-    await ensurePluginsDir();
-    await scanPlugins();
+  if (!path) {
+    setPluginRoot(null);
+    return;
   }
+  await ensurePluginsDir();
+  await scanPlugins();
 }, { immediate: true });
 
 // 当前面板所属插件被禁用/移除后回到代码编辑页，避免主区域空白
@@ -439,6 +820,260 @@ watch(
   },
   { immediate: true, flush: 'post' }
 );
+
+// ---- 插件宿主桥接：把编辑器 / 工作区 / 通知 / Python 能力交给插件 API ----
+const editorChangeListeners = new Set<(file: { path: string; name: string; content: string; isDirty: boolean }) => void>();
+const editorSaveListeners = new Set<(file: { path: string; name: string; content: string; isDirty: boolean }) => void>();
+const lastTabContent = new Map<string, string>();
+
+const activeEditorSnapshot = () => {
+  const tab = activeTabObject.value;
+  return tab ? { path: tab.path, name: tab.name, content: tab.content, isDirty: tab.isDirty } : null;
+};
+
+const emitEditorEvent = (
+  listeners: Set<(file: { path: string; name: string; content: string; isDirty: boolean }) => void>,
+  snapshot: { path: string; name: string; content: string; isDirty: boolean }
+) => {
+  for (const listener of listeners) {
+    try {
+      listener(snapshot);
+    } catch (err) {
+      console.warn('[plugin] editor listener failed', err);
+    }
+  }
+};
+
+const pluginWorkspaceRoot = () => {
+  if (!workspaceRootPath.value) throw new Error('当前没有打开本地工作区');
+  return workspaceRootPath.value;
+};
+const pluginRelativePath = (path: string) => (path.startsWith('/') ? path : `/${path}`);
+
+setPluginHostBridge({
+  toast: (message, action) => showToast(message, action),
+  confirm: async (message, title) => window.confirm(title ? `${title}\n\n${message}` : message),
+  executeAppCommand: async (id) => {
+    const command = appCommands.value.find((item) => item.id === id);
+    if (!command) return false;
+    await command.run();
+    return true;
+  },
+  editor: {
+    getActiveFile: activeEditorSnapshot,
+    getText(path) {
+      if (!path) return activeEditorSnapshot()?.content ?? null;
+      return openTabs.value.find((tab) => tab.path === path)?.content ?? null;
+    },
+    setText(text) {
+      if (activeEditorTabId.value) handleContentChange(activeEditorTabId.value, text);
+    },
+    insertText(text) {
+      sendEditorCommand('pluginInsertText', text);
+    },
+    replaceSelection(text) {
+      sendEditorCommand('pluginReplaceSelection', text);
+    },
+    async openFile(path) {
+      if (!workspaceRootPath.value) return false;
+      const file = await findOrLoadFileByPath(workspaceItems.value, pluginRelativePath(path), workspaceRootPath.value);
+      if (!file) return false;
+      openFileInTab(file);
+      return true;
+    },
+    onDidChange: (cb) => {
+      editorChangeListeners.add(cb);
+      return () => editorChangeListeners.delete(cb);
+    },
+    onDidSave: (cb) => {
+      editorSaveListeners.add(cb);
+      return () => editorSaveListeners.delete(cb);
+    },
+  },
+  workspace: {
+    async list(path) {
+      const entries = await nativeApi.readDirectory(absPath(pluginWorkspaceRoot(), pluginRelativePath(path || '/')));
+      return entries.map((entry) => ({ name: entry.name, isFolder: entry.isFolder }));
+    },
+    readFile(path) {
+      return nativeApi.readFile(absPath(pluginWorkspaceRoot(), pluginRelativePath(path)));
+    },
+    writeFile(path, content) {
+      return nativeApi.writeFile(absPath(pluginWorkspaceRoot(), pluginRelativePath(path)), content);
+    },
+    createFile(path, content) {
+      return nativeApi.writeFile(absPath(pluginWorkspaceRoot(), pluginRelativePath(path)), content ?? '');
+    },
+    createDir(path) {
+      const rel = pluginRelativePath(path);
+      const parent = rel.slice(0, rel.lastIndexOf('/')) || '/';
+      const name = rel.split('/').filter(Boolean).pop() || 'plugin-folder';
+      return nativeApi.createDir(absPath(pluginWorkspaceRoot(), parent), name).then(() => undefined);
+    },
+    deletePath(path) {
+      return nativeApi.deletePath(absPath(pluginWorkspaceRoot(), pluginRelativePath(path)));
+    },
+    renamePath(path, newName) {
+      return nativeApi.renamePath(absPath(pluginWorkspaceRoot(), pluginRelativePath(path)), newName);
+    },
+    getRoot: () => workspaceRootPath.value,
+  },
+  applyTheme: (themeKey) => {
+    config.value.pluginThemeId = themeKey || undefined;
+  },
+  python: {
+    async run(code) {
+      const outputs: { type: string; text: string }[] = [];
+      const result = await pythonRunner.runCode(
+        code,
+        workspaceItems.value,
+        (out) => {
+          outputs.push({ type: out.type, text: out.text });
+          consoleOutputs.value.push(out);
+        },
+        !!config.value.demoMode,
+      );
+      return { success: result.success, outputs };
+    },
+  },
+});
+
+// 保存成功后通知插件；内容变化对所有已打开标签统一广播
+watch(openTabs, (tabs) => {
+  const alive = new Set<string>();
+  for (const tab of tabs) {
+    alive.add(tab.id);
+    const previous = lastTabContent.get(tab.id);
+    if (previous !== undefined && previous !== tab.content) {
+      emitEditorEvent(editorChangeListeners, { path: tab.path, name: tab.name, content: tab.content, isDirty: tab.isDirty });
+    }
+    lastTabContent.set(tab.id, tab.content);
+  }
+  for (const id of lastTabContent.keys()) {
+    if (!alive.has(id)) lastTabContent.delete(id);
+  }
+}, { deep: true });
+
+// ---- 命令面板：内置命令 + 插件命令 ----
+const isCommandPaletteOpen = ref(false);
+
+const appCommands = computed<PaletteCommand[]>(() => [
+  { id: 'view.explorer', title: t('explorer'), group: t('commandGroupView'), icon: 'code', run: () => { activeNavTab.value = 'explorer'; } },
+  { id: 'view.tutorial', title: t('navTutorial'), group: t('commandGroupView'), icon: 'school', run: () => { activeNavTab.value = 'tutorial'; } },
+  { id: 'view.console', title: t('navConsole'), group: t('commandGroupView'), icon: 'terminal', run: () => { activeNavTab.value = 'console'; } },
+  { id: 'view.packages', title: t('navPackages'), group: t('commandGroupView'), icon: 'package_2', run: () => { activeNavTab.value = 'packages'; } },
+  { id: 'view.settings', title: t('navSettings'), group: t('commandGroupView'), icon: 'settings', run: () => { activeNavTab.value = 'settings'; } },
+  { id: 'file.new', title: t('newFile'), group: t('commandGroupFile'), icon: 'note_add', keybinding: 'Ctrl+N', run: () => handleCreateFile(null, 'untitled.py') },
+  { id: 'file.newFolder', title: t('newFolder'), group: t('commandGroupFile'), icon: 'create_new_folder', run: () => handleCreateFolder(null, 'new_folder') },
+  { id: 'file.open', title: t('openFile'), group: t('commandGroupFile'), icon: 'file_open', run: () => handleMenuOpenFile() },
+  { id: 'file.openFolder', title: t('openFolder'), group: t('commandGroupFile'), icon: 'folder_open', run: () => handleMenuOpenFolder() },
+  { id: 'file.save', title: t('save'), group: t('commandGroupFile'), icon: 'save', keybinding: 'Ctrl+S', run: () => { if (activeEditorTabId.value) return handleSaveTab(activeEditorTabId.value); } },
+  { id: 'editor.find', title: t('find'), group: t('commandGroupEditor'), icon: 'search', keybinding: 'Ctrl+F', run: () => sendEditorCommand('find') },
+  { id: 'editor.replace', title: t('replace'), group: t('commandGroupEditor'), icon: 'find_replace', keybinding: 'Ctrl+H', run: () => sendEditorCommand('replace') },
+  { id: 'editor.format', title: t('formatDoc'), group: t('commandGroupEditor'), icon: 'bolt_boost', run: () => activeEditor.value?.formatDocument() },
+  { id: 'run.start', title: t('runCode'), group: t('commandGroupRun'), icon: 'play_arrow', keybinding: 'F5', run: () => activeEditor.value?.runCode() },
+  { id: 'run.stop', title: t('stopCode'), group: t('commandGroupRun'), icon: 'stop', run: () => activeEditor.value?.stopCode() },
+  {
+    id: 'plugin.reload', title: t('commandReloadPlugins'), group: t('commandGroupPlugin'), icon: 'refresh',
+    run: async () => {
+      const result = await scanPlugins();
+      showToast(result.ok
+        ? (result.skipped > 0 ? tf('pluginScannedWithSkipped', { count: result.count, skipped: result.skipped }) : tf('pluginScanned', { count: result.count }))
+        : tf('pluginScanFailed', { error: result.error || '' }));
+    },
+  },
+]);
+
+const pluginPaletteCommands = computed<PaletteCommand[]>(() => {
+  const items = new Map<string, PaletteCommand>();
+  for (const entry of getPluginCommands()) {
+    const runtime = pluginRuntimeCommands.value.find((command) =>
+      command.pluginId === entry.pluginId
+      && (command.id === entry.command.id || command.id === `${entry.pluginId}:${entry.command.id}`));
+    if (!runtime) continue;
+    items.set(runtime.id, {
+      id: runtime.id,
+      title: runtime.title,
+      group: getPlugin(entry.pluginId)?.manifest.name || entry.pluginId,
+      icon: runtime.icon,
+      keybinding: runtime.keybinding,
+      run: runtime.run,
+    });
+  }
+  for (const runtime of pluginRuntimeCommands.value) {
+    if (items.has(runtime.id)) continue;
+    items.set(runtime.id, {
+      id: runtime.id,
+      title: runtime.title,
+      group: runtime.pluginName,
+      icon: runtime.icon,
+      keybinding: runtime.keybinding,
+      run: runtime.run,
+    });
+  }
+  return [...items.values()];
+});
+
+const paletteCommands = computed(() => [...appCommands.value, ...pluginPaletteCommands.value]);
+
+const handleGlobalKeydown = (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'p') {
+    e.preventDefault();
+    isCommandPaletteOpen.value = !isCommandPaletteOpen.value;
+    return;
+  }
+  if (isCommandPaletteOpen.value) return;
+  if (activeNavTab.value === 'explorer' && (e.ctrlKey || e.metaKey) && e.code === 'Backslash') {
+    e.preventDefault();
+    splitActiveGroup(e.shiftKey ? 'vertical' : 'horizontal');
+    return;
+  }
+  if (activeNavTab.value === 'explorer' && e.altKey && !e.ctrlKey && !e.metaKey && /^[1-9]$/.test(e.key)) {
+    const group = groups.value[Number(e.key) - 1];
+    if (group) {
+      e.preventDefault();
+      setActiveGroup(group.id);
+    }
+    return;
+  }
+  for (const command of pluginRuntimeCommands.value) {
+    if (!command.keybinding || !matchesKeybinding(e, command.keybinding)) continue;
+    e.preventDefault();
+    void runPluginAction(command, `快捷键执行「${command.title}」`, command.run);
+    return;
+  }
+};
+
+// 插件贡献的界面项：导航、工具栏、状态栏、右键菜单
+const pluginNavItems = computed(() => pluginRuntimeNavItems.value);
+const pluginToolbarItems = computed(() => pluginRuntimeToolbarButtons.value);
+const pluginStatusItems = computed(() => pluginRuntimeStatusItems.value.map(({ id, text, icon, tooltip, alignment }) => ({ id, text, icon, tooltip, alignment })));
+const pluginContextItems = computed(() => pluginRuntimeContextItems.value
+  .filter((item) => item.types.includes(contextMenuState.value.type))
+  .map((item) => ({ id: item.id, title: item.title, icon: item.icon })));
+
+const handlePluginNavClick = (id: string) => {
+  const item = pluginRuntimeNavItems.value.find((entry) => entry.id === id);
+  if (item) void runPluginAction(item, `运行导航项「${item.title}」`, item.run);
+};
+const handlePluginToolbarClick = (id: string) => {
+  const item = pluginRuntimeToolbarButtons.value.find((entry) => entry.id === id);
+  if (item) void runPluginAction(item, `运行工具栏按钮「${item.title}」`, item.run);
+};
+const handlePluginStatusClick = (id: string) => {
+  const item = pluginRuntimeStatusItems.value.find((entry) => entry.id === id);
+  if (item?.run) void runPluginAction(item, `运行状态栏项「${id}」`, item.run);
+};
+const handlePluginContextAction = (id: string) => {
+  const item = pluginRuntimeContextItems.value.find((entry) => entry.id === id);
+  if (item) {
+    void runPluginAction(item, `运行右键菜单项「${item.title}」`, () => item.run({
+      type: contextMenuState.value.type,
+      path: contextMenuState.value.targetItem?.path,
+    }));
+  }
+  contextMenuState.value.visible = false;
+};
 
 // 切换解释器（设置页 / 编辑器版本管理器弹窗）：写入配置并应用
 const selectInterpreter = async (id: string) => {
@@ -646,6 +1281,8 @@ onMounted(async () => {
       try {
         // 先告知 Rust 工作区根目录：fs 命令将校验路径在根目录之内（NFR-5.2）
         await nativeApi.setWorkspaceRoot(savedRoot);
+        loadingStatus.value = t('loadingEnsuringPluginDir');
+        await ensurePluginsDir();
         loadingStatus.value = t('loadingScanningWorkspace');
         const entries = await nativeApi.readDirectory(savedRoot);
         workspaceRootPath.value = savedRoot;
@@ -665,6 +1302,8 @@ onMounted(async () => {
         const defaultRoot = await nativeApi.ensureDefaultWorkspace();
         // 先告知 Rust 工作区根目录：fs 命令将校验路径在根目录之内（NFR-5.2）
         await nativeApi.setWorkspaceRoot(defaultRoot);
+        loadingStatus.value = t('loadingEnsuringPluginDir');
+        await ensurePluginsDir();
         loadingStatus.value = t('loadingScanningWorkspace');
         const entries = await nativeApi.readDirectory(defaultRoot);
         workspaceRootPath.value = defaultRoot;
@@ -715,6 +1354,7 @@ onMounted(async () => {
   // 不再无条件输出 "Demo Mode Active" 横幅（FR-4.6 演示模式诚实性）：
   // 实际引擎状态由运行时真实输出（本机 Python / Pyodide / 演示模式各有独立提示）
   isInitializing.value = false;
+  void postEditorWindowMessage({ type: 'main:ready', source: mainWindowId });
 
   // 首次启动引导（FR-1.4）：弹窗无论何种情况只展示一次，随后永不开启——
   // 弹出时立即写入标记，用户以任何方式关闭（点按钮/取消/ESC）都不会再次出现
@@ -910,20 +1550,30 @@ const applyWorkspaceChange = async (change: WorkspaceChange) => {
   if (applyingWorkspaceChange) return;
   applyingWorkspaceChange = true;
   try {
-    // 插件目录里的任何增删改都需要重扫（清单、CSS、脚本都可能在磁盘上被改）
-    const pluginPaths = [...change.added.map((entry) => entry.path), ...change.removed, ...change.modified];
-    if (pluginPaths.some(isPluginPath)) schedulePluginRescan();
+    // 插件目录（@plugins/）不进入工作区文件树，只触发插件重扫
+    const allPaths = [...change.added.map((entry) => entry.path), ...change.removed, ...change.modified];
+    if (allPaths.some(isPluginPath)) schedulePluginRescan();
 
-    for (const path of change.removed) removeItemByPath(workspaceItems.value, path);
-    for (const entry of change.added) addEntryToTree(entry);
+    const added = change.added.filter((entry) => !isPluginPath(entry.path));
+    const removed = change.removed.filter((path) => !isPluginPath(path));
+    const modified = change.modified.filter((path) => !isPluginPath(path));
+
+    emitPluginWorkspaceChange({
+      added: added.map((entry) => entry.path),
+      removed,
+      modified,
+    });
+
+    for (const path of removed) removeItemByPath(workspaceItems.value, path);
+    for (const entry of added) addEntryToTree(entry);
 
     // 外部删除的文件：干净的标签页关闭；有未保存修改的保留，保存时重新写回磁盘
-    for (const path of change.removed) {
+    for (const path of removed) {
       const tab = openTabs.value.find((t) => t.path === path);
       if (tab && !tab.isDirty) forceCloseTab(tab.id);
     }
     // 外部修改且已在标签页中打开的文件：回读磁盘（有未保存修改的标签页保留用户内容）
-    for (const path of change.modified) {
+    for (const path of modified) {
       const file = findFileByPath(workspaceItems.value, path);
       if (file && openTabs.value.some((tab) => tab.fileId === file.id)) {
         await ensureFileContent(file, true);
@@ -1207,9 +1857,9 @@ const learning = useLearningSession({
 });
 const {
   activeTutorialTopicId, activeQuizPassed, quizCompareDialog, quizCompareRows,
-  isTutorialQuizMode, canReturnToTutorial,
+  isTutorialQuizMode,
   setTutorialTopicId, clearTutorialSource, beginTutorialLoad,
-  handleCheckAnswerClick, handleTutorialBtnClick,
+  handleCheckAnswerClick,
 } = learning;
 
 // Load tutorial code to editor：会话状态（来源/小节/通过态/缓冲区键）在 useLearningSession 设置，
@@ -1287,13 +1937,128 @@ const clearScrollHover = () => {
   scrollHoverEl = null;
 };
 
-onMounted(() => {
+// ---- 编辑器组上下文：递归布局节点只取 node，其余状态和动作从这里注入 ----
+const registerEditor = (groupId: string, instance: any) => {
+  if (instance) editorInstances[groupId] = instance;
+};
+
+const unregisterEditor = (groupId: string) => {
+  delete editorInstances[groupId];
+};
+
+const handleGroupUndoState = (groupId: string, state: { canUndo: boolean; canRedo: boolean }) => {
+  editorUndoStates[groupId] = state;
+  if (groupId === activeGroupId.value) editorUndoState.value = state;
+};
+
+const handleTabDrop = (payload: { tabId: string; fromGroupId: string; target: TabDropTarget }) => {
+  const { tabId, fromGroupId, target } = payload;
+  if (target.kind === 'tab') {
+    moveTab(tabId, target.groupId, target.index, fromGroupId);
+    return;
+  }
+  if (target.edge === 'center') {
+    // 拖回本组编辑区不改变顺序；只有跨组才移动
+    if (fromGroupId !== target.groupId) moveTab(tabId, target.groupId, undefined, fromGroupId);
+    return;
+  }
+  const orientation: SplitOrientation =
+    target.edge === 'left' || target.edge === 'right' ? 'horizontal' : 'vertical';
+  const position = target.edge === 'left' || target.edge === 'top' ? 'before' : 'after';
+  splitGroup(target.groupId, orientation, tabId, true, position, fromGroupId);
+};
+
+const handleTabContextSplit = (orientation: 'horizontal' | 'vertical') => {
+  const target = contextMenuState.value.tabTarget;
+  if (!target) return;
+  splitGroup(target.groupId, orientation, target.tabId, false, 'after');
+};
+
+const handleGroupContextSplit = (orientation: 'horizontal' | 'vertical') => {
+  const groupId = contextMenuState.value.tabGroupId;
+  if (!groupId) return;
+  const group = groups.value.find((g) => g.id === groupId);
+  splitGroup(groupId, orientation, group?.activeTabId || null, false, 'after');
+};
+
+const editorCtx = reactive({
+  openTabs,
+  groups,
+  layout: editorLayout,
+  activeGroupId,
+  detachedGroupIds,
+  focusedArea,
+  config,
+  codeTheme: resolvedCodeTheme,
+  workspaceItems,
+  sessionCursors,
+  editorCommand,
+  actions: {
+    registerEditor,
+    unregisterEditor,
+    setActiveGroup: (groupId: string) => {
+      focusedArea.value = 'editor';
+      setActiveGroup(groupId);
+    },
+    selectTab: (groupId: string, tabId: string) => handleSelectTab(tabId, groupId),
+    closeTab: (tabId: string, groupId: string) => handleCloseTab(tabId, groupId),
+    contentChange: handleContentChange,
+    saveTab: handleSaveTab,
+    cursorChange: onEditorCursorChange,
+    addConsoleOutput: (output: ConsoleOutput) => consoleOutputs.value.push(output),
+    contextmenuEditor: (event: MouseEvent) => openContextMenu(event, 'editor'),
+    contextmenuTab: openTabContextMenu,
+    contextmenuTabBar: openTabBarContextMenu,
+    jumpToFile: handleJumpToSearchResult,
+    showToast,
+    undoState: handleGroupUndoState,
+    copyResult: handleEditorCopyResult,
+    dropTab: handleTabDrop,
+    setRatio: setSplitRatio,
+    collapseSplit,
+    splitActive: splitActiveGroup,
+    splitGroupAt: (groupId: string, orientation: SplitOrientation, position: 'before' | 'after' = 'after') => {
+      const group = groups.value.find((g) => g.id === groupId);
+      splitGroup(groupId, orientation, group?.activeTabId || null, false, position);
+    },
+    detachGroup,
+    reattachGroup,
+    closeGroup,
+  },
+});
+provide('editorCtx', editorCtx);
+
+const handleGlobalFocusIn = (e: FocusEvent) => {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.terminal-pane')) {
+    focusedArea.value = 'terminal';
+  } else if (target?.closest('.editor-group-wrap')) {
+    focusedArea.value = 'editor';
+  }
+};
+
+let unlistenEditorWindow: (() => void) | null = null;
+onMounted(async () => {
   document.addEventListener('contextmenu', (e) => {
     e.preventDefault();
   });
+  document.addEventListener('focusin', handleGlobalFocusIn, true);
   document.addEventListener('mousedown', handleDocumentMousedown, true);
   document.addEventListener('mouseover', handleScrollHover);
   document.addEventListener('mouseleave', clearScrollHover);
+  document.addEventListener('keydown', handleGlobalKeydown);
+  unlistenEditorWindow = await onEditorWindowMessage(handleEditorWindowMessage);
+  if (activeNavTab.value === 'explorer') nextTick(attachWorkbenchObserver);
+});
+
+onBeforeUnmount(() => {
+  unlistenEditorWindow?.();
+  unlistenEditorWindow = null;
+  document.removeEventListener('focusin', handleGlobalFocusIn, true);
+  document.removeEventListener('keydown', handleGlobalKeydown);
+  workbenchObserver?.disconnect();
+  workbenchObserver = null;
+  setPluginHostBridge(null);
 });
 </script>
 
@@ -1330,6 +2095,12 @@ onMounted(() => {
         <span slot="icon" class="material-symbols-rounded">{{ entry.panel.icon || 'extension' }}</span>
         <span slot="selected-icon" class="material-symbols-rounded-fill">{{ entry.panel.icon || 'extension' }}</span>
         {{ entry.panel.title }}
+      </m3e-nav-item>
+
+      <m3e-nav-item v-for="entry in pluginNavItems" :key="`plugin-action-nav-${entry.id}`"
+        :data-tab="entry.id" @click="handlePluginNavClick(entry.id)">
+        <span slot="icon" class="material-symbols-rounded">{{ entry.icon || 'extension' }}</span>
+        {{ entry.title }}
       </m3e-nav-item>
 
       <m3e-nav-item class="nav-rail-settings" data-tab="settings" :selected="activeNavTab === 'settings'"
@@ -1399,6 +2170,36 @@ onMounted(() => {
               {{ t('replace') }}
             </m3e-menu-item>
           </m3e-menu>
+
+          <m3e-menu id="layoutMenu">
+            <m3e-menu-item @click="handleResetLayout">
+              <span slot="icon" class="material-symbols-rounded">restart_alt</span>
+              {{ t('resetLayout') }}
+            </m3e-menu-item>
+            <m3e-divider></m3e-divider>
+            <m3e-menu-item @click="splitActiveGroup('horizontal')">
+              <span slot="icon" class="material-symbols-rounded">splitscreen_right</span>
+              {{ t('splitEditorRight') }}
+            </m3e-menu-item>
+            <m3e-menu-item @click="splitActiveGroup('vertical')">
+              <span slot="icon" class="material-symbols-rounded">splitscreen_bottom</span>
+              {{ t('splitEditorDown') }}
+            </m3e-menu-item>
+            <m3e-menu-item :disabled="isGroupDetached(activeGroupId)" @click="detachGroup(activeGroupId)">
+              <span slot="icon" class="material-symbols-rounded">open_in_new</span>
+              {{ t('detachGroupFromLayout') }}
+            </m3e-menu-item>
+            <m3e-divider></m3e-divider>
+            <m3e-menu-item :disabled="groups.length <= 1" @click="closeGroup(activeGroupId)">
+              <span slot="icon" class="material-symbols-rounded">close</span>
+              {{ t('closeEditorGroup') }}
+            </m3e-menu-item>
+            <m3e-menu-item @click="handleResetSplitRatios">
+              <span slot="icon" class="material-symbols-rounded">grid_view</span>
+              {{ t('resetPaneSizes') }}
+            </m3e-menu-item>
+          </m3e-menu>
+
           <m3e-button size="extra-small">
             <m3e-menu-trigger for="fileMenu">{{ t('fileMenu') }}</m3e-menu-trigger>
           </m3e-button>
@@ -1407,6 +2208,9 @@ onMounted(() => {
             <m3e-menu-trigger for="editMenu">{{ t('editMenu') }}</m3e-menu-trigger>
           </m3e-button>
 
+          <m3e-button size="extra-small">
+            <m3e-menu-trigger for="layoutMenu">{{ t('layoutMenu') }}</m3e-menu-trigger>
+          </m3e-button>
         </div>
 
         <div v-else class="title-bar-brand">
@@ -1452,11 +2256,11 @@ onMounted(() => {
             </m3e-icon-button>
 
             <m3e-icon-button size="extra-small" class="marginBtn" :disabled="!editorUndoState.canUndo"
-              :title="t('undoTitle')" @click="codeEditorRef?.undo()">
+              :title="t('undoTitle')" @click="activeEditor?.undo()">
               <span class="material-symbols-rounded">undo</span>
             </m3e-icon-button>
             <m3e-icon-button size="extra-small" :disabled="!editorUndoState.canRedo" :title="t('redoTitle')"
-              @click="codeEditorRef?.redo()">
+              @click="activeEditor?.redo()">
               <span class="material-symbols-rounded">redo</span>
             </m3e-icon-button>
 
@@ -1482,23 +2286,25 @@ onMounted(() => {
               <span class="material-symbols-rounded">find_replace</span>
             </m3e-icon-button>
             <m3e-icon-button size="extra-small" :disabled="!canFormatDoc" :title="t('formatDoc')"
-              @click="codeEditorRef?.formatDocument()">
+              @click="activeEditor?.formatDocument()">
               <span class="material-symbols-rounded">bolt_boost</span>
             </m3e-icon-button>
           </div>
 
-          <!-- 检查答案 / 返回教程：始终显示，无教程上下文时禁用（原为 v-if 隐藏） -->
+          <div v-if="pluginToolbarItems.length" class="toolbar-group">
+            <m3e-icon-button v-for="item in pluginToolbarItems" :key="item.id" size="extra-small"
+              :title="item.title" @click="handlePluginToolbarClick(item.id)">
+              <span class="material-symbols-rounded">{{ item.icon }}</span>
+            </m3e-icon-button>
+          </div>
+
+          <!-- 检查答案：始终显示，无教程上下文时禁用 -->
           <div class="toolbar-group">
             <m3e-button size="extra-small" variant="text" class="answerBtn" :class="{ 'is-passed': activeQuizPassed }"
               :disabled="!isTutorialQuizMode" @click="handleCheckAnswerClick">
               <span slot="icon" class="material-symbols-rounded">{{ activeQuizPassed ? 'check_circle' : 'task_alt'
               }}</span>
               {{ activeQuizPassed ? t('quizAnswerCorrectDesc') : t('checkAnswer') }}
-            </m3e-button>
-            <m3e-button size="extra-small" variant="text" class="tutorBtn" :disabled="!canReturnToTutorial"
-              @click="handleTutorialBtnClick">
-              <span slot="icon" class="material-symbols-rounded">school</span>
-              {{ t('returnToTutorial') }}
             </m3e-button>
             <m3e-icon-button size="extra-small" :title="t('helpTitle')" @click="isHelpOpen = true">
               <span class="material-symbols-rounded">help</span>
@@ -1509,14 +2315,14 @@ onMounted(() => {
             <!-- 运行 / 停止：停止按钮只在当前后端可中断时出现（演示引擎瞬时执行且不可中断，不显示停止） -->
             <template v-if="pythonRunner.isRunning.value && pythonRunner.capabilities.value.interrupt !== 'none'">
               <m3e-button variant="outlined" size="extra-small" class="stopBtn" width="wide" :title="t('stopCode')"
-                @click="codeEditorRef?.stopCode()">
+                @click="activeEditor?.stopCode()">
                 <span slot="icon" class="material-symbols-rounded-fill">stop</span>
                 {{ t('stopCode') }}
               </m3e-button>
             </template>
             <template v-else>
               <m3e-button variant="filled" size="extra-small" class="runBtn" width="wide" :disabled="!activeTabObject"
-                :title="t('runCode')" @click="codeEditorRef?.runCode()">
+                :title="t('runCode')" @click="activeEditor?.runCode()">
                 <span slot="icon" class="material-symbols-rounded-fill">play_arrow</span>
                 {{ t('runCode') }}
               </m3e-button>
@@ -1525,43 +2331,55 @@ onMounted(() => {
         </div>
 
 
-        <!-- Explorer View：Split Pane（文件树 | 编辑器 / 终端） -->
+        <!-- Explorer View：自定义分栏（文件树 | 编辑器组 / 终端） -->
         <template v-if="activeNavTab === 'explorer'">
+          <ResizablePane class="workspace-split-pane" :value="treePaneValue" :min="0" :max="55"
+            @update:value="(value: number) => treePaneValue = value">
+            <template #start>
+              <div class="tree-pane">
+                <FileTree ref="fileTreeRef" :workspace-items="workspaceItems"
+                  :active-file-id="activeTabObject?.fileId || null" :workspace-root="workspaceRootPath"
+                  @select-file="handleSelectFile" @toggle-folder="handleToggleFolder" @create-file="handleCreateFile"
+                  @create-folder="handleCreateFolder" @rename-item="handleRenameItem" @delete-item="requestDeleteItem"
+                  @run-file="handleRunFile" @download-file="handleDownloadFile" @show-toast="showToast"
+                  @contextmenu-filetree="(e, item) => openContextMenu(e, 'filetree', item)" />
+              </div>
+            </template>
 
-          <m3e-split-pane :value="workspaceSplitValue" class="complex split-pane" @input="handleWorkspaceSplitInput"
-            @pointerdown="onWorkspaceSplitPointerDown">
-            <!-- 工作区文件夹栏 -->
-            <m3e-card slot="start">
-              <FileTree ref="fileTreeRef" :workspace-items="workspaceItems"
-                :active-file-id="activeTabObject?.fileId || null" :workspace-root="workspaceRootPath"
-                @select-file="handleSelectFile" @toggle-folder="handleToggleFolder" @create-file="handleCreateFile"
-                @create-folder="handleCreateFolder" @rename-item="handleRenameItem" @delete-item="requestDeleteItem"
-                @run-file="handleRunFile" @download-file="handleDownloadFile" @show-toast="showToast"
-                @contextmenu-filetree="(e, item) => openContextMenu(e, 'filetree', item)" />
-            </m3e-card>
-
-            <!-- 代码编辑区域 / 终端区域（编辑区 75% / 终端 25%，受控绑定：拖拽比例随窗口变化保持） -->
-            <m3e-split-pane ref="innerSplitPaneRef" slot="end" :value="innerSplitValue" :max="innerSplitMax"
-              orientation="vertical" @input="onInnerSplitInput">
-              <m3e-card slot="start">
-                <CodeEditor ref="codeEditorRef" :tabs="openTabs" :active-tab-id="activeEditorTabId" :config="config"
-                  :workspace-files="workspaceItems" :code-theme="resolvedCodeTheme" :initial-cursors="sessionCursors"
-                  :command="editorCommand" @undo-state="editorUndoState = $event" @copy-result="handleEditorCopyResult"
-                  @cursor-change="onEditorCursorChange" @select-tab="handleSelectTab" @close-tab="handleCloseTab"
-                  @content-change="handleContentChange" @save-tab="handleSaveTab"
-                  @add-console-output="out => consoleOutputs.push(out)"
-                  @contextmenu-editor="e => openContextMenu(e, 'editor')" @jump-to-file="handleJumpToSearchResult"
-                  @show-toast="showToast" />
-              </m3e-card>
-
-              <m3e-card slot="end" class="terminal-card">
-                <TerminalPanel :outputs="consoleOutputs" :code-theme="resolvedCodeTheme" :demo-mode="!!config.demoMode"
-                  @clear="consoleOutputs = []" @add-console-output="out => consoleOutputs.push(out)"
-                  @add-log="out => replLogs.push(out)"
-                  @contextmenu-terminal="e => openContextMenu(e, 'terminal', null, 'run')" />
-              </m3e-card>
-            </m3e-split-pane>
-          </m3e-split-pane>
+            <template #end>
+              <ResizablePane class="workbench-tutorial-split"
+                orientation="horizontal" :value="workbenchPaneValue" :min="45" :max="100"
+                @update:value="onWorkbenchPaneInput">
+                <template #start>
+                  <div ref="workbenchSplitRef" class="workbench-split-host">
+                    <ResizablePane orientation="vertical" :value="editorPaneValue" :max="100"
+                      @update:value="onEditorPaneInput">
+                      <template #start>
+                        <EditorLayoutNode :node="editorLayout" />
+                      </template>
+                      <template #end>
+                        <div class="terminal-pane" :class="{ 'is-focused': focusedArea === 'terminal' }"
+                          @pointerdown.capture="focusTerminal" @focusin="focusTerminal">
+                          <TerminalPanel :outputs="consoleOutputs" :code-theme="resolvedCodeTheme"
+                            :demo-mode="!!config.demoMode" @clear="consoleOutputs = []"
+                            @add-console-output="out => consoleOutputs.push(out)" @add-log="out => replLogs.push(out)"
+                            @contextmenu-terminal="e => openContextMenu(e, 'terminal', null, 'run')" />
+                          <div class="terminal-focus-ring" aria-hidden="true"></div>
+                        </div>
+                      </template>
+                    </ResizablePane>
+                  </div>
+                </template>
+                <template #end>
+                  <TutorialReaderPane :topic-id="activeTutorialTopicId" :code-theme="resolvedCodeTheme"
+                    :collapsed="isTutorialPaneCollapsed" @collapse="collapseEditorTutorialPane"
+                    @load-code-to-editor="handleLoadTutorialCodeToEditor"
+                    @open-quiz="openTutorialQuizFromPane" @select-topic="setTutorialTopicId"
+                    @contextmenu-tutorial="e => openContextMenu(e, 'tutorial')" />
+                </template>
+              </ResizablePane>
+            </template>
+          </ResizablePane>
         </template>
 
         <!-- 3. Workspace Main View（非编辑器标签页） -->
@@ -1570,6 +2388,7 @@ onMounted(() => {
           <TutorialView ref="tutorialViewRef" v-if="activeNavTab === 'tutorial'"
             :active-topic-id-prop="activeTutorialTopicId" :code-theme="resolvedCodeTheme"
             @update-active-topic="setTutorialTopicId" @load-code-to-editor="handleLoadTutorialCodeToEditor"
+            @open-editor-pane="openEditorTutorialPane"
             @contextmenu-tutorial="e => openContextMenu(e, 'tutorial')" />
 
           <!-- Interactive Python REPL Console View -->
@@ -1595,7 +2414,10 @@ onMounted(() => {
       <!-- 全局状态栏：所有页面可见（后台任务 / 行列 / 解释器 / 更新 / 通知） -->
       <StatusBar :engine-label="engineLabel" :has-update="hasUpdate" :cursor-line="editorCursor.line"
         :cursor-col="editorCursor.col" :show-cursor="activeNavTab === 'explorer' && !!activeTabObject"
-        @open-interpreter="isInterpreterOpen = true" @navigate-to-update="handleNavigateToUpdate" @click.stop />
+        :plugin-items="pluginStatusItems"
+        @open-interpreter="isInterpreterOpen = true" @navigate-to-update="handleNavigateToUpdate"
+        @open-command-palette="isCommandPaletteOpen = true"
+        @plugin-item-click="handlePluginStatusClick" @click.stop />
     </div>
 
     <!-- App Initialization Loading Modal -->
@@ -1839,13 +2661,27 @@ onMounted(() => {
 
     <!-- Custom Right-Click Context Menu -->
     <ContextMenu :visible="contextMenuState.visible" :x="contextMenuState.x" :y="contextMenuState.y"
-      :type="contextMenuState.type" :target-item="contextMenuState.targetItem" @close="closeContextMenu"
+      :type="contextMenuState.type" :target-item="contextMenuState.targetItem"
+      :tab-target="contextMenuState.tabTarget" :tab-group-id="contextMenuState.tabGroupId"
+      :format-disabled="!canFormatDoc"
+      :plugin-items="pluginContextItems" @close="closeContextMenu"
       @copy="handleContextMenuCopy" @cut="sendEditorCommand('cut')" @paste="sendEditorCommand('paste')"
       @find="sendEditorCommand('find')" @replace="sendEditorCommand('replace')"
+      @format="activeEditor?.formatDocument()" @command-palette="isCommandPaletteOpen = true"
+      @tab-save="contextMenuState.tabTarget && handleSaveTab(contextMenuState.tabTarget.tabId)"
+      @tab-close="contextMenuState.tabTarget && handleCloseTab(contextMenuState.tabTarget.tabId, contextMenuState.tabTarget.groupId)"
+      @tab-detach="contextMenuState.tabTarget && detachGroup(contextMenuState.tabTarget.groupId)"
+      @tab-split="handleTabContextSplit"
+      @group-detach="contextMenuState.tabGroupId && detachGroup(contextMenuState.tabGroupId)"
+      @group-split="handleGroupContextSplit"
+      @group-close="contextMenuState.tabGroupId && closeGroup(contextMenuState.tabGroupId)"
       @new-file="handleCreateFile(contextMenuState.targetItem?.isFolder ? contextMenuState.targetItem.id : null, 'untitled.py')"
       @new-folder="handleCreateFolder(contextMenuState.targetItem?.isFolder ? contextMenuState.targetItem.id : null, 'new_folder')"
       @rename="item => fileTreeRef?.startRename(item)" @delete="item => requestDeleteItem(item)"
-      @run="item => handleRunFile(item)" @reveal-in-explorer="handleRevealInExplorer" />
+      @run="item => handleRunFile(item)" @reveal-in-explorer="handleRevealInExplorer"
+      @plugin-action="handlePluginContextAction" />
+
+    <CommandPalette :open="isCommandPaletteOpen" :commands="paletteCommands" @close="isCommandPaletteOpen = false" />
 
     <!-- Hidden file inputs for menu open file/folder -->
     <input ref="openFileInputRef" type="file" accept=".py,.txt,.json,.md" style="display:none"
@@ -1938,29 +2774,62 @@ m3e-nav-rail {
   flex-direction: column;
 }
 
-/* 外层 Split Pane：工作区布局的 flex 子项，占满工具栏下方的剩余高度；
-   底部由状态栏收边，不再给内容留底部外边距；右侧 12px 与教程内容面板对齐 */
-.app-layout-wrapper>m3e-split-pane {
+/* 外层分栏：工作区布局的 flex 子项，占满工具栏下方的剩余高度；
+   底部由状态栏收边；右侧 12px 与教程内容面板对齐 */
+.app-layout-wrapper > .workspace-split-pane {
   flex: 1;
+  width: auto;
   height: auto;
   min-height: 0;
   margin: 0 12px 0 0;
 }
 
-.app-layout-wrapper m3e-split-pane m3e-split-pane {
+.tree-pane,
+.workbench-split-host,
+.terminal-pane {
   height: 100%;
+  min-height: 0;
+  min-width: 0;
 }
 
-.app-layout-wrapper m3e-split-pane>m3e-card {
+.workbench-tutorial-split {
+  width: 100%;
   height: 100%;
-  contain: size;
+  min-width: 0;
+  min-height: 0;
 }
 
-.app-layout-wrapper m3e-split-pane m3e-card.terminal-card {
-  --m3e-card-padding: 0;
-  --m3e-card-container-color: var(--surface-color);
-  /* 与终端内部（面板/内容区/输入行 16px）同档，避免卡片圆角比内层小、露出灰边 */
-  --m3e-card-shape: 16px;
+.tree-pane {
+  overflow: hidden;
+  background-color: var(--surface-color);
+}
+
+.workbench-split-host {
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-pane {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background-color: var(--surface-color);
+}
+
+.terminal-focus-ring {
+  position: absolute;
+  inset: 32px 0 0 0;
+  z-index: 30;
+  box-sizing: border-box;
+  border: 2px solid var(--secondary);
+  border-radius: 16px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-effects-fast);
+}
+
+.terminal-pane.is-focused .terminal-focus-ring {
+  opacity: 1;
 }
 
 .main-workspace {

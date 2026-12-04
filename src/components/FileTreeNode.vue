@@ -295,11 +295,17 @@ const cancelInline = () => {
 }
 
 .node-name {
+  flex: 1 1 auto;
   width: 100%;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.tree-item {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .node-inline-input {

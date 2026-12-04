@@ -7,8 +7,19 @@ const props = defineProps<{
   visible: boolean;
   x: number;
   y: number;
-  type: 'editor' | 'terminal' | 'filetree' | 'tutorial' | 'general';
+  type: 'editor' | 'terminal' | 'filetree' | 'tutorial' | 'general' | 'tab' | 'tabbar';
   targetItem?: FSItem | null;
+  tabTarget?: {
+    tabId: string;
+    groupId: string;
+    name: string;
+    path: string;
+    isDirty: boolean;
+    isPython: boolean;
+  } | null;
+  tabGroupId?: string | null;
+  formatDisabled?: boolean;
+  pluginItems?: { id: string; title: string; icon?: string }[];
 }>();
 
 const emit = defineEmits<{
@@ -18,12 +29,22 @@ const emit = defineEmits<{
   (e: 'paste'): void;
   (e: 'find'): void;
   (e: 'replace'): void;
+  (e: 'format'): void;
+  (e: 'command-palette'): void;
   (e: 'new-file'): void;
   (e: 'new-folder'): void;
   (e: 'rename', item: FSItem): void;
   (e: 'reveal-in-explorer', item: FSItem): void;
   (e: 'delete', item: FSItem): void;
   (e: 'run', item: FSItem): void;
+  (e: 'tab-save'): void;
+  (e: 'tab-close'): void;
+  (e: 'tab-detach'): void;
+  (e: 'tab-split', orientation: 'horizontal' | 'vertical'): void;
+  (e: 'group-detach'): void;
+  (e: 'group-split', orientation: 'horizontal' | 'vertical'): void;
+  (e: 'group-close'): void;
+  (e: 'plugin-action', id: string): void;
 }>();
 
 const { t } = useI18n();
@@ -64,13 +85,29 @@ const handleAction = (action: string) => {
   else if (action === 'paste') emit('paste');
   else if (action === 'find') emit('find');
   else if (action === 'replace') emit('replace');
+  else if (action === 'format') emit('format');
+  else if (action === 'command-palette') emit('command-palette');
   else if (action === 'new-file') emit('new-file');
   else if (action === 'new-folder') emit('new-folder');
+  else if (action === 'tab-save') emit('tab-save');
+  else if (action === 'tab-close') emit('tab-close');
+  else if (action === 'tab-detach') emit('tab-detach');
+  else if (action === 'tab-split-horizontal') emit('tab-split', 'horizontal');
+  else if (action === 'tab-split-vertical') emit('tab-split', 'vertical');
+  else if (action === 'group-detach') emit('group-detach');
+  else if (action === 'group-split-horizontal') emit('group-split', 'horizontal');
+  else if (action === 'group-split-vertical') emit('group-split', 'vertical');
+  else if (action === 'group-close') emit('group-close');
   else if (action === 'rename' && props.targetItem) emit('rename', props.targetItem);
   else if (action === 'reveal-in-explorer' && props.targetItem) emit('reveal-in-explorer', props.targetItem);
   else if (action === 'delete' && props.targetItem) emit('delete', props.targetItem);
   else if (action === 'run' && props.targetItem) emit('run', props.targetItem);
 
+  emit('close');
+};
+
+const handlePluginAction = (id: string) => {
+  emit('plugin-action', id);
   emit('close');
 };
 </script>
@@ -99,13 +136,18 @@ const handleAction = (action: string) => {
 
       <!-- Editor Context Menu (Edit options) -->
       <template v-else-if="type === 'editor'">
-        <m3e-menu-item class="ctx-item" @click="handleAction('copy')">
-          <span slot="icon" class="material-symbols-rounded">content_copy</span>
-          <span>{{ t('copy') }}</span>
+        <m3e-menu-item class="ctx-item" :disabled="formatDisabled" @click="handleAction('format')">
+          <span slot="icon" class="material-symbols-rounded">bolt_boost</span>
+          <span>{{ t('formatDoc') }}</span>
         </m3e-menu-item>
+        <m3e-divider></m3e-divider>
         <m3e-menu-item class="ctx-item" @click="handleAction('cut')">
           <span slot="icon" class="material-symbols-rounded">content_cut</span>
           <span>{{ t('cut') }}</span>
+        </m3e-menu-item>
+        <m3e-menu-item class="ctx-item" @click="handleAction('copy')">
+          <span slot="icon" class="material-symbols-rounded">content_copy</span>
+          <span>{{ t('copy') }}</span>
         </m3e-menu-item>
         <m3e-menu-item class="ctx-item" @click="handleAction('paste')">
           <span slot="icon" class="material-symbols-rounded">content_paste</span>
@@ -120,6 +162,74 @@ const handleAction = (action: string) => {
           <span slot="icon" class="material-symbols-rounded">find_replace</span>
           <span>{{ t('replace') }}</span>
         </m3e-menu-item>
+        <m3e-divider></m3e-divider>
+        <m3e-menu-item class="ctx-item" @click="handleAction('command-palette')">
+          <span slot="icon" class="material-symbols-rounded">keyboard_command_key</span>
+          <span>{{ t('commandPaletteTitle') }}</span>
+        </m3e-menu-item>
+      </template>
+
+      <!-- Tab Bar / Editor Group Context Menu -->
+      <template v-else-if="type === 'tabbar' && tabGroupId">
+        <m3e-menu-item class="ctx-item" @click="handleAction('group-detach')">
+          <span slot="icon" class="material-symbols-rounded">open_in_new</span>
+          <span>{{ t('detachGroup') }}</span>
+        </m3e-menu-item>
+        <m3e-divider></m3e-divider>
+        <m3e-menu-item class="ctx-item" @click="handleAction('group-split-horizontal')">
+          <span slot="icon" class="material-symbols-rounded">splitscreen_right</span>
+          <span>{{ t('splitEditorRight') }}</span>
+        </m3e-menu-item>
+        <m3e-menu-item class="ctx-item" @click="handleAction('group-split-vertical')">
+          <span slot="icon" class="material-symbols-rounded">splitscreen_bottom</span>
+          <span>{{ t('splitEditorDown') }}</span>
+        </m3e-menu-item>
+        <m3e-divider></m3e-divider>
+        <m3e-menu-item class="ctx-item" @click="handleAction('group-close')">
+          <span slot="icon" class="material-symbols-rounded">close</span>
+          <span>{{ t('closeEditorGroup') }}</span>
+        </m3e-menu-item>
+      </template>
+
+      <!-- Tab Context Menu -->
+      <template v-else-if="type === 'tab' && tabTarget">
+        <m3e-menu-item v-if="tabTarget.isDirty" class="ctx-item" @click="handleAction('tab-save')">
+          <span slot="icon" class="material-symbols-rounded">save</span>
+          <span>{{ t('save') }}</span>
+        </m3e-menu-item>
+        <m3e-menu-item class="ctx-item" @click="handleAction('tab-close')">
+          <span slot="icon" class="material-symbols-rounded">close</span>
+          <span>{{ t('close') }}</span>
+        </m3e-menu-item>
+        <m3e-divider></m3e-divider>
+        <m3e-menu-item class="ctx-item">
+          <span slot="icon" class="material-symbols-rounded">splitscreen_right</span>
+          <m3e-menu-trigger for="tabSplitMenu">{{ t('split') }}</m3e-menu-trigger>
+        </m3e-menu-item>
+        <m3e-menu-item class="ctx-item" @click="handleAction('tab-detach')">
+          <span slot="icon" class="material-symbols-rounded">open_in_new</span>
+          <span>{{ t('detachGroup') }}</span>
+        </m3e-menu-item>
+        <m3e-divider></m3e-divider>
+        <m3e-menu-item class="ctx-item" @click="handleAction('reveal-in-explorer')">
+          <span slot="icon" class="material-symbols-rounded">folder_open</span>
+          <span>{{ t('openInExplorer') }}</span>
+        </m3e-menu-item>
+        <m3e-menu-item class="ctx-item" @click="handleAction('rename')">
+          <span slot="icon" class="material-symbols-rounded">edit</span>
+          <span>{{ t('rename') }}</span>
+        </m3e-menu-item>
+        <m3e-menu-item class="ctx-item delete-item" @click="handleAction('delete')">
+          <span slot="icon" class="material-symbols-rounded">delete</span>
+          <span>{{ t('delete') }}</span>
+        </m3e-menu-item>
+        <template v-if="tabTarget.isPython">
+          <m3e-divider></m3e-divider>
+          <m3e-menu-item class="ctx-item run-item" @click="handleAction('run')">
+            <span slot="icon" class="material-symbols-rounded">play_arrow</span>
+            <span>{{ t('run') }}</span>
+          </m3e-menu-item>
+        </template>
       </template>
 
       <!-- File Tree Context Menu -->
@@ -154,6 +264,26 @@ const handleAction = (action: string) => {
           <span>{{ t('newFolder') }}</span>
         </m3e-menu-item>
       </template>
+
+      <template v-if="pluginItems && pluginItems.length > 0">
+        <m3e-divider></m3e-divider>
+        <m3e-menu-item v-for="item in pluginItems" :key="item.id" class="ctx-item"
+          @click="handlePluginAction(item.id)">
+          <span slot="icon" class="material-symbols-rounded">{{ item.icon || 'extension' }}</span>
+          <span>{{ item.title }}</span>
+        </m3e-menu-item>
+      </template>
+    </m3e-menu>
+
+    <m3e-menu id="tabSplitMenu" class="context-menu context-submenu">
+      <m3e-menu-item class="ctx-item" @click="handleAction('tab-split-horizontal')">
+        <span slot="icon" class="material-symbols-rounded">splitscreen_right</span>
+        <span>{{ t('splitEditorRight') }}</span>
+      </m3e-menu-item>
+      <m3e-menu-item class="ctx-item" @click="handleAction('tab-split-vertical')">
+        <span slot="icon" class="material-symbols-rounded">splitscreen_bottom</span>
+        <span>{{ t('splitEditorDown') }}</span>
+      </m3e-menu-item>
     </m3e-menu>
   </Teleport>
 </template>
