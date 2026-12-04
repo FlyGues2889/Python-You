@@ -4,6 +4,7 @@ import { pythonRunner } from '../utils/pythonRunner';
 import { ConsoleOutput, FSItem } from '../types';
 import { useI18n } from '../utils/i18n';
 import PageHeader from './PageHeader.vue';
+import EmptyState from './selfComponents/emptyState.vue';
 import {
   detectImportedPackages,
   getStoredInstalledPackages,
@@ -401,7 +402,7 @@ const handleUninstall = async (pkgName: string) => {
                 </div>
               </m3e-list-item>
             </m3e-list>
-            <div v-else class="empty-category-hint">{{ t('pkgRecentEmpty') }}</div>
+            <EmptyState v-else icon="history" :text="t('pkgRecentEmpty')" />
           </template>
         </div>
       </m3e-tab-panel>
@@ -432,7 +433,7 @@ const handleUninstall = async (pkgName: string) => {
                 </div>
               </m3e-list-item>
             </m3e-list>
-            <div v-else class="empty-category-hint">{{ t('pkgNoAvailable') }}</div>
+            <EmptyState v-else icon="inventory_2" :text="t('pkgNoAvailable')" />
           </template>
         </div>
       </m3e-tab-panel>
@@ -466,9 +467,8 @@ const handleUninstall = async (pkgName: string) => {
                 </div>
               </m3e-list-item>
             </m3e-list>
-            <div v-else class="empty-category-hint">
-              {{ hiddenInstalledCount > 0 ? t('pkgInstalledAllHidden') : t('pkgNoInstalled') }}
-            </div>
+            <EmptyState v-else icon="extension_off"
+              :text="hiddenInstalledCount > 0 ? t('pkgInstalledAllHidden') : t('pkgNoInstalled')" />
           </template>
         </div>
       </m3e-tab-panel>
@@ -576,13 +576,6 @@ const handleUninstall = async (pkgName: string) => {
 .count-tag {
   font-size: 0.75rem;
   font-weight: 500;
-  color: var(--text-tertiary);
-}
-
-.empty-category-hint {
-  padding: 1.5rem;
-  text-align: center;
-  font-size: 0.8125rem;
   color: var(--text-tertiary);
 }
 

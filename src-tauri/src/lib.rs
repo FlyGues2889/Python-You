@@ -13,6 +13,7 @@ pub fn run() {
         .manage(python::PythonState::default())
         .invoke_handler(tauri::generate_handler![
             fs::fs_read_directory,
+            fs::fs_list_plugin_folders,
             fs::fs_read_file,
             fs::fs_write_file,
             fs::fs_stat_mtime,
@@ -28,6 +29,7 @@ pub fn run() {
             fs::fs_materialize_workspace,
             fs::ensure_default_workspace,
             fs::set_workspace_root,
+            fs::ensure_plugins_dir,
             python::python_detect,
             python::python_select,
             python::python_run,

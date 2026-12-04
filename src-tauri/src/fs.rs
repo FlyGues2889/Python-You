@@ -10,9 +10,16 @@ use tauri::{AppHandle, Manager};
 // 所有 fs_* 命令必须校验目标路径位于该根目录之内，防止路径穿越/符号链接逃逸
 // 读写工作区之外的任意文件（NFR-5.2）。
 static WORKSPACE_ROOT: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+// 插件根目录：与 WorkSpace 同级（<WorkSpace 的父目录>/plugins）。
+// 插件是跨工作区共享的扩展，不应随工作区内容一起被文件树扫描或删除。
+static PLUGIN_ROOT: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
 
 pub(crate) fn workspace_root() -> &'static Mutex<Option<PathBuf>> {
     WORKSPACE_ROOT.get_or_init(|| Mutex::new(None))
+}
+
+pub(crate) fn plugin_root() -> &'static Mutex<Option<PathBuf>> {
+    PLUGIN_ROOT.get_or_init(|| Mutex::new(None))
 }
 
 // 校验子进程 cwd（python_run / python_repl_start）：
@@ -44,27 +51,70 @@ pub fn set_workspace_root(path: String) {
     *workspace_root().lock().unwrap() = Some(PathBuf::from(&path));
 }
 
-// 校验目标路径位于当前工作区根目录之内。
+// 应用级根目录：优先 exe 同级（便携布局），不可写时回退应用数据目录。
+fn app_base_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let app_data_base = || app.path().app_data_dir().map_err(|e| e.to_string());
+    match std::env::current_exe() {
+        Ok(exe) => match exe.parent() {
+            Some(dir) => {
+                let candidate = dir.join("WorkSpace");
+                if candidate.exists() || fs::create_dir_all(&candidate).is_ok() {
+                    Ok(dir.to_path_buf())
+                } else {
+                    app_data_base()
+                }
+            }
+            None => app_data_base(),
+        },
+        Err(_) => app_data_base(),
+    }
+}
+
+// 确保并返回与默认 WorkSpace 同级的 plugins/ 目录。
+// 插件是应用级扩展，不随用户打开的工作区移动。
+#[tauri::command]
+pub fn ensure_plugins_dir(app: AppHandle) -> Result<String, String> {
+    let plugins = app_base_dir(&app)?.join("plugins");
+    fs::create_dir_all(&plugins).map_err(|e| e.to_string())?;
+    *plugin_root().lock().unwrap() = Some(plugins.clone());
+    Ok(plugins.to_string_lossy().to_string())
+}
+
+fn canonical_target(path: &Path) -> Result<PathBuf, String> {
+    if path.exists() {
+        return path.canonicalize().map_err(|e| e.to_string());
+    }
+    let parent = path.parent().unwrap_or(path);
+    let parent_canon = parent.canonicalize().map_err(|e| e.to_string())?;
+    Ok(match path.file_name() {
+        Some(name) => parent_canon.join(name),
+        None => parent_canon,
+    })
+}
+
+fn target_within(root: &Path, path: &Path) -> Result<bool, String> {
+    let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let target = canonical_target(path)?;
+    Ok(target.starts_with(&root_canon))
+}
+
+// 校验目标路径位于当前工作区根目录或与工作区同级的 plugins/ 目录之内。
 // - 存在的路径：canonicalize 双方后比较（解析符号链接，拒绝 symlink 逃逸）
 // - 不存在的路径（新建/写入目标）：canonicalize 其父目录 + 文件名再比较
 fn ensure_within_root(path: &Path) -> Result<(), String> {
-    let guard = workspace_root().lock().unwrap();
-    let root = guard.as_ref().ok_or_else(|| "工作区根目录未设置".to_string())?;
-    let root_canon = root.canonicalize().unwrap_or_else(|_| root.clone());
-    let target = if path.exists() {
-        path.canonicalize().map_err(|e| e.to_string())?
-    } else {
-        let parent = path.parent().unwrap_or(path);
-        let parent_canon = parent.canonicalize().map_err(|e| e.to_string())?;
-        match path.file_name() {
-            Some(name) => parent_canon.join(name),
-            None => parent_canon,
+    let workspace = workspace_root().lock().unwrap().clone();
+    let plugins = plugin_root().lock().unwrap().clone();
+    if let Some(root) = workspace {
+        if target_within(&root, path)? {
+            return Ok(());
         }
-    };
-    if !target.starts_with(&root_canon) {
-        return Err(format!("路径不在工作区内: {}", path.display()));
     }
-    Ok(())
+    if let Some(root) = plugins {
+        if target_within(&root, path)? {
+            return Ok(());
+        }
+    }
+    Err(format!("路径不在工作区或插件目录内: {}", path.display()))
 }
 
 // 新建/重命名时的名称校验（与前端 FileTree 校验一致）：拒绝路径分隔符、
@@ -159,6 +209,25 @@ pub fn fs_read_directory(path: String) -> Result<Vec<FsEntry>, String> {
     read_dir_once(&p).map_err(|e| e.to_string())
 }
 
+// 插件目录专用：只返回文件夹名，且不套用 SKIP_DIRS。
+// 工作区树为了性能跳过 dist/build/target 等目录，但插件文件夹可能正好叫这些名字。
+#[tauri::command]
+pub fn fs_list_plugin_folders(path: String) -> Result<Vec<String>, String> {
+    let p = PathBuf::from(&path);
+    ensure_within_root(&p)?;
+    let mut names = Vec::new();
+    for entry in fs::read_dir(&p).map_err(|e| e.to_string())?.flatten() {
+        match entry.file_type() {
+            Ok(ft) if ft.is_dir() => {
+                names.push(entry.file_name().to_string_lossy().to_string());
+            }
+            _ => {}
+        }
+    }
+    names.sort_by_key(|name| name.to_lowercase());
+    Ok(names)
+}
+
 #[tauri::command]
 pub fn fs_read_file(path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
@@ -197,25 +266,29 @@ pub struct WorkspaceEntry {
 // 整树清单条目上限：误把超大目录设为工作区时，避免每轮轮询搬运过大的清单
 const SCAN_LIMIT: usize = 5000;
 
-// 工作区整树清单（相对路径 + mtime + 大小）：前端轮询与上一次清单比对，
-// 检测外部程序对工作区的增删改，并据此刷新文件树与已打开的文件。
-// 广度优先遍历：条目触顶时优先覆盖浅层目录。
-#[tauri::command]
-pub fn fs_scan_workspace() -> Result<Vec<WorkspaceEntry>, String> {
+// 插件目录递归扫描时跳过与插件运行无关的重目录；不跳过 dist/build/target，
+// 因为插件本身或它的构建产物可能正好叫这些名字。
+const PLUGIN_SKIP_DIRS: &[&str] = &[
+    ".git", "node_modules", "__pycache__", ".venv", "venv", "env", ".env",
+    ".idea", ".vscode", ".pnpm-store",
+];
+
+// 广度优先扫描一棵目录树，把结果追加到 entries。
+// prefix 为空时路径以 / 开头（工作区），为 "@plugins" 时用于区分插件目录。
+fn scan_tree_into(
+    entries: &mut Vec<WorkspaceEntry>,
+    root: &Path,
+    prefix: &str,
+    skip_dirs: &[&str],
+    limit: usize,
+) {
     use std::collections::VecDeque;
 
-    let root = {
-        let guard = workspace_root().lock().unwrap();
-        guard
-            .as_ref()
-            .ok_or_else(|| "工作区根目录未设置".to_string())?
-            .clone()
-    };
-    let mut entries = Vec::new();
+    let start = entries.len();
     let mut queue: VecDeque<(PathBuf, String)> = VecDeque::new();
-    queue.push_back((root, String::new()));
+    queue.push_back((root.to_path_buf(), prefix.to_string()));
     while let Some((dir, rel)) = queue.pop_front() {
-        if entries.len() >= SCAN_LIMIT {
+        if entries.len() - start >= limit {
             break;
         }
         let rd = match fs::read_dir(&dir) {
@@ -224,7 +297,7 @@ pub fn fs_scan_workspace() -> Result<Vec<WorkspaceEntry>, String> {
         };
         for entry in rd.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if SKIP_DIRS.contains(&name.as_str()) {
+            if skip_dirs.contains(&name.as_str()) {
                 continue;
             }
             let file_type = match entry.file_type() {
@@ -248,6 +321,29 @@ pub fn fs_scan_workspace() -> Result<Vec<WorkspaceEntry>, String> {
             }
         }
     }
+}
+
+// 工作区整树清单（相对路径 + mtime + 大小）：前端轮询与上一次清单比对，
+// 检测外部程序对工作区的增删改，并据此刷新文件树与已打开的文件。
+// 插件目录（与 WorkSpace 同级）也纳入清单，路径以 @plugins/ 前缀区分，
+// 这样文件树 watcher 仍能在插件文件变化时触发重扫。
+#[tauri::command]
+pub fn fs_scan_workspace() -> Result<Vec<WorkspaceEntry>, String> {
+    let root = {
+        let guard = workspace_root().lock().unwrap();
+        guard
+            .as_ref()
+            .ok_or_else(|| "工作区根目录未设置".to_string())?
+            .clone()
+    };
+    let plugins = plugin_root().lock().unwrap().clone();
+    let mut entries = Vec::new();
+    if let Some(plugin_root) = plugins {
+        if plugin_root.is_dir() {
+            scan_tree_into(&mut entries, &plugin_root, "@plugins", PLUGIN_SKIP_DIRS, 2000);
+        }
+    }
+    scan_tree_into(&mut entries, &root, "", SKIP_DIRS, SCAN_LIMIT);
     Ok(entries)
 }
 
@@ -308,33 +404,13 @@ pub fn fs_delete(path: String) -> Result<(), String> {
 // 便携布局：优先放在 exe 同级目录；若不可写则回退到应用数据目录。
 #[tauri::command]
 pub fn ensure_default_workspace(app: AppHandle) -> Result<String, String> {
-    let app_data_root = || {
-        app.path()
-            .app_data_dir()
-            .map_err(|e| e.to_string())
-            .map(|d| d.join("WorkSpace"))
-    };
-
-    let root: PathBuf = match std::env::current_exe() {
-        Ok(exe) => match exe.parent() {
-            Some(dir) => {
-                let candidate = dir.join("WorkSpace");
-                if candidate.exists() {
-                    candidate
-                } else {
-                    match fs::create_dir_all(&candidate) {
-                        Ok(_) => candidate,
-                        Err(_) => app_data_root()?,
-                    }
-                }
-            }
-            None => app_data_root()?,
-        },
-        Err(_) => app_data_root()?,
-    };
-    // 仅在不存在时才创建空文件夹，避免每次启动都重复建目录
-    if !root.exists() {
-        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let base = app_base_dir(&app)?;
+    let root = base.join("WorkSpace");
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    // 插件目录与 WorkSpace 同级；首次创建 WorkSpace 时一并创建
+    let plugins = base.join("plugins");
+    if fs::create_dir_all(&plugins).is_ok() {
+        *plugin_root().lock().unwrap() = Some(plugins);
     }
     Ok(root.to_string_lossy().to_string())
 }

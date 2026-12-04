@@ -2,6 +2,39 @@
 // 提供：关键字 / 内置函数 / 标准库模块 / 常用代码片段 / 工作区标识符
 import type { FSItem } from '../types';
 import { t } from './i18n';
+import { getPluginSnippets } from './pluginManager';
+
+// 插件片段支持 ${1:默认值} / $1 占位符：插入时去掉标记，光标停在第一个占位符位置
+function expandPluginSnippet(body: string): { insertText: string; caretOffset: number } {
+  const pattern = /\$\{(\d+):([^}]*)\}|\$(\d+)/g;
+  let insertText = '';
+  let lastIndex = 0;
+  let caretOffset = -1;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(body))) {
+    insertText += body.slice(lastIndex, match.index);
+    const index = Number(match[1] ?? match[3]);
+    if (index === 1 && caretOffset < 0) caretOffset = insertText.length;
+    insertText += match[2] ?? '';
+    lastIndex = pattern.lastIndex;
+  }
+  insertText += body.slice(lastIndex);
+  return { insertText, caretOffset: caretOffset >= 0 ? caretOffset : insertText.length };
+}
+
+function getPluginCompletionItems(): CompletionItem[] {
+  return getPluginSnippets().map((snippet) => {
+    const expanded = expandPluginSnippet(snippet.body);
+    return {
+      label: snippet.label,
+      insertText: expanded.insertText,
+      kind: 'snippet' as const,
+      detail: snippet.description || t('completionDetailPluginSnippet'),
+      usage: snippet.description || snippet.body,
+      caretOffset: expanded.caretOffset,
+    };
+  });
+}
 
 export interface CompletionItem {
   label: string; // 展示文本
@@ -220,6 +253,7 @@ export function getCompletions(
 
   const all: CompletionItem[] = [
     ...SNIPPETS,
+    ...getPluginCompletionItems(),
     ...KEYWORDS.map((k): CompletionItem => ({ label: k, insertText: k, kind: 'keyword', detail: t('completionDetailKeyword'), usage: KEYWORD_USAGES[k], caretOffset: k.length })),
     ...BUILTINS.map((b): CompletionItem => ({ label: b, insertText: `${b}()`, kind: 'builtin', detail: t('completionDetailBuiltin'), usage: BUILTIN_USAGES[b], caretOffset: b.length + 1 })),
     ...MODULES.map((m): CompletionItem => ({ label: m, insertText: m, kind: 'module', detail: t('completionDetailModule'), usage: MODULE_USAGES[m], caretOffset: m.length })),

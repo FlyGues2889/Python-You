@@ -2,12 +2,10 @@
 // 按“行序列”规范化比较：三种运行引擎（Pyodide / 本机 / 演示模式）输出格式不同，
 // 拆行、去空行、去首尾空格后逐行比对，不考察 \n 转义写法。
 
+import type { OutputExpectation } from '../types/quiz';
+
 /** 期望输出的匹配方式（B-7）：默认严格相等，另支持多组答案、包含、正则 */
-export type OutputExpectation =
-  | string
-  | string[]
-  | { mode: 'include'; lines: string[] }
-  | { mode: 'regex'; pattern: string; flags?: string };
+export type { OutputExpectation } from '../types/quiz';
 
 export type GradingMode = 'exact' | 'multi-case' | 'include' | 'regex';
 

@@ -1,49 +1,27 @@
 // 测验数据：题型定义 + 作答/成绩存取 + TOPIC_QUIZZES 注册表（题库按系列放在 quiz/<系列>Quizzes.ts）
 // 代码题通过放入编辑器在编辑器窗口中作答，提交后由编辑器 FAB 校验输出。
-import type { OutputExpectation } from '../../utils/quizGrader';
 import { pythonQuizzes } from './quiz/pythonQuizzes';
 import { databaseQuizzes } from './quiz/databaseQuizzes';
 import { scrapingQuizzes } from './quiz/scrapingQuizzes';
 import { webQuizzes } from './quiz/webQuizzes';
 import { automationQuizzes } from './quiz/automationQuizzes';
+import { getPluginQuizzes } from '../../utils/pluginManager';
+import type {
+  QuizOrderQuestion,
+  QuizInlineQuestion,
+  TopicQuiz,
+} from '../../types/quiz';
 
-export interface QuizChoiceQuestion {
-  id: string;
-  type: 'choice';
-  question: string;
-  options: string[];
-  answerIndex: number;
-  explanation?: string;
-}
-
-// 多选题：answerIndexes 列出全部正确选项（少选或多选都判错）
-export interface QuizMultiQuestion {
-  id: string;
-  type: 'multi';
-  question: string;
-  options: string[];
-  answerIndexes: number[];
-  explanation?: string;
-}
-
-// 填空题：question 中用 ____ 占位，blanks[i] 是第 i 个空的可接受答案（忽略大小写与首尾空格）
-export interface QuizBlankQuestion {
-  id: string;
-  type: 'blank';
-  question: string;
-  blanks: string[][];
-  explanation?: string;
-}
-
-// 排序题：items 为打乱后的条目，correctOrder 是正确顺序（items 的下标序列）
-export interface QuizOrderQuestion {
-  id: string;
-  type: 'order';
-  question: string;
-  items: string[];
-  correctOrder: number[];
-  explanation?: string;
-}
+export type {
+  QuizChoiceQuestion,
+  QuizMultiQuestion,
+  QuizBlankQuestion,
+  QuizOrderQuestion,
+  QuizCodeQuestion,
+  QuizQuestion,
+  QuizInlineQuestion,
+  TopicQuiz,
+} from '../../types/quiz';
 
 // 每道题一份的初始展示顺序（首次渲染时摇一次并缓存，之后稳定不变）
 const initialOrders = new Map<string, number[]>();
@@ -67,31 +45,6 @@ export function initialOrderFor(q: QuizOrderQuestion): number[] {
   }
   initialOrders.set(q.id, order);
   return [...order];
-}
-
-export interface QuizCodeQuestion {
-  id: string;
-  type: 'code';
-  question: string;
-  starterCode: string;
-  /** 期望输出：字符串（行序列严格相等）或 B-7 的其它匹配方式 */
-  expectedOutput: OutputExpectation;
-  hint?: string;
-}
-
-export type QuizQuestion =
-  | QuizChoiceQuestion
-  | QuizMultiQuestion
-  | QuizBlankQuestion
-  | QuizOrderQuestion
-  | QuizCodeQuestion;
-
-/** 在测验页内作答、由判分器判定的题目（即除代码题外的全部题型） */
-export type QuizInlineQuestion = Exclude<QuizQuestion, QuizCodeQuestion>;
-
-export interface TopicQuiz {
-  topicId: string;
-  questions: QuizQuestion[];
 }
 
 export interface QuizResults {
@@ -199,7 +152,9 @@ export function getTopicQuizScore(topicId: string): QuizScore {
 }
 
 export function getTopicQuiz(topicId: string): TopicQuiz | null {
-  return TOPIC_QUIZZES.find(q => q.topicId === topicId) || null;
+  return TOPIC_QUIZZES.find(q => q.topicId === topicId)
+    || getPluginQuizzes().find(q => q.topicId === topicId)
+    || null;
 }
 
 // 非代码题的作答判定（单选题 / 多选 / 填空 / 排序）；代码题由编辑器运行输出判分

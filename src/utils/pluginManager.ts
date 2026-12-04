@@ -1,90 +1,67 @@
 import { ref, computed } from 'vue';
 import { safeStorage } from './storage';
 import { nativeApi, absPath } from './native';
+import type { TutorialSeries, TutorialStage, TutorialTopic } from '../types/tutorial';
 import type {
-  TutorialCallout,
-  TutorialSeries,
-  TutorialStage,
-  TutorialTopic,
-} from '../types/tutorial';
+  InstalledPlugin,
+  PluginCommand,
+  PluginContributes,
+  PluginManifest,
+  PluginPanel,
+  PluginPermission,
+  PluginQuiz,
+  PluginSettingDescriptor,
+  PluginSnippet,
+  PluginTheme,
+} from '../types/plugin';
+import { isPluginPermission } from '../types/plugin';
+import type { TopicQuiz } from '../types/quiz';
+import {
+  createPluginHost,
+  pluginRuntimePanels,
+  pluginRuntimeQuizzes,
+  pluginRuntimeSnippets,
+  pluginRuntimeSettings,
+  pluginRuntimeThemes,
+  pluginRuntimeTutorials,
+  resetPluginRuntime,
+  clearPluginConfig,
+  clearPluginStorage,
+} from './pluginHost';
+import { clearPluginDiagnostics, clearPluginDiagnosticsPhase, reportPluginDiagnostic } from './pluginDiagnostics';
 
 const STORAGE_KEY = 'python_you_plugins';
-const PLUGINS_DIR = '/plugins';
 
-let workspaceRoot: string | null = null;
+// 插件目录与 WorkSpace 同级，由 Rust 端 ensure_plugins_dir 计算并创建
+let pluginRoot: string | null = null;
 
-export function setWorkspaceRoot(path: string | null) {
-  workspaceRoot = path;
+export function setPluginRoot(path: string | null) {
+  pluginRoot = path;
 }
 
-
-function pluginsRootPath(): string | null {
-  if (!workspaceRoot) return null;
-  return absPath(workspaceRoot, PLUGINS_DIR);
+export function pluginsRootPath(): string | null {
+  return pluginRoot;
 }
 
-export interface PluginPanel {
-  id: string;
-  title: string;
-  icon?: string;
-  html?: string;
+export function pluginsDirectoryPath(): string | null {
+  return pluginsRootPath();
 }
 
-export interface PluginTheme {
-  id: string;
-  name: string;
-  colors: Record<string, string>;
-}
-
-export interface PluginSnippet {
-  label: string;
-  body: string;
-  description?: string;
-}
-
-export interface PluginCommand {
-  id: string;
-  title: string;
-  icon?: string;
-}
-
-export interface PluginContributes {
-  panels?: PluginPanel[];
-  themes?: PluginTheme[];
-  snippets?: PluginSnippet[];
-  commands?: PluginCommand[];
-  css?: string;
-  cssFile?: string;
-  scripts?: string[];
-}
-
-export interface PluginManifest {
-  id: string;
-  name: string;
-  version: string;
-  description: string;
-  author?: string;
-  icon?: string;
-  tutorials?: TutorialSeries[];
-  contributes?: PluginContributes;
-}
-
-export interface InstalledPlugin {
-  manifest: PluginManifest;
-  enabled: boolean;
-  installedAt: number;
-  dir?: string;
-}
-
-export interface PluginRuntimeHost {
-  id: string;
-  onCleanup(fn: () => void): void;
-}
-
-interface PluginRuntime {
-  id: string;
-  dispose: () => void;
-}
+export type {
+  InstalledPlugin,
+  PluginCommand,
+  PluginContributes,
+  PluginDiagnostic,
+  PluginDiagnosticLevel,
+  PluginManifest,
+  PluginPanel,
+  PluginPermission,
+  PluginQuiz,
+  PluginSettingDescriptor,
+  PluginSettingOption,
+  PluginSnippet,
+  PluginTheme,
+} from '../types/plugin';
 
 type JsonRecord = Record<string, any>;
 
@@ -137,7 +114,48 @@ function normalizeCommand(raw: unknown): PluginCommand | null {
   const id = nonEmptyString(raw.id);
   const title = nonEmptyString(raw.title);
   if (!id || !title) return null;
-  return { id, title, icon: nonEmptyString(raw.icon) };
+  return {
+    id,
+    title,
+    icon: nonEmptyString(raw.icon),
+    keybinding: nonEmptyString(raw.keybinding),
+  };
+}
+
+const SETTING_TYPES: PluginSettingDescriptor['type'][] = ['boolean', 'string', 'number', 'select'];
+
+function normalizeSetting(raw: unknown): PluginSettingDescriptor | null {
+  if (!isRecord(raw)) return null;
+  const key = nonEmptyString(raw.key);
+  const label = nonEmptyString(raw.label);
+  const type = SETTING_TYPES.includes(raw.type) ? raw.type as PluginSettingDescriptor['type'] : undefined;
+  if (!key || !label || !type) return null;
+  const options = Array.isArray(raw.options)
+    ? raw.options
+        .filter(isRecord)
+        .map((option) => ({ value: String(option.value ?? ''), label: nonEmptyString(option.label) || String(option.value ?? '') }))
+        .filter((option) => option.value !== '')
+    : undefined;
+  return {
+    key,
+    label,
+    description: typeof raw.description === 'string' ? raw.description : undefined,
+    type,
+    default: typeof raw.default === 'string' || typeof raw.default === 'number' || typeof raw.default === 'boolean' ? raw.default : undefined,
+    options,
+    min: typeof raw.min === 'number' ? raw.min : undefined,
+    max: typeof raw.max === 'number' ? raw.max : undefined,
+    step: typeof raw.step === 'number' ? raw.step : undefined,
+    placeholder: typeof raw.placeholder === 'string' ? raw.placeholder : undefined,
+  };
+}
+
+function normalizeQuiz(raw: unknown): PluginQuiz | null {
+  if (!isRecord(raw)) return null;
+  const topicId = nonEmptyString(raw.topicId);
+  if (!topicId || !Array.isArray(raw.questions)) return null;
+  const questions = raw.questions.filter((question) => isRecord(question) && nonEmptyString(question.id) && nonEmptyString(question.type));
+  return { topicId, questions: questions as unknown as TopicQuiz['questions'] };
 }
 
 type TutorialSection = TutorialTopic['content']['sections'][number];
@@ -153,7 +171,7 @@ function normalizeTable(raw: unknown): TutorialSection['table'] {
   };
 }
 
-function normalizeCallout(raw: unknown): TutorialCallout | null {
+function normalizeCallout(raw: unknown) {
   if (!isRecord(raw) || typeof raw.content !== 'string') return null;
   const variant = raw.variant === 'secondary' || raw.variant === 'tertiary' || raw.variant === 'error'
     ? raw.variant
@@ -168,7 +186,7 @@ function normalizeCallout(raw: unknown): TutorialCallout | null {
 function normalizeSection(raw: unknown): TutorialSection | null {
   if (!isRecord(raw) || typeof raw.text !== 'string') return null;
   const callouts = Array.isArray(raw.callouts)
-    ? raw.callouts.map(normalizeCallout).filter((callout): callout is TutorialCallout => !!callout)
+    ? raw.callouts.map(normalizeCallout).filter((callout): callout is NonNullable<ReturnType<typeof normalizeCallout>> => !!callout)
     : undefined;
   return {
     heading: typeof raw.heading === 'string' ? raw.heading : undefined,
@@ -255,21 +273,17 @@ function normalizeTutorialSeries(raw: unknown): TutorialSeries | null {
 function normalizeContributes(raw: unknown): PluginContributes | undefined {
   if (!isRecord(raw)) return undefined;
   const out: PluginContributes = {};
-  if (Array.isArray(raw.panels)) {
-    const panels = raw.panels.map(normalizePanel).filter((panel): panel is PluginPanel => !!panel);
-    if (panels.length) out.panels = panels;
-  }
-  if (Array.isArray(raw.themes)) {
-    const themes = raw.themes.map(normalizeTheme).filter((theme): theme is PluginTheme => !!theme);
-    if (themes.length) out.themes = themes;
-  }
-  if (Array.isArray(raw.snippets)) {
-    const snippets = raw.snippets.map(normalizeSnippet).filter((snippet): snippet is PluginSnippet => !!snippet);
-    if (snippets.length) out.snippets = snippets;
-  }
-  if (Array.isArray(raw.commands)) {
-    const commands = raw.commands.map(normalizeCommand).filter((command): command is PluginCommand => !!command);
-    if (commands.length) out.commands = commands;
+  const lists: [keyof PluginContributes, unknown[], (value: unknown) => unknown][] = [
+    ['panels', Array.isArray(raw.panels) ? raw.panels : [], normalizePanel],
+    ['themes', Array.isArray(raw.themes) ? raw.themes : [], normalizeTheme],
+    ['snippets', Array.isArray(raw.snippets) ? raw.snippets : [], normalizeSnippet],
+    ['commands', Array.isArray(raw.commands) ? raw.commands : [], normalizeCommand],
+    ['settings', Array.isArray(raw.settings) ? raw.settings : [], normalizeSetting],
+    ['quizzes', Array.isArray(raw.quizzes) ? raw.quizzes : [], normalizeQuiz],
+  ];
+  for (const [key, source, normalize] of lists) {
+    const values = source.map(normalize).filter((value): value is NonNullable<ReturnType<typeof normalize>> => !!value);
+    if (values.length) (out as any)[key] = values;
   }
   if (typeof raw.css === 'string' && raw.css.trim()) out.css = raw.css;
   const cssFile = nonEmptyString(raw.cssFile);
@@ -293,6 +307,19 @@ function normalizeManifest(raw: unknown): PluginManifest | null {
         .map(normalizeTutorialSeries)
         .filter((series): series is TutorialSeries => !!series)
     : [];
+  const permissions = new Set<PluginPermission>(
+    Array.isArray(raw.permissions)
+      ? raw.permissions.filter((value): value is PluginPermission => typeof value === 'string' && isPluginPermission(value))
+      : []
+  );
+  const contributes = normalizeContributes(raw.contributes);
+  // 静态贡献点也是能力：清单声明了面板/命令等，就在启用确认里把它们列出来
+  if (contributes?.panels?.length) permissions.add('ui:panel');
+  if (contributes?.themes?.length) permissions.add('theme:apply');
+  if (contributes?.commands?.length) permissions.add('ui:commands');
+  if (contributes?.snippets?.length) permissions.add('editor:read');
+  if (contributes?.settings?.length) permissions.add('ui:settings');
+  if (contributes?.quizzes?.length || tutorials.length) permissions.add('tutorials:register');
   return {
     id,
     name,
@@ -300,20 +327,45 @@ function normalizeManifest(raw: unknown): PluginManifest | null {
     description: typeof raw.description === 'string' ? raw.description : '',
     author: nonEmptyString(raw.author),
     icon: nonEmptyString(raw.icon),
+    apiVersion: typeof raw.apiVersion === 'number' ? raw.apiVersion : undefined,
+    runtime: raw.runtime === 'isolated' ? 'isolated' : 'trusted',
+    permissions: [...permissions],
     tutorials: tutorials.length ? tutorials : undefined,
-    contributes: normalizeContributes(raw.contributes),
+    contributes,
   };
+}
+
+interface StoredPlugin {
+  id?: unknown;
+  name?: unknown;
+  version?: unknown;
+  description?: unknown;
+  author?: unknown;
+  icon?: unknown;
+  enabled?: unknown;
+  dir?: unknown;
+  permissions?: unknown;
+  grantedPermissions?: unknown;
+  installedAt?: unknown;
+  manifest?: unknown;
 }
 
 function normalizeInstalledPlugin(raw: unknown): InstalledPlugin | null {
   if (!isRecord(raw)) return null;
-  const manifest = normalizeManifest(raw.manifest);
+  const stored = raw as StoredPlugin;
+  const source = isRecord(stored.manifest) ? stored.manifest : stored;
+  const manifest = normalizeManifest(source);
   if (!manifest) return null;
+  const declared = manifest.permissions || [];
+  const granted = Array.isArray(stored.grantedPermissions)
+    ? stored.grantedPermissions.filter((value): value is PluginPermission => typeof value === 'string' && isPluginPermission(value))
+    : declared;
   return {
     manifest,
-    enabled: raw.enabled !== false,
-    installedAt: typeof raw.installedAt === 'number' ? raw.installedAt : Date.now(),
-    dir: typeof raw.dir === 'string' ? raw.dir : undefined,
+    enabled: stored.enabled !== false,
+    installedAt: typeof stored.installedAt === 'number' ? stored.installedAt : Date.now(),
+    dir: typeof stored.dir === 'string' ? stored.dir : undefined,
+    grantedPermissions: granted,
   };
 }
 
@@ -341,7 +393,20 @@ function loadPlugins(): InstalledPlugin[] {
 }
 
 function persist() {
-  safeStorage.setItem(STORAGE_KEY, JSON.stringify(_plugins.value));
+  const stored = _plugins.value.map((plugin) => ({
+    id: plugin.manifest.id,
+    name: plugin.manifest.name,
+    version: plugin.manifest.version,
+    description: plugin.manifest.description,
+    author: plugin.manifest.author,
+    icon: plugin.manifest.icon,
+    enabled: plugin.enabled,
+    dir: plugin.dir,
+    permissions: plugin.manifest.permissions || [],
+    grantedPermissions: plugin.grantedPermissions,
+    installedAt: plugin.installedAt,
+  }));
+  safeStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
 }
 
 export const plugins = computed(() => _plugins.value);
@@ -369,19 +434,24 @@ function sameDir(a: string | undefined, b: string | undefined): boolean {
   return !!a && !!b && normalizePath(a) === normalizePath(b);
 }
 
+export function missingPluginPermissions(plugin: InstalledPlugin): PluginPermission[] {
+  const declared = plugin.manifest.permissions || [];
+  return declared.filter((permission) => !plugin.grantedPermissions.includes(permission));
+}
+
 export async function scanPlugins(): Promise<PluginScanResult> {
   const root = pluginsRootPath();
   if (!root) return { ok: false, count: 0, skipped: 0, error: 'no-workspace' };
   try {
-    const entries = await nativeApi.readDirectory(root);
-    const folders = entries.filter((entry) => entry.isFolder);
+    clearPluginDiagnosticsPhase('scan');
+    const folderNames = await nativeApi.listPluginFolders(root);
     const next: InstalledPlugin[] = [];
     const seenIds = new Set<string>();
     let count = 0;
     let skipped = 0;
 
-    for (const entry of folders) {
-      const dir = absPath(root, `/${entry.name}`);
+    for (const folderName of folderNames) {
+      const dir = absPath(root, `/${folderName}`);
       const stale = _plugins.value.find((p) => sameDir(p.dir, dir));
       let content: string;
       try {
@@ -392,28 +462,72 @@ export async function scanPlugins(): Promise<PluginScanResult> {
         continue;
       }
 
+      let manifest: PluginManifest | null = null;
       try {
-        const manifest = normalizeManifest(JSON.parse(content));
+        manifest = normalizeManifest(JSON.parse(content));
         if (!manifest) throw new Error('清单缺少 id / name');
-        if (seenIds.has(manifest.id)) continue;
-        seenIds.add(manifest.id);
-        const existing = _plugins.value.find((p) => p.manifest.id === manifest.id) || stale;
-        if (existing) {
-          existing.manifest = manifest;
-          existing.dir = dir;
-          next.push(existing);
-        } else {
-          next.push({ manifest, enabled: true, installedAt: Date.now(), dir });
-        }
-        count++;
       } catch (err) {
         skipped++;
-        console.warn(`[plugin] 跳过无效插件 ${dir}`, err);
+        reportPluginDiagnostic({
+          pluginId: stale?.manifest.id || `folder:${folderName}`,
+          pluginName: stale?.manifest.name || folderName,
+          phase: 'scan',
+          message: '插件清单无效，已跳过',
+        }, err);
         if (stale) next.push(stale);
+        continue;
       }
+
+      if (seenIds.has(manifest.id)) {
+        reportPluginDiagnostic({
+          pluginId: manifest.id,
+          pluginName: manifest.name,
+          level: 'warning',
+          phase: 'scan',
+          message: `id「${manifest.id}」重复，已忽略 ${folderName}`,
+        });
+        continue;
+      }
+      seenIds.add(manifest.id);
+
+      const existing = _plugins.value.find((p) => p.manifest.id === manifest.id) || stale;
+      const declared = manifest.permissions || [];
+      if (manifest.runtime === 'isolated') {
+        reportPluginDiagnostic({
+          pluginId: manifest.id,
+          pluginName: manifest.name,
+          level: 'warning',
+          phase: 'scan',
+          message: 'isolated 运行时尚不可用，本次按 trusted 加载',
+        });
+      }
+      if (existing) {
+        const missing = declared.filter((permission) => !existing.grantedPermissions.includes(permission));
+        if (existing.enabled && missing.length > 0) {
+          existing.enabled = false;
+          reportPluginDiagnostic({
+            pluginId: manifest.id,
+            pluginName: manifest.name,
+            level: 'warning',
+            phase: 'scan',
+            message: `清单新增权限 ${missing.join(', ')}，插件已停用，需要重新启用并确认`,
+          });
+        }
+        existing.manifest = manifest;
+        existing.dir = dir;
+        next.push(existing);
+      } else {
+        next.push({
+          manifest,
+          enabled: false,
+          installedAt: Date.now(),
+          dir,
+          grantedPermissions: [],
+        });
+      }
+      count++;
     }
 
-    // 以当前工作区磁盘为准：文件夹已删除、改 id、切换工作区留下的旧登记都在这里清掉
     const unique: InstalledPlugin[] = [];
     const added = new Set<string>();
     for (const plugin of next) {
@@ -426,17 +540,22 @@ export async function scanPlugins(): Promise<PluginScanResult> {
     notifyPluginChange();
     return { ok: true, count, skipped };
   } catch (err: any) {
-    // 扫描失败也要刷新一次运行时，避免切换工作区后残留上一个工作区的样式
+    reportPluginDiagnostic({ pluginId: '__scan__', pluginName: '插件扫描', phase: 'scan', message: '扫描插件失败' }, err);
     notifyPluginChange();
     return { ok: false, count: 0, skipped: 0, error: String(err?.message || err) };
   }
 }
 
 export async function ensurePluginsDir(): Promise<void> {
-  if (!workspaceRoot) return;
+  if (!nativeApi.available()) {
+    pluginRoot = null;
+    return;
+  }
   try {
-    await nativeApi.createDir(workspaceRoot, 'plugins');
-  } catch { /* 目录已存在 */ }
+    pluginRoot = await nativeApi.ensurePluginsDir();
+  } catch {
+    pluginRoot = null;
+  }
 }
 
 export function uninstallPlugin(id: string): boolean {
@@ -444,16 +563,31 @@ export function uninstallPlugin(id: string): boolean {
   if (idx < 0) return false;
   _plugins.value.splice(idx, 1);
   persist();
+  clearPluginConfig(id);
+  clearPluginStorage(id);
+  clearPluginDiagnostics(id);
   notifyPluginChange();
   return true;
 }
 
-export function togglePlugin(id: string, enabled: boolean) {
+export function togglePlugin(id: string, enabled: boolean): boolean {
   const plugin = _plugins.value.find((p) => p.manifest.id === id);
-  if (!plugin || plugin.enabled === enabled) return;
+  if (!plugin) return false;
+  if (enabled && missingPluginPermissions(plugin).length > 0) return false;
+  if (plugin.enabled === enabled) return true;
   plugin.enabled = enabled;
   persist();
   notifyPluginChange();
+  return true;
+}
+
+export function grantPluginPermissions(id: string): boolean {
+  const plugin = _plugins.value.find((p) => p.manifest.id === id);
+  if (!plugin) return false;
+  plugin.grantedPermissions = [...(plugin.manifest.permissions || [])];
+  persist();
+  notifyPluginChange();
+  return true;
 }
 
 export function getEnabledPlugins(): InstalledPlugin[] {
@@ -486,9 +620,29 @@ function scopeTutorial(pluginId: string, series: TutorialSeries): TutorialSeries
 }
 
 export function getPluginTutorials(): TutorialSeries[] {
-  return _plugins.value
+  const staticSeries = _plugins.value
     .filter((p) => p.enabled && p.manifest.tutorials)
     .flatMap((p) => (p.manifest.tutorials || []).map((series) => scopeTutorial(p.manifest.id, series)));
+  const runtimeSeries = pluginRuntimeTutorials.value
+    .filter((item) => isPluginEnabled(item.pluginId))
+    .map((item) => scopeTutorial(item.pluginId, item.series));
+  return [...staticSeries, ...runtimeSeries];
+}
+
+export function getPluginQuizzes(): TopicQuiz[] {
+  const staticQuizzes = _plugins.value
+    .filter((p) => p.enabled && p.manifest.contributes?.quizzes)
+    .flatMap((p) => (p.manifest.contributes?.quizzes || []).map((quiz) => ({
+      ...quiz,
+      topicId: scopedId(p.manifest.id, quiz.topicId),
+    })));
+  const runtimeQuizzes = pluginRuntimeQuizzes.value
+    .filter((item) => isPluginEnabled(item.pluginId))
+    .map((item) => ({
+      ...item.quiz,
+      topicId: scopedId(item.pluginId, item.quiz.topicId),
+    }));
+  return [...staticQuizzes, ...runtimeQuizzes];
 }
 
 export interface PluginPanelEntry {
@@ -497,14 +651,20 @@ export interface PluginPanelEntry {
 }
 
 export function getPluginPanels(): PluginPanelEntry[] {
-  return getEnabledPlugins()
-    .filter((p) => p.manifest.contributes?.panels)
-    .flatMap((p) =>
-      (p.manifest.contributes!.panels || []).map((panel) => ({
-        pluginId: p.manifest.id,
-        panel,
-      }))
-    );
+  const entries = new Map<string, PluginPanelEntry>();
+  for (const plugin of getEnabledPlugins()) {
+    for (const panel of plugin.manifest.contributes?.panels || []) {
+      entries.set(`${plugin.manifest.id}:${panel.id}`, { pluginId: plugin.manifest.id, panel });
+    }
+  }
+  for (const panel of pluginRuntimePanels.value) {
+    if (!isPluginEnabled(panel.pluginId)) continue;
+    entries.set(`${panel.pluginId}:${panel.id}`, {
+      pluginId: panel.pluginId,
+      panel: { id: panel.id, title: panel.title, icon: panel.icon, html: panel.html },
+    });
+  }
+  return [...entries.values()];
 }
 
 export interface PluginThemeEntry {
@@ -513,20 +673,27 @@ export interface PluginThemeEntry {
 }
 
 export function getPluginThemes(): PluginThemeEntry[] {
-  return getEnabledPlugins()
-    .filter((p) => p.manifest.contributes?.themes)
-    .flatMap((p) =>
-      (p.manifest.contributes!.themes || []).map((theme) => ({
-        pluginId: p.manifest.id,
-        theme,
-      }))
-    );
+  const entries = new Map<string, PluginThemeEntry>();
+  for (const plugin of getEnabledPlugins()) {
+    for (const theme of plugin.manifest.contributes?.themes || []) {
+      entries.set(`${plugin.manifest.id}:${theme.id}`, { pluginId: plugin.manifest.id, theme });
+    }
+  }
+  for (const entry of pluginRuntimeThemes.value) {
+    if (!isPluginEnabled(entry.pluginId)) continue;
+    entries.set(`${entry.pluginId}:${entry.theme.id}`, { pluginId: entry.pluginId, theme: entry.theme });
+  }
+  return [...entries.values()];
 }
 
 export function getPluginSnippets(): PluginSnippet[] {
-  return getEnabledPlugins()
-    .filter((p) => p.manifest.contributes?.snippets)
-    .flatMap((p) => p.manifest.contributes!.snippets || []);
+  const staticSnippets = _plugins.value
+    .filter((p) => p.enabled && p.manifest.contributes?.snippets)
+    .flatMap((p) => p.manifest.contributes?.snippets || []);
+  const runtimeSnippets = pluginRuntimeSnippets.value
+    .filter((item) => isPluginEnabled(item.pluginId))
+    .map((item) => ({ label: item.label, body: item.body, description: item.description }));
+  return [...staticSnippets, ...runtimeSnippets];
 }
 
 export interface PluginCommandEntry {
@@ -543,6 +710,28 @@ export function getPluginCommands(): PluginCommandEntry[] {
         command,
       }))
     );
+}
+
+export interface PluginSettingsEntry {
+  pluginId: string;
+  schema: PluginSettingDescriptor[];
+}
+
+export function getPluginSettings(): PluginSettingsEntry[] {
+  const entries = new Map<string, PluginSettingsEntry>();
+  for (const plugin of getEnabledPlugins()) {
+    const schema = plugin.manifest.contributes?.settings || [];
+    if (schema.length) entries.set(plugin.manifest.id, { pluginId: plugin.manifest.id, schema });
+  }
+  for (const entry of pluginRuntimeSettings.value) {
+    if (!isPluginEnabled(entry.pluginId)) continue;
+    const existing = entries.get(entry.pluginId);
+    entries.set(entry.pluginId, {
+      pluginId: entry.pluginId,
+      schema: [...(existing?.schema || []), ...entry.schema],
+    });
+  }
+  return [...entries.values()];
 }
 
 // 清单里的 cssFile / scripts 只允许指向插件目录内的文件，拒绝绝对路径与 ..
@@ -567,13 +756,21 @@ export async function resolvePluginsCss(): Promise<string> {
       try {
         const css = await nativeApi.readFile(file);
         parts.push(`/* plugin: ${plugin.manifest.id} */\n${css}`);
-      } catch { /* 样式文件缺失时跳过 */ }
+      } catch (err) {
+        reportPluginDiagnostic({
+          pluginId: plugin.manifest.id,
+          pluginName: plugin.manifest.name,
+          level: 'warning',
+          phase: 'css',
+          message: `样式文件读取失败：${contributes.cssFile}`,
+        }, err);
+      }
     }
   }
   return parts.join('\n');
 }
 
-let runtimes: PluginRuntime[] = [];
+let runtimes: { id: string; dispose: () => void }[] = [];
 
 export function deactivatePluginScripts(): void {
   for (const runtime of runtimes) {
@@ -582,6 +779,7 @@ export function deactivatePluginScripts(): void {
     } catch { /* 单个插件清理失败不影响其他插件 */ }
   }
   runtimes = [];
+  resetPluginRuntime();
 }
 
 export async function activatePluginScripts(): Promise<void> {
@@ -593,21 +791,45 @@ export async function activatePluginScripts(): Promise<void> {
     if (!scripts?.length || !plugin.dir) continue;
 
     const cleanups: (() => void)[] = [];
-    const host: PluginRuntimeHost = {
-      id: plugin.manifest.id,
-      onCleanup: (fn) => cleanups.push(fn),
-    };
+    const host = createPluginHost(plugin, cleanups);
 
     try {
       for (const file of scripts) {
         const path = resolvePluginFile(plugin.dir, file);
-        if (!path) continue;
-        const code = await nativeApi.readFile(path);
+        if (!path) {
+          reportPluginDiagnostic({
+            pluginId: plugin.manifest.id,
+            pluginName: plugin.manifest.name,
+            level: 'warning',
+            phase: 'activation',
+            message: `脚本路径不合法：${file}`,
+          });
+          continue;
+        }
+        let code: string;
+        try {
+          code = await nativeApi.readFile(path);
+        } catch (err) {
+          reportPluginDiagnostic({
+            pluginId: plugin.manifest.id,
+            pluginName: plugin.manifest.name,
+            phase: 'activation',
+            message: `脚本读取失败：${file}`,
+          }, err);
+          continue;
+        }
         const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
         try {
           const mod = await import(/* @vite-ignore */ url);
           const result = await mod.activate?.(host);
           if (typeof result === 'function') cleanups.push(result);
+        } catch (err) {
+          reportPluginDiagnostic({
+            pluginId: plugin.manifest.id,
+            pluginName: plugin.manifest.name,
+            phase: 'activation',
+            message: `脚本激活失败：${file}`,
+          }, err);
         } finally {
           URL.revokeObjectURL(url);
         }
@@ -623,12 +845,16 @@ export async function activatePluginScripts(): Promise<void> {
         },
       });
     } catch (err) {
-      console.warn(`[plugin:${plugin.manifest.id}] activation failed`, err);
+      reportPluginDiagnostic({
+        pluginId: plugin.manifest.id,
+        pluginName: plugin.manifest.name,
+        phase: 'activation',
+        message: '插件脚本初始化失败',
+      }, err);
     }
   }
 }
 
 export function getPluginPanelHtml(pluginId: string, panelId: string): string | undefined {
-  const plugin = getEnabledPlugins().find((p) => p.manifest.id === pluginId);
-  return plugin?.manifest.contributes?.panels?.find((panel) => panel.id === panelId)?.html;
+  return getPluginPanels().find((entry) => entry.pluginId === pluginId && entry.panel.id === panelId)?.panel.html;
 }

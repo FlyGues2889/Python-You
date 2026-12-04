@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { openPath as openerOpenPath, openUrl } from '@tauri-apps/plugin-opener';
 import type { FSItem } from '../types';
 
 interface FsEntry {
@@ -68,9 +68,19 @@ export const nativeApi = {
     return Promise.resolve();
   },
 
+  // 用系统文件管理器打开本地路径（插件目录等）
+  openPath(path: string): Promise<void> {
+    if (this.available()) return openerOpenPath(path);
+    return Promise.resolve();
+  },
+
   // ---------- 文件系统 ----------
   readDirectory(path: string): Promise<FsEntry[]> {
     return invoke('fs_read_directory', { path });
+  },
+  // 插件目录专用：不套用工作区树的 SKIP_DIRS（插件文件夹可以叫 dist/build 等）
+  listPluginFolders(path: string): Promise<string[]> {
+    return invoke('fs_list_plugin_folders', { path });
   },
   readFile(path: string): Promise<string> {
     return invoke('fs_read_file', { path });
@@ -106,6 +116,10 @@ export const nativeApi = {
   // 告知 Rust 当前工作区根目录：所有 fs_* 命令将校验路径必须在根目录之内（NFR-5.2）
   setWorkspaceRoot(path: string): Promise<void> {
     return invoke('set_workspace_root', { path });
+  },
+  // 确保并返回与 WorkSpace 同级的 plugins/ 目录
+  ensurePluginsDir(): Promise<string> {
+    return invoke('ensure_plugins_dir');
   },
 
   // ---------- Python 子进程 ----------

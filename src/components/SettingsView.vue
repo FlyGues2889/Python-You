@@ -11,8 +11,8 @@ import { addBackendTask, updateBackendTask, finishBackendTask } from '../utils/b
 import { getVersion } from '@tauri-apps/api/app';
 import PageHeader from './PageHeader.vue';
 import EditorPreview from './EditorPreview.vue';
-import PluginManager from './PluginManager.vue';
-import { getPluginThemes } from '../utils/pluginManager';
+import PluginSettingsView from './PluginSettingsView.vue';
+import EmptyState from './selfComponents/emptyState.vue';
 import { safeStorage } from '../utils/storage';
 
 const props = defineProps<{ config: AppConfig; updateDialogTrigger?: number }>();
@@ -20,7 +20,7 @@ const props = defineProps<{ config: AppConfig; updateDialogTrigger?: number }>()
 const { t } = useI18n();
 
 // 设置页导航：单级列表，右侧只渲染当前页
-type SettingsPageId = 'editor' | 'runtime' | 'plugins' | 'about' | 'data';
+type SettingsPageId = 'editor' | 'application' | 'runtime' | 'plugins' | 'about' | 'data';
 
 interface SettingsPage {
   id: SettingsPageId;
@@ -35,7 +35,7 @@ const readSettingsPage = (): SettingsPageId => {
   const saved = safeStorage.getItem(SETTINGS_PAGE_KEY);
   // 旧版把主题和编辑偏好分成两页，合并后落到编辑器
   if (saved === 'theme') return 'editor';
-  const ids = ['editor', 'runtime', 'plugins', 'about', 'data'];
+  const ids = ['editor', 'application', 'runtime', 'plugins', 'about', 'data'];
   return saved && ids.includes(saved) ? (saved as SettingsPageId) : 'editor';
 };
 
@@ -43,6 +43,7 @@ const activePage = ref<SettingsPageId>(readSettingsPage());
 
 const pages = computed<SettingsPage[]>(() => [
   { id: 'editor', icon: 'edit_note', label: t('settingsNavEditor'), subtitle: t('settingsPageEditorSubtitle') },
+  { id: 'application', icon: 'apps', label: t('settingsNavApplication'), subtitle: t('settingsPageApplicationSubtitle') },
   { id: 'runtime', icon: 'terminal', label: t('settingsNavRuntime'), subtitle: t('settingsPageRuntimeSubtitle') },
   { id: 'plugins', icon: 'extension', label: t('settingsNavPlugins'), subtitle: t('settingsPagePluginsSubtitle') },
   { id: 'about', icon: 'info', label: t('settingsNavAbout'), subtitle: t('settingsPageAboutSubtitle') },
@@ -60,12 +61,6 @@ watch(activePage, (page) => {
   // 进入数据页时重新扫一遍 localStorage，避免拿到上次进入时的旧容量
   if (page === 'data') dataUsageTick.value++;
 });
-
-const isPluginManagerOpen = ref(false);
-const pluginThemes = computed(() => getPluginThemes());
-const onPluginThemeChange = (e: Event) => {
-  props.config.pluginThemeId = (e.target as any).value || undefined;
-};
 
 // Settings 面板控件事件（m3e 组件事件 → 更新 config）
 // config 是 App.vue 传入的响应式对象：直接改属性会触发 App 的 watch 自动持久化。
@@ -124,12 +119,13 @@ const onInterpreterChange = async (e: Event) => {
   await nativePython.applyInterpreter(id);
 };
 
-const onSwitchChange = (e: Event, key: 'enableWheelZoom' | 'demoMode' | 'disableUpdateCheck') => {
+const onSwitchChange = (e: Event, key: 'enableWheelZoom' | 'demoMode' | 'disableUpdateCheck' | 'detachedKeepLayout') => {
   props.config[key] = !!(e.target as any).checked;
 };
 const onWheelZoomChange = (e: Event) => onSwitchChange(e, 'enableWheelZoom');
 const onDemoModeChange = (e: Event) => onSwitchChange(e, 'demoMode');
 const onDisableUpdateCheckChange = (e: Event) => onSwitchChange(e, 'disableUpdateCheck');
+const onDetachedKeepLayoutChange = (e: Event) => onSwitchChange(e, 'detachedKeepLayout');
 
 /* ==================== 数据总览 ==================== */
 // 只统计应用自己写入的 python_you_* 键，与「清除本地数据」清理的范围保持一致。
@@ -175,7 +171,7 @@ const dataUsage = computed<DataUsageSummary>(() => {
     { id: 'session', icon: 'edit_note', label: t('dataUsageSession'), description: t('dataUsageSessionDesc'), prefixes: ['python_you_session'] },
     { id: 'config', icon: 'tune', label: t('dataUsageConfig'), description: t('dataUsageConfigDesc'), prefixes: ['python_you_config', 'python_you_settings_page', 'python_you_welcome_shown'] },
     { id: 'packages', icon: 'package_2', label: t('dataUsagePackages'), description: t('dataUsagePackagesDesc'), prefixes: ['python_you_installed_packages', 'python_you_recent_packages'] },
-    { id: 'plugins', icon: 'extension', label: t('dataUsagePlugins'), description: t('dataUsagePluginsDesc'), prefixes: ['python_you_plugins'] },
+    { id: 'plugins', icon: 'extension', label: t('dataUsagePlugins'), description: t('dataUsagePluginsDesc'), prefixes: ['python_you_plugins', 'python_you_plugin_config_', 'python_you_plugin_storage_'] },
   ];
 
   const assigned = new Set<string>();
@@ -457,7 +453,8 @@ const clearLocalData = () => {
             <m3e-list-action v-for="page in pages" :key="page.id" class="settings-nav-item"
               :class="{ 'is-active': activePage === page.id }" @click="activePage = page.id">
               <span slot="leading"
-                :class="activePage === page.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">{{ page.icon }}</span>
+                :class="activePage === page.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">{{
+                page.icon }}</span>
               <span class="settings-nav-label">{{ page.label }}</span>
             </m3e-list-action>
           </m3e-action-list>
@@ -469,89 +466,12 @@ const clearLocalData = () => {
         <div class="settings-content-wrapper">
           <PageHeader :title="currentPage.label" :subtitle="currentPage.subtitle" />
 
-          <!-- 编辑器：实时预览 + 外观 + 编辑偏好 -->
+          <!-- 编辑器：字体与缩进 -->
           <div v-if="activePage === 'editor'" class="settings-page">
-            <EditorPreview :config="config" :code-theme="resolvedCodeTheme" />
-
             <section class="settings-group">
-              <h3 class="settings-group-title">{{ t('settingsGroupAppearance') }}</h3>
-              <m3e-list variant="segmented">
-                <m3e-list-item>
-                  <span slot="leading" class="material-symbols-rounded">contrast</span>
-                  {{ t('themeMode') }}
-                  <span slot="supporting-text">{{ t('themeModeSubtitle') }}</span>
-                  <div slot="trailing" class="settings-trailing">
-                    <m3e-button-group variant="connected" size="small" class="settings-btn-group">
-                      <!-- variant="tonal" 必须有：m3e-button 默认 text variant 无容器背景，
-                           只有文字色 → 按钮组看起来不像按钮 -->
-                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="system"
-                        :selected="config.themeMode === 'system'" @change="onThemeModeToggle">{{ t('themeSystem')
-                        }}</m3e-button>
-                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="light"
-                        :selected="config.themeMode === 'light'" @change="onThemeModeToggle">{{ t('themeLight')
-                        }}</m3e-button>
-                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="dark"
-                        :selected="config.themeMode === 'dark'" @change="onThemeModeToggle">{{ t('themeDark') }}</m3e-button>
-                    </m3e-button-group>
-                  </div>
-                </m3e-list-item>
-
-                <m3e-list-item>
-                  <span slot="leading" class="material-symbols-rounded">palette</span>
-                  {{ t('codeTheme') }}
-                  <span slot="supporting-text">{{ t('codeThemeSubtitle') }}</span>
-                  <div slot="trailing" class="settings-trailing">
-                    <m3e-select class="theme-select" panel-class="theme-select-panel" @change="onCodeThemeChange">
-                      <!-- 跟随系统主题：独立选项，位于两个分组之上；选中时由
-                           resolveCodeTheme 按外观主题映射为浅/深色实际主题 -->
-                      <m3e-option value="system" :selected="config.codeTheme === 'system'">
-                        {{ t('followSystemTheme') }}
-                      </m3e-option>
-                      <!-- 按深/浅色分组展示：深色组在前（默认选中项保持首位） -->
-                      <m3e-optgroup>
-                        <span slot="label">{{ t('themeDark') }}</span>
-                        <m3e-option value="github-dark" :selected="config.codeTheme === 'github-dark'">GitHub
-                          Dark</m3e-option>
-                        <m3e-option value="monokai" :selected="config.codeTheme === 'monokai'">Monokai</m3e-option>
-                        <m3e-option value="one-dark" :selected="config.codeTheme === 'one-dark'">One Dark</m3e-option>
-                        <m3e-option value="vs-code" :selected="config.codeTheme === 'vs-code'">VS Code</m3e-option>
-                      </m3e-optgroup>
-                      <m3e-optgroup>
-                        <span slot="label">{{ t('themeLight') }}</span>
-                        <m3e-option value="github-light" :selected="config.codeTheme === 'github-light'">GitHub
-                          Light</m3e-option>
-                        <m3e-option value="one-light" :selected="config.codeTheme === 'one-light'">One Light</m3e-option>
-                        <m3e-option value="vs-code-light" :selected="config.codeTheme === 'vs-code-light'">VS Code
-                          Light</m3e-option>
-                        <m3e-option value="solarized-light" :selected="config.codeTheme === 'solarized-light'">Solarized
-                          Light</m3e-option>
-                      </m3e-optgroup>
-                    </m3e-select>
-                  </div>
-                </m3e-list-item>
-
-                <m3e-list-item>
-                  <span slot="leading" class="material-symbols-rounded">tonality</span>
-                  {{ t('contrastLevel') }}
-                  <span slot="supporting-text">{{ t('contrastLevelSubtitle') }}</span>
-                  <div slot="trailing" class="settings-trailing">
-                    <m3e-button-group variant="connected" size="small" class="settings-btn-group">
-                      <m3e-button toggle variant="tonal" shape="square" size="small" data-contrast="low"
-                        :selected="(config.contrastLevel || 'low') === 'low'"
-                        @change="onContrastToggle">{{ t('contrastLow') }}</m3e-button>
-                      <m3e-button toggle variant="tonal" shape="square" size="small" data-contrast="medium"
-                        :selected="config.contrastLevel === 'medium'"
-                        @change="onContrastToggle">{{ t('contrastMedium') }}</m3e-button>
-                      <m3e-button toggle variant="tonal" shape="square" size="small" data-contrast="high"
-                        :selected="config.contrastLevel === 'high'"
-                        @change="onContrastToggle">{{ t('contrastHigh') }}</m3e-button>
-                    </m3e-button-group>
-                  </div>
-                </m3e-list-item>
-              </m3e-list>
-            </section>
-
-            <section class="settings-group">
+              
+              <EditorPreview :config="config" :code-theme="resolvedCodeTheme" />
+              
               <h3 class="settings-group-title">{{ t('settingsGroupEditor') }}</h3>
               <m3e-list variant="segmented">
                 <m3e-list-item>
@@ -591,6 +511,104 @@ const clearLocalData = () => {
             </section>
           </div>
 
+          <!-- 应用程序：外观配色 + 分离窗口 -->
+          <div v-else-if="activePage === 'application'" class="settings-page">
+
+            <section class="settings-group">
+              <h3 class="settings-group-title">{{ t('settingsGroupAppearance') }}</h3>
+              <m3e-list variant="segmented">
+                <m3e-list-item>
+                  <span slot="leading" class="material-symbols-rounded">contrast</span>
+                  {{ t('themeMode') }}
+                  <span slot="supporting-text">{{ t('themeModeSubtitle') }}</span>
+                  <div slot="trailing" class="settings-trailing">
+                    <m3e-button-group variant="connected" size="small" class="settings-btn-group">
+                      <!-- variant="tonal" 必须有：m3e-button 默认 text variant 无容器背景，
+                           只有文字色 → 按钮组看起来不像按钮 -->
+                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="system"
+                        :selected="config.themeMode === 'system'" @change="onThemeModeToggle">{{ t('themeSystem')
+                        }}</m3e-button>
+                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="light"
+                        :selected="config.themeMode === 'light'" @change="onThemeModeToggle">{{ t('themeLight')
+                        }}</m3e-button>
+                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="dark"
+                        :selected="config.themeMode === 'dark'" @change="onThemeModeToggle">{{ t('themeDark')
+                        }}</m3e-button>
+                    </m3e-button-group>
+                  </div>
+                </m3e-list-item>
+
+                <m3e-list-item>
+                  <span slot="leading" class="material-symbols-rounded">palette</span>
+                  {{ t('codeTheme') }}
+                  <span slot="supporting-text">{{ t('codeThemeSubtitle') }}</span>
+                  <div slot="trailing" class="settings-trailing">
+                    <m3e-select class="theme-select" panel-class="theme-select-panel" @change="onCodeThemeChange">
+                      <!-- 跟随系统主题：独立选项，位于两个分组之上；选中时由
+                           resolveCodeTheme 按外观主题映射为浅/深色实际主题 -->
+                      <m3e-option value="system" :selected="config.codeTheme === 'system'">
+                        {{ t('followSystemTheme') }}
+                      </m3e-option>
+                      <!-- 按深/浅色分组展示：深色组在前（默认选中项保持首位） -->
+                      <m3e-optgroup>
+                        <span slot="label">{{ t('themeDark') }}</span>
+                        <m3e-option value="github-dark" :selected="config.codeTheme === 'github-dark'">GitHub
+                          Dark</m3e-option>
+                        <m3e-option value="monokai" :selected="config.codeTheme === 'monokai'">Monokai</m3e-option>
+                        <m3e-option value="one-dark" :selected="config.codeTheme === 'one-dark'">One Dark</m3e-option>
+                        <m3e-option value="vs-code" :selected="config.codeTheme === 'vs-code'">VS Code</m3e-option>
+                      </m3e-optgroup>
+                      <m3e-optgroup>
+                        <span slot="label">{{ t('themeLight') }}</span>
+                        <m3e-option value="github-light" :selected="config.codeTheme === 'github-light'">GitHub
+                          Light</m3e-option>
+                        <m3e-option value="one-light" :selected="config.codeTheme === 'one-light'">One
+                          Light</m3e-option>
+                        <m3e-option value="vs-code-light" :selected="config.codeTheme === 'vs-code-light'">VS Code
+                          Light</m3e-option>
+                        <m3e-option value="solarized-light" :selected="config.codeTheme === 'solarized-light'">Solarized
+                          Light</m3e-option>
+                      </m3e-optgroup>
+                    </m3e-select>
+                  </div>
+                </m3e-list-item>
+
+                <m3e-list-item>
+                  <span slot="leading" class="material-symbols-rounded">tonality</span>
+                  {{ t('contrastLevel') }}
+                  <span slot="supporting-text">{{ t('contrastLevelSubtitle') }}</span>
+                  <div slot="trailing" class="settings-trailing">
+                    <m3e-button-group variant="connected" size="small" class="settings-btn-group">
+                      <m3e-button toggle variant="tonal" shape="square" size="small" data-contrast="low"
+                        :selected="(config.contrastLevel || 'low') === 'low'" @change="onContrastToggle">{{
+                        t('contrastLow') }}</m3e-button>
+                      <m3e-button toggle variant="tonal" shape="square" size="small" data-contrast="medium"
+                        :selected="config.contrastLevel === 'medium'" @change="onContrastToggle">{{ t('contrastMedium')
+                        }}</m3e-button>
+                      <m3e-button toggle variant="tonal" shape="square" size="small" data-contrast="high"
+                        :selected="config.contrastLevel === 'high'" @change="onContrastToggle">{{ t('contrastHigh')
+                        }}</m3e-button>
+                    </m3e-button-group>
+                  </div>
+                </m3e-list-item>
+              </m3e-list>
+            </section>
+
+            <section class="settings-group">
+              <h3 class="settings-group-title">{{ t('settingsGroupDetachedWindow') }}</h3>
+              <m3e-list variant="segmented">
+                <m3e-list-item>
+                  <span slot="leading" class="material-symbols-rounded">open_in_new</span>
+                  {{ t('detachedKeepLayout') }}
+                  <span slot="supporting-text">{{ t('detachedKeepLayoutSubtitle') }}</span>
+                  <div slot="trailing" class="settings-trailing">
+                    <m3e-switch :checked="!!config.detachedKeepLayout" @change="onDetachedKeepLayoutChange" />
+                  </div>
+                </m3e-list-item>
+              </m3e-list>
+            </section>
+          </div>
+
           <!-- Python：解释器 + 演示模式 -->
           <div v-else-if="activePage === 'runtime'" class="settings-page">
             <section class="settings-group">
@@ -603,7 +621,8 @@ const clearLocalData = () => {
                   {{ t('interpreter') }}
                   <span slot="supporting-text">
                     {{ interpreterError || (isDesktop ? t('interpreterSubtitle') : t('interpreterWebOnly')) }}
-                    <template v-if="!interpreterError"> · {{ t('interpreterCurrent') }}{{ currentInterpreterLabel }}</template>
+                    <template v-if="!interpreterError"> · {{ t('interpreterCurrent') }}{{ currentInterpreterLabel
+                      }}</template>
                   </span>
                   <div slot="trailing" class="settings-trailing interpreter-trailing">
                     <template v-if="isDesktop">
@@ -650,45 +669,9 @@ const clearLocalData = () => {
             </section>
           </div>
 
-          <!-- 插件：插件管理 + 插件主题 -->
+          <!-- 插件：概览 / 已安装 / 扩展能力 / 主题 / 设置 / 权限 / 诊断 -->
           <div v-else-if="activePage === 'plugins'" class="settings-page">
-            <section class="settings-group">
-              <h3 class="settings-group-title">{{ t('settingsGroupPluginManage') }}</h3>
-              <m3e-list variant="segmented">
-                <m3e-list-item>
-                  <span slot="leading" class="material-symbols-rounded">extension</span>
-                  {{ t('pluginSettings') }}
-                  <span slot="supporting-text">{{ t('pluginSettingsSubtitle') }}</span>
-                  <div slot="trailing" class="settings-trailing">
-                    <m3e-button variant="outlined" size="small" @click="isPluginManagerOpen = true">
-                      <span slot="icon" class="material-symbols-rounded">tune</span>
-                      {{ t('pluginManage') }}
-                    </m3e-button>
-                  </div>
-                </m3e-list-item>
-              </m3e-list>
-            </section>
-
-            <section v-if="pluginThemes.length > 0" class="settings-group">
-              <h3 class="settings-group-title">{{ t('settingsGroupPluginTheme') }}</h3>
-              <m3e-list variant="segmented">
-                <m3e-list-item>
-                  <span slot="leading" class="material-symbols-rounded">palette</span>
-                  {{ t('pluginTheme') }}
-                  <span slot="supporting-text">{{ t('pluginThemeSubtitle') }}</span>
-                  <div slot="trailing" class="settings-trailing">
-                    <m3e-select class="theme-select" panel-class="theme-select-panel" @change="onPluginThemeChange">
-                      <m3e-option value="" :selected="!config.pluginThemeId">{{ t('themeSystem') }}</m3e-option>
-                      <m3e-option v-for="entry in pluginThemes" :key="`${entry.pluginId}:${entry.theme.id}`"
-                        :value="`${entry.pluginId}:${entry.theme.id}`"
-                        :selected="config.pluginThemeId === `${entry.pluginId}:${entry.theme.id}`">
-                        {{ entry.theme.name }}
-                      </m3e-option>
-                    </m3e-select>
-                  </div>
-                </m3e-list-item>
-              </m3e-list>
-            </section>
+            <PluginSettingsView :config="config" />
           </div>
 
           <!-- 关于与更新：应用信息 + 更新设置 -->
@@ -719,8 +702,9 @@ const clearLocalData = () => {
                     <m3e-button :variant="canInstallUpdate ? 'filled' : 'outlined'" size="small"
                       :disabled="updateStage === 'checking' || updateStage === 'downloading' || updateStage === 'preparing'"
                       @click="onUpdateButtonClick">
-                      <span slot="icon" class="material-symbols-rounded">{{ canInstallUpdate ? 'system_update_alt' : 'refresh'
-                      }}</span>
+                      <span slot="icon" class="material-symbols-rounded">{{ canInstallUpdate ? 'system_update_alt' :
+                        'refresh'
+                        }}</span>
                       {{ canInstallUpdate ? t('updateNow') : t('checkUpdate') }}
                     </m3e-button>
                   </div>
@@ -744,20 +728,20 @@ const clearLocalData = () => {
             <section class="settings-group">
               <h3 class="settings-group-title">{{ t('settingsGroupDataUsage') }}</h3>
               <m3e-list variant="segmented">
-                <m3e-expandable-list-item class="data-usage-accordion" :open="dataSummaryOpen"
-                  @opening="onDataOpening" @closing="onDataClosing">
+                <m3e-expandable-list-item class="data-usage-accordion" :open="dataSummaryOpen" @opening="onDataOpening"
+                  @closing="onDataClosing">
                   <span slot="leading" class="material-symbols-rounded">storage</span>
                   <span slot="overline" class="data-usage-overline">{{ formatBytes(dataUsage.total) }}</span>
                   {{ t('dataUsageTotal') }}
                   <span slot="supporting-text">{{ t('dataUsageTotalDesc').replace('{count}', String(dataUsage.count))
-                    }}</span>
+                  }}</span>
                   <div slot="items" class="data-usage-categories">
                     <div v-for="row in dataUsage.rows" :key="row.id" class="data-usage-row">
                       <div class="data-usage-row-head">
                         <span class="material-symbols-rounded data-usage-row-icon">{{ row.icon }}</span>
                         <span class="data-usage-row-label">{{ row.label }}</span>
                         <span class="data-usage-row-meta">{{ formatBytes(row.bytes) }} · {{ formatPercent(row.percent)
-                          }}</span>
+                        }}</span>
                       </div>
                       <m3e-linear-progress-indicator class="data-usage-bar" :value="row.percent" aria-hidden="true">
                       </m3e-linear-progress-indicator>
@@ -837,7 +821,7 @@ const clearLocalData = () => {
         <div class="update-notes">
           <div class="update-notes-title">{{ t('updateReleaseNotes') }}</div>
           <pre v-if="updateNotesText" class="update-notes-body">{{ updateNotesText }}</pre>
-          <p v-else class="update-notes-empty">{{ t('updateNoNotes') }}</p>
+          <EmptyState v-else icon="notes" :text="t('updateNoNotes')" />
         </div>
       </div>
 
@@ -859,9 +843,6 @@ const clearLocalData = () => {
         </template>
       </div>
     </m3e-dialog>
-
-    <PluginManager :open="isPluginManagerOpen" @cancel="isPluginManagerOpen = false"
-      @closed="isPluginManagerOpen = false" />
   </div>
 </template>
 
@@ -1060,15 +1041,6 @@ const clearLocalData = () => {
 
 .update-notes {
   min-width: 0;
-}
-
-.update-notes-empty {
-  margin: 0;
-  padding: 16px;
-  border-radius: 12px;
-  background-color: var(--surface-variant);
-  color: var(--text-tertiary);
-  font-size: 0.8125rem;
 }
 
 .update-notes-title {
