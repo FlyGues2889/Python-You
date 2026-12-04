@@ -472,7 +472,8 @@ export function useEditorTabs(deps: EditorTabsDeps) {
 
   // ---- 打开 / 选择 / 关闭 / 保存 ----
   function openFileInTab(file: FSItem) {
-    const existing = openTabs.value.find((t) => t.fileId === file.id);
+    // 同一路径只允许一个标签实体：教程载入与文件树打开的 fileId 可能不同步
+    const existing = openTabs.value.find((t) => t.fileId === file.id || t.path === file.path);
     if (existing) {
       const group = groups.value.find(
         (g) => g.id === activeGroupId.value && g.tabIds.includes(existing.id),
@@ -858,7 +859,7 @@ export function useEditorTabs(deps: EditorTabsDeps) {
   /** 文件内容回读/覆写后同步标签：有未保存修改时保留用户内容（写盘前仍会走冲突检测）；
    *  force = true 强制覆盖（教程新题载入：不保留旧作答） */
   const refreshTabContent = (file: FSItem, content: string, force = false) => {
-    const tab = openTabs.value.find((t) => t.fileId === file.id);
+    const tab = openTabs.value.find((t) => t.fileId === file.id || t.path === file.path);
     if (tab && (!tab.isDirty || force)) {
       tab.content = content;
       tab.savedContent = content;

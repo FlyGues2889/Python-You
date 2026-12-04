@@ -1867,9 +1867,26 @@ const {
 const handleLoadTutorialCodeToEditor = (payload: { code: string; topicId: string; topicTitle: string; isQuiz?: boolean; questionId?: string; expectedOutput?: string } | string) => {
   const { code, topicId, isQuiz, questionId, bufferKey, prevBufferKey } = beginTutorialLoad(payload);
 
-  activeNavTab.value = 'explorer';
   let demoFile = workspaceItems.value.find((item) => item.name === 'tutorial_demo.py');
-  const existingTab = demoFile ? openTabs.value.find((t) => t.fileId === demoFile.id) : undefined;
+  const existingTab = openTabs.value.find(
+    (tab) => (demoFile && (tab.fileId === demoFile.id || tab.path === demoFile.path))
+      || tab.path === '/tutorial_demo.py'
+  );
+
+  // 文件已打开时按「当前焦点组 → 其它正在显示该文件的组」决定落点，
+  // 不新建重复标签，也不在文件只存在于后台标签时改动界面
+  let focusTarget: { tabId: string; groupId: string } | null = null;
+  if (existingTab) {
+    const activeGroup = groups.value.find((group) => group.id === activeGroupId.value);
+    if (activeGroup?.tabIds.includes(existingTab.id)) {
+      focusTarget = { tabId: existingTab.id, groupId: activeGroup.id };
+    } else {
+      const visibleGroup = groups.value.find((group) => group.activeTabId === existingTab.id);
+      if (!visibleGroup) return;
+      focusTarget = { tabId: existingTab.id, groupId: visibleGroup.id };
+    }
+  }
+
   // 同一道题重复载入（编辑器 ↔ 测验来回切换）时保留已写入的作答：
   // 用起始代码覆盖会把用户写好的答案改掉，之后的「检查答案」就会拿起始代码判分
   const keepAnswer = isQuiz && !!questionId && !!existingTab && prevBufferKey === bufferKey;
@@ -1893,7 +1910,10 @@ const handleLoadTutorialCodeToEditor = (payload: { code: string; topicId: string
     // 同步到已打开的标签页，编辑器立即显示最新代码（新题载入强制覆盖，不保留旧作答）
     if (existingTab) refreshTabContent(demoFile, code, true);
   }
-  openFileInTab(demoFile);
+
+  activeNavTab.value = 'explorer';
+  if (focusTarget) handleSelectTab(focusTarget.tabId, focusTarget.groupId);
+  else openFileInTab(demoFile);
   showToast(keepAnswer ? t('toastTutorialCodeKept') : t('toastTutorialCodeLoaded'));
 };
 
