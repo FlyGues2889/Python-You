@@ -66,16 +66,18 @@
 
 ## 扩展插件
 
-应用支持通过插件扩展功能，类似于 VSCode 扩展。插件以文件夹形式放在工作区的 `plugins/` 目录，可提供自定义教程系列、导航栏面板、主题、全局样式与脚本；代码片段和命令字段目前是预留能力，尚未接入界面。
+应用支持通过插件扩展功能，类似于 VSCode 扩展。插件以文件夹形式放在与 `WorkSpace/` 同级的 `plugins/` 目录，可提供教程、题库、导航面板、主题、命令、代码片段、全局样式、状态栏/工具栏/右键菜单项，以及受权限约束的 Host API（编辑器、工作区、Python 等）。
 
 ### 安装与管理
 
-1. 将插件文件夹放入工作区 `plugins/` 目录（工作区初始化时自动创建该目录）。
-2. 打开 **设置 → 通用设置 → 插件管理**，点击「管理插件」按钮打开弹窗。
-3. 点击「扫描插件」，自动读取 `plugins/` 下每个子文件夹中的 `plugin.json` 并注册。
-4. 已安装插件可通过开关启用/禁用，或点击移除按钮从列表移除（不删除文件夹，需手动清理）。
-5. 扫描到的新插件默认启用。修改 `plugin.json`、CSS 或脚本后应用会自动重扫并重新加载，无需重启；文件夹已删除的插件会在下次扫描时从列表移除。
-6. 插件跟随当前工作区：切换工作区后会重新扫描新工作区的 `plugins/`，不再显示其它工作区的插件。
+1. 将插件文件夹放入与 `WorkSpace/` 同级的 `plugins/` 目录（首次创建工作区时会自动创建该目录）。
+2. 打开 **设置 → 插件**，在「全部」分类点击「扫描插件」，读取 `plugins/` 下每个子文件夹中的 `plugin.json`。
+3. 扫描到的新插件默认**禁用**。启用时会弹出权限确认，列出插件声明和推断出的能力；确认后才会执行插件脚本。
+4. 插件列表按「全部 / 已激活 / 未激活」筛选；展开插件行可查看权限，以及插件自己贡献的主题和设置（以二级标题分组）。插件可启用/禁用、重载、打开目录或从列表移除（移除不删除文件夹）。
+5. 修改 `plugin.json`、CSS 或脚本后应用会自动重扫并重新加载，无需重启；文件夹已删除的插件会在下次扫描时从列表移除。
+6. 插件目录与 `WorkSpace/` 同级，切换工作区不会移动或清空插件；工作区 watcher 也会监测插件目录的增删改并自动重扫。
+7. 插件扫描、激活、样式读取或权限调用失败时，诊断信息会进入状态栏的**通知中心**。
+8. 命令面板快捷键为 `Ctrl+Shift+P`，也可点击底栏左侧的「命令面板」；插件通过 `host.commands.register` 注册的命令会出现在其中，`keybinding` 字段可绑定全局快捷键。
 
 ### 插件清单格式
 
@@ -89,12 +91,17 @@
   "description": "插件描述",
   "author": "作者名称",
   "icon": "school",
+  "apiVersion": 1,
+  "runtime": "trusted",
+  "permissions": ["ui:commands", "editor:read"],
   "tutorials": [],
   "contributes": {
     "panels": [],
     "themes": [],
     "snippets": [],
     "commands": [],
+    "settings": [],
+    "quizzes": [],
     "css": "",
     "cssFile": "",
     "scripts": []
@@ -110,8 +117,35 @@
 | `description` | 是 | 插件描述 |
 | `author` | 否 | 作者 |
 | `icon` | 否 | 图标名（Material Symbols），默认 `extension` |
+| `apiVersion` | 否 | Host API 版本，当前为 `1`；缺省按 `1` 处理 |
+| `runtime` | 否 | `trusted`（默认）或 `isolated`；`isolated` 目前仍按 `trusted` 加载并给出提示 |
+| `permissions` | 否 | 权限声明，见下文「权限」 |
 | `tutorials` | 否 | 教程系列数组，格式同内置 `TutorialSeries` |
 | `contributes` | 否 | 扩展点声明，见下文 |
+
+扫描时只把插件元数据写入本地存储（id、启用状态、目录、声明权限、已授权权限）。清单、脚本和资源每次都从插件目录读取；修改文件后自动重扫，删除目录后下次扫描会移除对应插件。清单新增权限时插件会自动停用，需要重新确认权限。
+
+### 权限
+
+新插件默认禁用。首次启用时应用会列出插件声明和由扩展点推断出的权限，用户确认后才执行脚本。权限是能力契约和误用防护，不是安全沙箱；`trusted` 插件仍运行在主窗口，请只安装可信来源的插件。
+
+| 权限 | 对应能力 |
+| :--- | :--- |
+| `ui:toast` | 通知与确认对话框 |
+| `ui:statusbar` / `ui:toolbar` / `ui:nav` / `ui:contextmenu` | 状态栏、工具栏、导航、右键菜单项 |
+| `ui:commands` | 注册命令、加入命令面板和快捷键 |
+| `ui:panel` | 注册导航面板 |
+| `ui:settings` | 注册插件设置项 |
+| `editor:read` | 读取编辑器内容、监听编辑与保存、注册代码片段 |
+| `editor:write` | 修改编辑器内容或替换选区 |
+| `workspace:read` / `workspace:write` | 读取或修改工作区文件 |
+| `theme:apply` | 应用主题、写入 CSS 变量 |
+| `tutorials:register` | 注册教程系列与测验 |
+| `storage` | 读写插件私有存储 |
+| `python:run` | 通过宿主执行 Python 代码 |
+
+`contributes` 中声明面板、主题、命令、片段、设置或教程/测验时，会自动补充对应权限，避免清单漏写导致启用后功能失效。
+
 ### 扩展点
 
 #### 教程系列（`tutorials`）
@@ -178,7 +212,7 @@
 
 #### 主题（`contributes.themes`）
 
-提供自定义主题，通过覆盖 CSS 变量改变应用外观。用户可在 **设置 → 通用设置 → 插件主题** 中选择：
+提供自定义主题，通过覆盖 CSS 变量改变应用外观。用户可在 **设置 → 插件 → 主题** 中选择，选择结果跟随工作区配置保存：
 
 ```json
 "contributes": {
@@ -200,7 +234,7 @@
 
 #### 代码片段（`contributes.snippets`）
 
-提供代码模板，供编辑器补全使用（预留接口）：
+提供代码模板，插件启用后自动加入编辑器补全。`body` 支持 `${1:占位}` 形式的占位符，按 Tab 依次跳转：
 
 ```json
 "contributes": {
@@ -216,7 +250,7 @@
 
 #### 命令（`contributes.commands`）
 
-注册自定义命令（预留接口，后续可通过命令面板触发）：
+声明命令元数据。命令会出现在命令面板（`Ctrl+Shift+P`）中，但清单只负责展示；需要在脚本里用 `host.commands.register` 注册同 `id` 的执行函数后才能运行。`keybinding` 支持 `Ctrl`、`Shift`、`Alt`、`Meta` 与单个按键组合，例如 `Ctrl+Alt+R`：
 
 ```json
 "contributes": {
@@ -224,11 +258,86 @@
     {
       "id": "run-analysis",
       "title": "运行分析",
-      "icon": "analytics"
+      "icon": "analytics",
+      "keybinding": "Ctrl+Alt+R"
     }
   ]
 }
 ```
+
+```js
+export function activate(host) {
+  host.commands.register({
+    id: 'run-analysis',
+    run: () => host.ui.toast('分析完成'),
+  });
+}
+```
+
+#### 插件设置（`contributes.settings`）
+
+声明插件配置项，启用后显示在 **设置 → 插件 → 插件设置**。值通过 `host.config` 读写，按插件隔离保存：
+
+```json
+"contributes": {
+  "settings": [
+    {
+      "key": "strictMode",
+      "label": "严格模式",
+      "description": "启用后对输出做额外校验",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "key": "maxLines",
+      "label": "最大行数",
+      "type": "number",
+      "default": 80,
+      "min": 10,
+      "max": 500,
+      "step": 10
+    },
+    {
+      "key": "mode",
+      "label": "模式",
+      "type": "select",
+      "default": "fast",
+      "options": [
+        { "value": "fast", "label": "快速" },
+        { "value": "safe", "label": "安全" }
+      ]
+    }
+  ]
+}
+```
+
+支持的类型为 `boolean`、`string`、`number`、`select`。
+
+#### 插件测验（`contributes.quizzes`）
+
+为插件教程或独立主题附带测验。`topicId` 会自动加上 `<插件 id>:` 前缀，避免与内置题库冲突：
+
+```json
+"contributes": {
+  "quizzes": [
+    {
+      "topicId": "ml-basics",
+      "questions": [
+        {
+          "id": "q1",
+          "type": "single",
+          "question": "监督学习需要什么数据？",
+          "options": ["标注数据", "无标注数据"],
+          "answer": 0,
+          "explanation": "监督学习依赖带标签的样本。"
+        }
+      ]
+    }
+  ]
+}
+```
+
+题目结构与内置测验一致，支持单选、多选、填空和代码题。
 
 #### 全局样式注入（`contributes.css`）
 
@@ -271,6 +380,29 @@ export function activate(host) {
 
 脚本通过 Blob URL 加载，Tauri CSP 需允许 `blob:`（`script-src` 与 `worker-src`）；脚本内如需加载图片资源，`img-src` 需允许 `data:` / `blob:`。
 
+#### Host API（`activate(host)`）
+
+| 命名空间 | 方法 | 所需权限 |
+| :--- | :--- | :--- |
+| `host.commands` | `register({ id, title?, icon?, keybinding?, run })`、`execute(id)` | `ui:commands` |
+| `host.editor` | `getActiveFile()`、`getText(path?)`、`openFile(path)`、`onDidChange(cb)`、`onDidSave(cb)` | `editor:read` |
+| `host.editor` | `setText(text)`、`insertText(text)`、`replaceSelection(text)` | `editor:write` |
+| `host.workspace` | `list(path?)`、`readFile(path)`、`getRoot()`、`onDidChange(cb)` | `workspace:read` |
+| `host.workspace` | `writeFile`、`createFile`、`createDir`、`deletePath`、`rename` | `workspace:write` |
+| `host.ui` | `toast`、`confirm` | `ui:toast` |
+| `host.ui` | `addPanel` | `ui:panel` |
+| `host.ui` | `addNavItem` / `addStatusBarItem` / `addToolbarButton` / `addContextMenuItem` | `ui:nav` / `ui:statusbar` / `ui:toolbar` / `ui:contextmenu` |
+| `host.ui` | `addSettings(schema)` | `ui:settings` |
+| `host.theme` | `register(theme)` | — |
+| `host.theme` | `apply(themeId)`、`setCssVars(vars)` | `theme:apply` |
+| `host.snippets` | `register(snippet)` | `editor:read` |
+| `host.tutorials` | `registerSeries(series)`、`registerQuizzes(quizzes)` | `tutorials:register` |
+| `host.config` | `get`、`getAll`、`set`、`onDidChange` | — |
+| `host.storage` | `get`、`set`、`remove` | `storage` |
+| `host.python` | `run(code)` | `python:run` |
+
+未声明对应权限时调用会被拒绝，并在 **设置 → 插件 → 诊断** 中记录一条 `permission` 阶段错误。`host.onCleanup(fn)` 用于注册停用、卸载和重载时的清理逻辑；事件订阅方法返回的取消函数也会自动登记。
+
 ### 完整示例
 
 ```json
@@ -281,6 +413,8 @@ export function activate(host) {
   "description": "教程 + 面板 + 主题 + 样式一站式扩展",
   "author": "Python You",
   "icon": "rocket_launch",
+  "apiVersion": 1,
+  "permissions": ["ui:commands", "ui:toast"],
   "tutorials": [],
   "contributes": {
     "panels": [
@@ -301,8 +435,36 @@ export function activate(host) {
         }
       }
     ],
+    "commands": [
+      {
+        "id": "hello",
+        "title": "打个招呼",
+        "icon": "waving_hand",
+        "keybinding": "Ctrl+Alt+H"
+      }
+    ],
+    "settings": [
+      {
+        "key": "showWelcome",
+        "label": "显示欢迎面板",
+        "type": "boolean",
+        "default": true
+      }
+    ],
+    "scripts": ["main.js"],
     "css": "/* 自定义样式 */\n.nav-rail-settings { font-weight: bold; }"
   }
+}
+```
+
+`main.js` 负责把清单里的命令接到执行函数：
+
+```js
+export function activate(host) {
+  host.commands.register({
+    id: 'hello',
+    run: () => host.ui.toast('你好，插件已生效'),
+  });
 }
 ```
 

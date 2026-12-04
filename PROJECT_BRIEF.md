@@ -87,10 +87,10 @@
 - 执行引擎三级降级：**本机 Python 子进程 → Pyodide（WASM Worker）→ 演示模式**。选择、并发闸门、stdin 分流、失败归类统一在 `src/engine/orchestrator.ts`。
 - 内容侧内置 **6 个教程系列 / 18 个阶段 / 125 个主题** 和 **75 组 / 283 道测验题**；教程数据同时供桌面端与 `docs/` 静态网页版使用。
 - `docs/` 是**第二套独立前端**（原生 JS + 生成好的数据文件），不是桌面端构建产物。
-- v0.3.8 新增**插件系统**（本地 `plugins/` 目录、`plugin.json`、教程注入、导航面板、主题、CSS、Blob 模块脚本）。
+- v0.3.8 新增**插件系统**（与 WorkSpace 同级的 `plugins/` 目录、`plugin.json`、教程注入、导航面板、主题、CSS、Blob 模块脚本）。
 - v0.4.1 新增**全局底部状态栏**、设置页分类导航与对比度、本地数据总览；插件支持移除与文件变化自动重扫；教程内容整体重写。
 - 教程网站（`docs/`）已同步：callout 渲染、主题 / 函数 / 方法 / API 搜索（可定位小节与表格行）、上次阅读位置恢复。
-- 当前健康度：`pnpm typecheck` 通过；本地测试 **151 通过 / 3 失败**（失败均为期望未跟上 v0.3.8 文案或行模型）；架构不变量检查 **7 处违规**（全部是 `@tauri-apps` 桥接）；`docs/build-tutorial-data.mjs` 已修复，重新生成成功。
+- 当前健康度：`pnpm typecheck` / `pnpm build` / `cargo test` 通过；本地测试 **158 通过 / 3 失败**（失败均为期望未跟上 v0.3.8 文案或行模型）；架构不变量检查 **7 处违规**（全部是 `@tauri-apps` 桥接）；`docs/build-tutorial-data.mjs` 已修复，重新生成成功。
 - 产品变更已提交为 `99ede54`；本文档作为独立的文档提交维护。
 
 ---
@@ -116,12 +116,31 @@
 
 ## 2. 技术栈与版本
 
-- 前端：Vue `^3.5.13`、TypeScript `^7.0.2`、Vite `^6.0.3`、`@m3e/web ^2.10.0`（原生 Web Components，shadow DOM）、`highlight.js ^11.11.1`、`pinia ^3.0.4` 已装但主链路基本用模块级 `ref` 单例。
+- 前端：Vue `^3.5.13`、TypeScript `^7.0.2`、Vite `^6.0.3`、`@m3e/web ^2.13.8`（原生 Web Components，shadow DOM；2026-12-04 由 2.10.0 升级）、`highlight.js ^11.11.1`、`pinia ^3.0.4` 已装但主链路基本用模块级 `ref` 单例。
 - 编辑器：**自研 textarea + 高亮 `<pre>` 叠层**，不是 CodeMirror/Monaco；只借用 `@lezer/python`、`@codemirror/lang-python` 做缩进解析。
 - 执行：本机 CPython 子进程；浏览器内 `pyodide ^314.0.3`，运行时文件由 Vite 复制到 `/pyodide/`。
 - 桌面：Tauri 2 + Rust；`reqwest`、`sha2`、`regex`、`chrono` 用于自更新。
 - 包管理：pnpm（lockfile 在仓库根）。CI 使用 Node 22 + pnpm 11.8.0。
 - 语言：界面文案目前只有 `zh` 一套（`src/utils/i18n.ts` 的 `translations.zh`），设置页的“语言”目前没有实际多语言分支。
+
+### 2.1 组件文档 MCP（`@m3e/mcp`，2026-12-04 加入）
+
+- 作用：把 `@m3e/web` 的 Custom Elements Manifest 通过 MCP 暴露给 AI 助手，只读查询组件 API（属性、properties、方法、slot、事件、CSS parts/CSS 变量、用法示例），不执行代码、不改项目。
+- 安装：`pnpm add -D @m3e/mcp`，当前 `2.13.8`（2.13.9 已被 pnpm 供应链策略拦下）。**它是开发期工具，不要放回 `dependencies`。**
+- 工具（6 个）：`list_components`、`get_component`、`search_components`、`get_usage_example`、`get_react_wrapper`、`list_css_properties`。
+- 启动：默认 stdio，`npx -y @m3e/mcp`；HTTP 模式 `npx -y @m3e/mcp --http`，默认 `127.0.0.1:3333/mcp`，无鉴权，只绑回环。
+- 已注册到 OpenCode 全局配置 `C:\Users\LviFly\.config\opencode\opencode.json`：
+
+  ```json
+  "mcp": {
+    "servers": {
+      "m3e": { "type": "local", "command": ["npx", "-y", "@m3e/mcp"] }
+    }
+  }
+  ```
+
+  已实测生效：`m3e` 工具组出现在会话里，`list_components` 返回 145 个组件。`npx` 优先用仓库内本地 bin，离线可用。
+- 版本注意：该 MCP 自带 `@m3e/web ^2.13.8`，文档按 2.13.8 的 manifest 生成（145 个组件）；应用已同步到 `@m3e/web 2.13.8`，两者一致。若以后只升级其中一边，以应用实际安装版本为准。
 
 ---
 
@@ -129,11 +148,14 @@
 
 ```
 pystudio/
-├─ src/                         桌面端前端（101 个源文件，不含字体）
-│  ├─ App.vue                   总装配：2389 行 / 94 KB，导航、对话框、工作区、启动流程
+├─ src/                         桌面端前端（112 个源文件，不含字体）
+│  ├─ App.vue                   总装配：导航、对话框、工作区、插件宿主桥接、启动流程
 │  ├─ main.ts                   createApp(App).mount
 │  ├─ types.ts                  FSItem / EditorTab / ConsoleOutput / RunResult / AppConfig
 │  ├─ types/tutorial.ts         教程数据类型（组件与 utils 共用）
+│  ├─ types/plugin.ts           插件清单、权限、扩展点与诊断契约
+│  ├─ types/quiz.ts             测验题型与判分期望
+│  ├─ types/palette.ts          命令面板条目
 │  ├─ composables/
 │  │  ├─ useEditorTabs.ts       标签会话、未保存确认、mtime 冲突、会话恢复
 │  │  ├─ useLearningSession.ts  教程/测验会话、判分、返回教程/测验
@@ -149,9 +171,11 @@ pystudio/
 │  │  ├─ REPLConsole.vue        交互终端页
 │  │  ├─ FileTree.vue / FileTreeNode.vue
 │  │  ├─ PackageManager.vue     pip / Pyodide 包管理
-│  │  ├─ SettingsView.vue       设置页（含插件管理入口）
+│  │  ├─ SettingsView.vue       设置页（插件页接入 PluginSettingsView）
 │  │  ├─ StatusBar.vue          底部状态栏：任务、通知中心、行列、引擎、更新
-│  │  ├─ PluginManager.vue / PluginPanel.vue
+│  │  ├─ PluginSettingsView.vue 插件概览/已安装/扩展能力/主题/设置/权限/诊断
+│  │  ├─ PluginPermissionDialog.vue / PluginPanel.vue
+│  │  ├─ CommandPalette.vue     命令面板（Ctrl+Shift+P）
 │  │  ├─ CodeUsageTooltip.vue
 │  │  ├─ ContextMenu.vue / PageHeader.vue / EditorPreview.vue
 │  │  ├─ selfComponents/{iconButton,loadingModal}.vue
@@ -167,8 +191,8 @@ pystudio/
 │  ├─ build.rs                  从 git remote 推导 repo slug + 写入构建时间
 │  └─ tauri.conf.json
 ├─ docs/                        静态网页版（独立代码库，见 §13）
-├─ tests/                       本地测试运行器与 13 个用例文件（被 gitignore）
-├─ plugins/                     本地插件（被 gitignore；含示例 liquid-glass）
+├─ tests/                       本地测试运行器与 14 个用例文件（被 gitignore）
+├─ plugins/                     本地插件模板（被 gitignore；含 liquid-glass、example-plugin、permission-demo）
 ├─ dist/                        前端构建产物（被 gitignore）
 ├─ REQUIREMENTS.md              需求基线（被 gitignore，当前内容停在 v0.3.72）
 ├─ problem.md                   历史问题清单（被 gitignore）
@@ -204,7 +228,8 @@ pystudio/
 | `python_you_workspace_root` | 最近打开的原生工作区根目录 |
 | `python_you_session` | 打开的标签、活动标签、光标 |
 | `python_you_welcome_shown` | 首次引导标记 |
-| `python_you_plugins` | 已安装插件清单 + 启用态 + 目录 |
+| `python_you_plugins` | 插件元数据：id/name/version/enabled/dir/声明权限/已授权权限 |
+| `python_you_plugin_config_<id>` / `python_you_plugin_storage_<id>` | 插件设置 / 插件私有存储 |
 | `python_you_quiz_answers` / `python_you_quiz_results` | 测验作答 / 判分结果 |
 | `python_you_completed_topics` | 教程完成态 |
 | `python_you_last_tutorial_topic` + 每系列 `python_you_last_series_topic_<id>` | 教程断点 |
@@ -386,6 +411,9 @@ pystudio/
   "description": "...",
   "author": "...",
   "icon": "blur_on",
+  "apiVersion": 1,
+  "runtime": "trusted",
+  "permissions": ["ui:panel", "theme:apply", "editor:read"],
   "tutorials": [],
   "contributes": {
     "panels": [{ "id": "home", "title": "...", "icon": "...", "html": "<div>...</div>" }],
@@ -394,29 +422,35 @@ pystudio/
     "cssFile": "liquid-glass.css",
     "scripts": ["glass.js"],
     "snippets": [],
-    "commands": []
+    "commands": [],
+    "settings": [],
+    "quizzes": []
   }
 }
 ```
 
 ### 运行时
 
-- 插件目录固定在当前工作区根的 `plugins/`；打开/切换工作区时自动 `ensurePluginsDir()` + `scanPlugins()`，旧工作区的插件不会残留。
+- 插件目录与默认 `WorkSpace/` 同级（`<WorkSpace 的父目录>/plugins`），由 Rust `app_base_dir` 统一计算（exe 同级优先，不可写回退应用数据目录）；首次创建工作区时 `ensure_default_workspace` 一并创建，启动时 `ensure_plugins_dir` 再确保并返回。插件是应用级扩展，切换打开的工作区不会移动插件目录。目录扫描走 Rust `fs_list_plugin_folders`，不受工作区 `SKIP_DIRS`（`dist/build/target` 等）影响。
 - 扫描只读一层子文件夹、解析 `plugin.json` 并做字段归一化；无效插件计入 `skipped` 并提示；文件夹被删除或改 id 的插件会从列表移除，同 id 保留启用态。
-- 文件树/工作区 watcher 监测到 `plugins/` 下的增删改时会自动重扫（`pluginRevision` 递增），主题、CSS、脚本、教程与搜索索引随之刷新，无需重启。
-- 启用态与目录存 `python_you_plugins`；`PluginManager.vue` 提供移除按钮（只从列表移除，保留文件夹，带确认框）。
-- 主题：`Settings → 插件主题` 选择 `pluginId:themeId`，`App.vue` 监听后把 `colors` 写进 `document.documentElement.style`；切换时记录并 `removeProperty` 清除旧变量，只接受 `--` 开头的键。
+- 新插件默认禁用。首次启用前 `PluginPermissionDialog.vue` 列出声明与由扩展点推断出的权限，`grantPluginPermissions()` 记录确认结果后才允许 `togglePlugin(id, true)`。
+- 持久化只写元数据（id/name/version/enabled/dir/permissions/grantedPermissions/installedAt）到 `python_you_plugins`；清单、脚本、CSS 每次从磁盘读取。清单新增权限时扫描会把已启用插件停用并写诊断，等待重新授权。
+- 文件树/工作区 watcher 的 `fs_scan_workspace` 会额外返回带 `@plugins/` 前缀的插件目录清单；`App.vue` 把这些条目从工作区树过滤掉，只触发插件重扫（`pluginRevision` 递增），主题、CSS、脚本、教程、命令与搜索索引随之刷新，无需重启。
+- 主题：`Settings → 插件 → 主题` 选择 `pluginId:themeId`，`App.vue` 监听后把 `colors` 写进 `document.documentElement.style`；切换时记录并 `removeProperty` 清除旧变量，只接受 `--` 开头的键。
 - CSS：`contributes.css` 与 `cssFile` 由 `resolvePluginsCss()` 读取并注入全局 `<style>`；`cssFile` / `scripts` 只允许插件目录内的相对路径，拒绝绝对路径与 `..`。
 - 脚本：`activatePluginScripts()` 把每个 JS 文件包成 Blob URL 动态 `import()`，调用 `export function activate(host)`；`host.onCleanup(fn)` 与 `activate` 返回的函数都会在停用/刷新时执行。
-- 面板：`PluginPanel.vue` 用 `v-html` 渲染 `html`；导航项动态生成；当前面板所属插件被禁用/移除时自动回到代码编辑页。
-- 插件教程：启用后与内置系列合并，系列 id 与主题 id 自动加 `<插件 id>:` 前缀，并进入教程搜索。
-- `getPluginSnippets()` / `getPluginCommands()` 已定义，但当前**没有调用方**（预留能力）。
+- Host API v1（`pluginHost.ts`）：`commands` / `editor` / `workspace` / `ui` / `theme` / `snippets` / `tutorials` / `config` / `storage` / `python`，每个命名空间按权限校验，未声明时抛错并写 `permission` 阶段诊断。
+- 命令：清单 `contributes.commands` 只提供元数据；脚本通过 `host.commands.register` 注册执行函数后进入命令面板（底栏左侧「命令面板」或 `Ctrl+Shift+P`），`keybinding` 绑定全局快捷键。
+- 面板与导航：`PluginPanel.vue` 用 `v-html` 渲染 `html`；导航项、工具栏按钮、状态栏项、右键菜单项均由运行时注册表驱动；当前面板所属插件被禁用/移除时自动回到代码编辑页。
+- 教程与测验：启用后与内置数据合并，系列 id、主题 id、测验 `topicId` 自动加 `<插件 id>:` 前缀，并进入教程搜索。
+- 设置页：`PluginSettingsView.vue` 用「全部 / 已激活 / 未激活」筛选插件，列表行使用 `m3e-list` + `m3e-list-item`；插件贡献的主题与设置以二级标题显示在插件行展开区。诊断不再单独成页，`reportPluginDiagnostic` 会同步推送一条通知到状态栏通知中心。`SettingsView.vue` 不再内联旧插件管理弹窗。
+- 移除：`uninstallPlugin()` 从列表移除（保留文件夹），同时清理主题变量、插件配置、插件存储和该插件诊断。
 
 ### 已知缺口
 
-- 插件 HTML/脚本按本地可信代码处理（无沙箱）；这是产品取舍，但文档应明确。
-- `snippets` / `commands` 仍是预留字段，没有界面入口。
-- 插件教程、面板、主题都依赖工作区根；纯浏览器环境没有插件能力。
+- 插件 HTML/脚本按本地可信代码处理（无沙箱）；`runtime: "isolated"` 目前只告警并按 `trusted` 加载。这是产品取舍，文档已明确。
+- 插件教程、面板、主题、设置都依赖工作区根；纯浏览器环境没有插件能力。
+- `apiVersion` 目前只做记录，没有版本兼容分支。
 
 ---
 
@@ -489,16 +523,17 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 
 ---
 
-## 14. 当前验证状态（2026-12-02）
+## 14. 当前验证状态（2026-12-04）
 
 | 检查 | 结果 | 说明 |
 |---|---|---|
 | `pnpm typecheck` | ✅ 0 错误 | `tsc --noEmit` |
-| `node tests\run.mjs` | ⚠️ 151 通过 / 3 失败 | 13 个用例文件；详见下 |
+| `pnpm build` | ✅ 通过 | 204 模块；vendor-m3e 1.54 MB（体积警告） |
+| `node tests\run.mjs` | ⚠️ 158 通过 / 3 失败 | 14 个用例文件；新增 `pluginManager.case.mjs` 7/7；详见下 |
 | `node tests\invariants.mjs` | ❌ 7 处违规 | ① 7 处；②③ 通过；④ 只报告 |
-| `cargo test` | 未重跑 | 存在 17 个 `#[test]` |
+| `cargo test` | ✅ 17 通过 / 0 失败 | `fs_list_plugin_folders` 已注册 |
 | `node docs\build-tutorial-data.mjs` | ✅ 通过 | 6/18/125、75/283；产物约 489 KB |
-| git 工作区 | ✅ 干净 | 产品变更已提交（`99ede54` 起），版本号统一为 `0.4.1` |
+| git 工作区 | ⚠️ 未提交 | 插件体系改动仍在工作区，含用户并行改动 |
 
 ### 3 个失败用例（仍更像测试期望未跟上 v0.3.8）
 
@@ -557,6 +592,7 @@ pnpm build
 - 本机 PowerShell 环境里 `rg` 不在 PATH（执行会报“无法识别”）；用 `Select-String` 或本工具的 grep。
 - 改动 Rust 后跑 `cargo test`；改动执行链/终端/教程后至少跑 `pnpm typecheck` + 相关 `node tests\run.mjs`。
 - 涉及版本号时三处同步，并注意自更新按“发布时间 vs 构建时间”判断。
+- 写 `m3e-*` 组件前先用 `m3e` MCP 查 API（`get_component` / `search_components`，见 §2.1），不要凭记忆写属性、事件和 slot 名。
 - 不要为了让检查通过而删除 v0.3.8 的行为（尤其演示模式诚实性、partial 行模型、失败分类）。
 
 ---
@@ -571,7 +607,7 @@ pnpm build
 |---|---|---|---|
 | A. 文档校准 | `README.md`、`REQUIREMENTS.md`、`problem.md` | 本文 §9/§10/§14 | 数字与现状一致；`docs/README` 已更新，剩余 README 教程数字与 REQUIREMENTS |
 | B. 测试对齐 | `tests/consoleLines.case.mjs`、`tests/registry.case.mjs` | 本文 §13/§14 | 3 个失败用例归零（先判定行为对错）；数据脚本已修复 |
-| C. 插件系统收口 | `PluginManager.vue`、`pluginManager.ts`、`App.vue` 主题 watch、README 插件章节 | 本文 §10 | 基本完成；剩余 `snippets/commands` 接入与本地信任边界文档化 |
+| C. 插件系统收口 | `PluginSettingsView.vue`、`pluginManager.ts`、`pluginHost.ts`、`App.vue`、README 插件章节 | 本文 §10 | 已完成：Host API、权限确认、命令面板、设置页分区、教程/测验、移除清理、文档同步；剩余 `apiVersion` 兼容分支 |
 | D. 性能与编辑器 | `CodeEditor.vue`、`consoleLines`/`TerminalPanel`、`pythonIndent.ts` | P-4/P-5/P-6 | 有可量化对比（大文件输入、长输出、回车延迟） |
 | E. 架构收敛 | `native.ts` 桥接、`pluginManager` 分层、`ref<any>`/`defineExpose` | `tests/invariants.mjs` | ①–③ 归零；④ 数字下降；typecheck/tests 不退化 |
 
@@ -589,7 +625,7 @@ pnpm build
 
 1. **B（测试对齐）**：3 个失败用例仍未归零；数据脚本已修复。
 2. **A（文档校准）**：README 教程数字与 `REQUIREMENTS` 仍过期；`docs/README` 已修。
-3. **D/E**：性能与架构目标需要先定；插件收口已基本完成。
+3. **D/E**：性能与架构目标需要先定；插件收口已完成。
 
 ---
 
