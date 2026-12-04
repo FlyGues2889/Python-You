@@ -427,10 +427,16 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
 .tutorial-open-split-fab-wrap {
   position: fixed;
   right: 24px;
-  /* 叠在回到顶部 FAB 上方：状态栏 + 12px 底部内缩 + 56px FAB + 8px 间距 */
-  bottom: calc(var(--statusbar-height, 26px) + 12px + 56px + 8px);
+  /* 位于回到顶部 FAB 下方，贴近正文面板底部（状态栏 + 12px 内缩） */
+  bottom: calc(var(--statusbar-height, 26px) + 12px);
   z-index: 7;
   display: flex;
+}
+
+/* 学习页同时有「打开教程分栏」和「回到顶部」两个 FAB：
+   打开分栏在下，回到顶部在上，间距 8px */
+.tutorial-main-view :deep(.tutorial-back-to-top) {
+  bottom: calc(var(--statusbar-height, 26px) + 12px + 36px + 8px);
 }
 
 .tutorial-open-split-fab {

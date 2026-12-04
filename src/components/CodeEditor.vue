@@ -73,6 +73,8 @@ const activeTab = computed(() => {
 });
 
 const altPressed = ref(false);
+const canSplitWorkspace = computed(() => props.showSplit && props.workspaceFiles.length > 0);
+
 const activeSplit = computed(() =>
   altPressed.value
     ? {
@@ -1679,7 +1681,7 @@ onBeforeUnmount(() => {
         :disabled="!canTabsScrollRight" :title="t('tabScrollRight')" @click="scrollTabs(1)">
         <span class="material-symbols-rounded">keyboard_double_arrow_right</span>
       </m3e-icon-button>
-      <m3e-icon-button v-if="showSplit" class="group-split-btn" :class="{ 'is-unfocused': !focused }" variant="standard" width="narrow"
+      <m3e-icon-button v-if="canSplitWorkspace" class="group-split-btn" :class="{ 'is-unfocused': !focused }" variant="standard" width="narrow"
         size="extra-small" :title="activeSplit.title" @click="emit('split-group', activeSplit.orientation, activeSplit.position)">
         <span :key="activeSplit.icon" class="material-symbols-rounded split-icon">{{ activeSplit.icon }}</span>
       </m3e-icon-button>
@@ -1702,7 +1704,7 @@ onBeforeUnmount(() => {
         <span class="material-symbols-rounded empty-editor-icon">code</span>
         <h2>{{ t('welcomeTitle') }}</h2>
         <p>{{ t('welcomeSubtitle') }}</p>
-        <div v-if="showSplit" class="empty-editor-actions">
+        <div v-if="canSplitWorkspace" class="empty-editor-actions">
           <m3e-icon-button variant="standard" size="small" class="group-split-btn" :class="{ 'is-unfocused': !focused }" :title="activeSplit.title"
             @click="emit('split-group', activeSplit.orientation, activeSplit.position)">
             <span :key="activeSplit.icon" class="material-symbols-rounded split-icon">{{ activeSplit.icon }}</span>

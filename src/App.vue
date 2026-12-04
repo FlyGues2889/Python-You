@@ -75,7 +75,7 @@ const openFileInputRef = ref<HTMLInputElement | null>(null);
 const openFolderInputRef = ref<HTMLInputElement | null>(null);
 
 // 工作区布局：文件树比例 + 编辑器/终端固定像素高度（阻尼、折叠等后续再补）
-const treePaneValue = ref(20);
+const treePaneValue = ref(17);
 const editorPaneValue = ref(75);
 const workbenchSplitRef = ref<HTMLElement | null>(null);
 let terminalHeightPx: number | null = null;
@@ -490,7 +490,7 @@ const openTutorialQuizFromPane = (topicId: string) => {
 };
 
 const resetPaneSizes = () => {
-  treePaneValue.value = 20;
+  treePaneValue.value = 17;
   editorPaneValue.value = 75;
   terminalHeightPx = null;
   nextTick(updateEditorPane);
@@ -2318,19 +2318,6 @@ onBeforeUnmount(() => {
             </m3e-icon-button>
           </div>
 
-          <!-- 检查答案：始终显示，无教程上下文时禁用 -->
-          <div class="toolbar-group">
-            <m3e-button size="extra-small" variant="text" class="answerBtn" :class="{ 'is-passed': activeQuizPassed }"
-              :disabled="!isTutorialQuizMode" @click="handleCheckAnswerClick">
-              <span slot="icon" class="material-symbols-rounded">{{ activeQuizPassed ? 'check_circle' : 'task_alt'
-              }}</span>
-              {{ activeQuizPassed ? t('quizAnswerCorrectDesc') : t('checkAnswer') }}
-            </m3e-button>
-            <m3e-icon-button size="extra-small" :title="t('helpTitle')" @click="isHelpOpen = true">
-              <span class="material-symbols-rounded">help</span>
-            </m3e-icon-button>
-          </div>
-
           <div class="run-group">
             <!-- 运行 / 停止：停止按钮只在当前后端可中断时出现（演示引擎瞬时执行且不可中断，不显示停止） -->
             <template v-if="pythonRunner.isRunning.value && pythonRunner.capabilities.value.interrupt !== 'none'">
@@ -2347,6 +2334,23 @@ onBeforeUnmount(() => {
                 {{ t('runCode') }}
               </m3e-button>
             </template>
+          </div>
+
+          <!-- 右侧操作区：检查答案 + 帮助 + 教程边栏入口 -->
+          <div class="toolbar-group toolbar-group-end">
+            <m3e-button size="extra-small" variant="text" class="answerBtn" :class="{ 'is-passed': activeQuizPassed }"
+              :disabled="!isTutorialQuizMode" @click="handleCheckAnswerClick">
+              <span slot="icon" class="material-symbols-rounded">{{ activeQuizPassed ? 'check_circle' : 'task_alt'
+              }}</span>
+              {{ activeQuizPassed ? t('quizAnswerCorrectDesc') : t('checkAnswer') }}
+            </m3e-button>
+            <m3e-icon-button size="extra-small" :title="t('helpTitle')" @click="isHelpOpen = true">
+              <span class="material-symbols-rounded">help</span>
+            </m3e-icon-button>
+            <m3e-icon-button size="extra-small" :disabled="!isTutorialPaneCollapsed"
+              :title="t('openTutorialPane')" @click="openEditorTutorialPane">
+              <span class="material-symbols-rounded">right_panel_open</span>
+            </m3e-icon-button>
           </div>
         </div>
 
@@ -2898,6 +2902,10 @@ m3e-nav-rail {
   margin-left: 0.8rem;
   background-color: var(--bg-color);
   border-radius: 9999px;
+}
+
+.toolbar-group-end {
+  margin-left: auto;
 }
 
 .run-group {
