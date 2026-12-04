@@ -126,7 +126,7 @@ const onOpenSearchResult = (target: TopicTarget) => {
               <TutorialFormattedText :text="resume.topicTitle" />
             </div>
           </div>
-          <m3e-button variant="tonal" size="small" @click="emit('open-series', resume.seriesId)">
+          <m3e-button variant="filled" size="small" @click="emit('open-series', resume.seriesId)">
             {{ t('learnResumeContinue') }}
             <span slot="trailing-icon" class="material-symbols-rounded">arrow_forward</span>
           </m3e-button>
@@ -228,7 +228,7 @@ const onOpenSearchResult = (target: TopicTarget) => {
 
 .home-hero-icon {
   font-size: 3rem;
-  color: var(--primary);
+  color: var(--secondary);
 }
 
 .home-hero-title {
@@ -263,8 +263,7 @@ const onOpenSearchResult = (target: TopicTarget) => {
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  border: 1px solid var(--border-color-muted);
-  border-radius: 12px;
+  border-radius: 2rem;
   background-color: var(--surface-color);
 }
 
@@ -313,7 +312,7 @@ const onOpenSearchResult = (target: TopicTarget) => {
 }
 
 .series-card {
-  --m3e-card-container-shape: 12px;
+  --m3e-card-container-shape: 2rem;
   /* 底色反取 --surface-color：正文底已是 --bg-color，卡片再取同色就只剩描边 */
   --m3e-card-container-color: var(--surface-color);
 }

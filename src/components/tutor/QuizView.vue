@@ -1,5 +1,6 @@
 ﻿<script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import EmptyState from '../selfComponents/emptyState.vue';
 import {
   getTopicQuiz,
   getQuizQuestionResult,
@@ -300,9 +301,7 @@ const isQuestionPass = (q: QuizQuestion) =>
         </div>
       </div>
 
-      <div v-if="!quiz || quiz.questions.length === 0" class="quiz-empty">
-        {{ t('quizEmpty') }}
-      </div>
+      <EmptyState v-if="!quiz || quiz.questions.length === 0" icon="quiz" :text="t('quizEmpty')" />
 
       <template v-else>
         <!-- 单选 / 多选 / 填空 / 排序（卡片与设置界面同款） -->
@@ -526,12 +525,6 @@ const isQuestionPass = (q: QuizQuestion) =>
 .quiz-score-badge.is-done {
   background-color: var(--primary-container);
   color: var(--on-primary-container);
-}
-
-.quiz-empty {
-  padding: 48px;
-  text-align: center;
-  color: var(--text-tertiary);
 }
 
 /* 题目卡片沿用全局 m3e-card 外观（描边/圆角/内边距），这里只调底色与间距。

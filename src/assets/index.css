@@ -31,6 +31,8 @@ input, textarea, [contenteditable="true"], [contenteditable] {
   --motion-spatial-fast: 350ms cubic-bezier(0.42, 1.67, 0.21, 0.90);
   --motion-spatial: 500ms cubic-bezier(0.38, 1.21, 0.22, 1.00);
   --motion-spatial-slow: 650ms cubic-bezier(0.39, 1.29, 0.35, 0.98);
+  /* 底部状态栏高度：状态栏自身与浮在窗口右下角的 FAB 共用，避免各自硬编码 */
+  --statusbar-height: 26px;
 }
 
 /* --- Global Styles --- */

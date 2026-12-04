@@ -609,8 +609,8 @@ const onCodeHover = (e: MouseEvent) => {
         </div>
 
         <!-- Back to Top FAB -->
-        <m3e-fab v-show="showBackToTop" size="small" variant="secondary" :title="t('backToTop')" @click="scrollToTop"
-          style="position: fixed; bottom: 24px; right: 24px; z-index: 100">
+        <m3e-fab v-show="showBackToTop" class="tutorial-back-to-top" size="small" variant="secondary"
+          :title="t('backToTop')" @click="scrollToTop">
           <span class="material-symbols-rounded">arrow_upward</span>
         </m3e-fab>
       </div>
@@ -632,6 +632,15 @@ const onCodeHover = (e: MouseEvent) => {
 </template>
 
 <style scoped>
+/* 回到顶部：与正文面板右外边距保持同一个 12px 内缩，
+   底部让开状态栏，避免贴到状态栏或压住正文边缘 */
+.tutorial-back-to-top {
+  position: fixed;
+  right: 24px;
+  bottom: calc(var(--statusbar-height, 26px) + 12px);
+  z-index: 7;
+}
+
 .tutorial-content-view {
   flex: 1;
   /* flex item 的 min-width 默认 auto = 内容最小宽度：宽内容（长表格/不换行的代码行）

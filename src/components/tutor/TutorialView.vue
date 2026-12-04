@@ -9,6 +9,7 @@ import { type TutorialTopic, type TutorialSeries, getSeriesById, getSeriesByTopi
 import type { TopicTarget } from './searchIndex';
 import { getTopicQuizScore } from './quizData';
 import { safeStorage } from '../../utils/storage';
+import { useI18n } from '../../utils/i18n';
 
 const props = defineProps<{
   activeTopicIdProp?: string;
@@ -20,7 +21,10 @@ const emit = defineEmits<{
   (e: 'load-code-to-editor', payload: { code: string; topicId: string; topicTitle: string; isQuiz?: boolean; questionId?: string; expectedOutput?: string }): void;
   (e: 'contextmenu-tutorial', event: MouseEvent): void;
   (e: 'update-active-topic', topicId: string): void;
+  (e: 'open-editor-pane'): void;
 }>();
+
+const { t } = useI18n();
 
 type ViewMode = 'article' | 'quiz-directory' | 'quiz';
 
@@ -398,6 +402,14 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
         @next-topic="handleSelectTopic"
       />
     </template>
+
+    <div class="tutorial-open-split-fab-wrap">
+      <m3e-fab class="tutorial-open-split-fab" size="small" variant="secondary-container" extended
+        :title="t('openTutorialPane')" @click="emit('open-editor-pane')">
+        <span slot="icon" class="material-symbols-rounded">splitscreen_right</span>
+        <span slot="label">{{ t('openTutorialPane') }}</span>
+      </m3e-fab>
+    </div>
   </div>
 </template>
 
@@ -410,5 +422,23 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
   overflow: hidden;
   position: relative;
   background-color: var(--surface-color);
+}
+
+.tutorial-open-split-fab-wrap {
+  position: fixed;
+  right: 24px;
+  /* 叠在回到顶部 FAB 上方：状态栏 + 12px 底部内缩 + 56px FAB + 8px 间距 */
+  bottom: calc(var(--statusbar-height, 26px) + 12px + 56px + 8px);
+  z-index: 7;
+  display: flex;
+}
+
+.tutorial-open-split-fab {
+  --m3e-fab-small-icon-size: 18px;
+  --m3e-fab-small-label-text-font-size: 0.75rem;
+  --m3e-fab-small-container-height: 36px;
+  --m3e-fab-small-leading-space: 12px;
+  --m3e-fab-small-trailing-space: 14px;
+  --m3e-fab-small-icon-label-space: 6px;
 }
 </style>

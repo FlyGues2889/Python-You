@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
+import EmptyState from '../selfComponents/emptyState.vue';
 import { getTutorialSeries, type TutorialSeries, type TutorialStage, type TutorialTopic } from './tutorialData';
 import { getTopicQuiz, getTopicQuizScore, type QuizScore } from './quizData';
 import { useI18n } from '../../utils/i18n';
@@ -398,9 +399,7 @@ const filteredStages = computed(() => {
               </div>
             </m3e-expandable-list-item>
 
-            <div v-if="quizStages.length === 0" class="empty-search-notice">
-              {{ t('noTutorialMatch') }}
-            </div>
+            <EmptyState v-if="quizStages.length === 0" icon="search_off" :text="t('noTutorialMatch')" />
           </template>
 
           <!-- 文章目录 -->
@@ -461,9 +460,7 @@ const filteredStages = computed(() => {
               </div>
             </m3e-expandable-list-item>
 
-            <div v-if="filteredStages.length === 0" class="empty-search-notice">
-              {{ t('noTutorialMatch') }}
-            </div>
+            <EmptyState v-if="filteredStages.length === 0" icon="search_off" :text="t('noTutorialMatch')" />
           </template>
         </m3e-action-list>
       </div>
@@ -740,13 +737,6 @@ const filteredStages = computed(() => {
   display: flex;
   align-items: center;
   gap: 2px;
-}
-
-.empty-search-notice {
-  padding: 24px;
-  text-align: center;
-  font-size: 0.8125rem;
-  color: var(--text-tertiary);
 }
 
 /* 测验目录模式的成绩小标签 */
