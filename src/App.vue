@@ -148,7 +148,9 @@ const openContextMenu = (
 ) => {
   e.preventDefault();
   e.stopPropagation();
-  closeMenus();
+  // 只收起已有的 m3e 弹层，不恢复编辑器焦点：
+  // 右键菜单打开时若把焦点抢回 textarea，会打断菜单操作
+  closeOpenMenus();
   contextMenuState.value = {
     visible: true,
     x: e.clientX,
