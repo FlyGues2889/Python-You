@@ -2346,12 +2346,12 @@ onBeforeUnmount(() => {
               }}</span>
               {{ activeQuizPassed ? t('quizAnswerCorrectDesc') : t('checkAnswer') }}
             </m3e-button>
-            <m3e-icon-button size="extra-small" :title="t('helpTitle')" @click="isHelpOpen = true">
-              <span class="material-symbols-rounded">help</span>
-            </m3e-icon-button>
             <m3e-icon-button size="extra-small" :disabled="!isTutorialPaneCollapsed"
               :title="t('openTutorialPane')" @click="openEditorTutorialPane">
-              <span class="material-symbols-rounded">right_panel_open</span>
+              <span class="material-symbols-rounded">school</span>
+            </m3e-icon-button>
+            <m3e-icon-button size="extra-small" :title="t('helpTitle')" @click="isHelpOpen = true">
+              <span class="material-symbols-rounded">help</span>
             </m3e-icon-button>
           </div>
         </div>

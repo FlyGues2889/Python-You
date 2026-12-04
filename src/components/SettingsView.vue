@@ -509,35 +509,10 @@ const clearLocalData = () => {
                 </m3e-list-item>
               </m3e-list>
             </section>
-          </div>
-
-          <!-- 应用程序：外观配色 + 分离窗口 -->
-          <div v-else-if="activePage === 'application'" class="settings-page">
 
             <section class="settings-group">
-              <h3 class="settings-group-title">{{ t('settingsGroupAppearance') }}</h3>
+              <h3 class="settings-group-title">{{ t('settingsGroupCodeTheme') }}</h3>
               <m3e-list variant="segmented">
-                <m3e-list-item>
-                  <span slot="leading" class="material-symbols-rounded">contrast</span>
-                  {{ t('themeMode') }}
-                  <span slot="supporting-text">{{ t('themeModeSubtitle') }}</span>
-                  <div slot="trailing" class="settings-trailing">
-                    <m3e-button-group variant="connected" size="small" class="settings-btn-group">
-                      <!-- variant="tonal" 必须有：m3e-button 默认 text variant 无容器背景，
-                           只有文字色 → 按钮组看起来不像按钮 -->
-                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="system"
-                        :selected="config.themeMode === 'system'" @change="onThemeModeToggle">{{ t('themeSystem')
-                        }}</m3e-button>
-                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="light"
-                        :selected="config.themeMode === 'light'" @change="onThemeModeToggle">{{ t('themeLight')
-                        }}</m3e-button>
-                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="dark"
-                        :selected="config.themeMode === 'dark'" @change="onThemeModeToggle">{{ t('themeDark')
-                        }}</m3e-button>
-                    </m3e-button-group>
-                  </div>
-                </m3e-list-item>
-
                 <m3e-list-item>
                   <span slot="leading" class="material-symbols-rounded">palette</span>
                   {{ t('codeTheme') }}
@@ -570,6 +545,36 @@ const clearLocalData = () => {
                           Light</m3e-option>
                       </m3e-optgroup>
                     </m3e-select>
+                  </div>
+                </m3e-list-item>
+              </m3e-list>
+            </section>
+          </div>
+
+          <!-- 应用程序：外观配色 + 分离窗口 -->
+          <div v-else-if="activePage === 'application'" class="settings-page">
+
+            <section class="settings-group">
+              <h3 class="settings-group-title">{{ t('settingsGroupAppearance') }}</h3>
+              <m3e-list variant="segmented">
+                <m3e-list-item>
+                  <span slot="leading" class="material-symbols-rounded">contrast</span>
+                  {{ t('themeMode') }}
+                  <span slot="supporting-text">{{ t('themeModeSubtitle') }}</span>
+                  <div slot="trailing" class="settings-trailing">
+                    <m3e-button-group variant="connected" size="small" class="settings-btn-group">
+                      <!-- variant="tonal" 必须有：m3e-button 默认 text variant 无容器背景，
+                           只有文字色 → 按钮组看起来不像按钮 -->
+                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="system"
+                        :selected="config.themeMode === 'system'" @change="onThemeModeToggle">{{ t('themeSystem')
+                        }}</m3e-button>
+                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="light"
+                        :selected="config.themeMode === 'light'" @change="onThemeModeToggle">{{ t('themeLight')
+                        }}</m3e-button>
+                      <m3e-button toggle variant="tonal" shape="square" size="small" data-mode="dark"
+                        :selected="config.themeMode === 'dark'" @change="onThemeModeToggle">{{ t('themeDark')
+                        }}</m3e-button>
+                    </m3e-button-group>
                   </div>
                 </m3e-list-item>
 

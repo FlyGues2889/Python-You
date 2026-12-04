@@ -67,6 +67,7 @@ const translations = {
     dataUsageOther: '其他数据',
     dataUsageOtherDesc: '未归类的本地记录',
     settingsGroupAppearance: '外观与配色',
+    settingsGroupCodeTheme: '代码主题',
     settingsGroupDetachedWindow: '分离窗口',
     settingsGroupEditor: '字体与缩进',
     settingsGroupInterpreter: '解释器',
