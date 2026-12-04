@@ -75,7 +75,7 @@
 
 # Python You 项目交接简报
 
-> 基线：`main` / v0.4.1（代码基线 `99ede54`，版本号已统一）/ 2026-12-02。
+> 基线：`main` / v0.4.5 / 2026-12-05（功能提交到 `a1fd1ba`，版本号已统一）。
 > 本文是**当前仓库的实测认知**，供主规划会话与各分对话直接复用；不是需求文档，也不替代 `REQUIREMENTS.md`。
 > 文中所有数字、文件位置、行为都以本仓库当前代码为准；改动前请先复核对应文件。
 
@@ -89,9 +89,10 @@
 - `docs/` 是**第二套独立前端**（原生 JS + 生成好的数据文件），不是桌面端构建产物。
 - v0.3.8 新增**插件系统**（与 WorkSpace 同级的 `plugins/` 目录、`plugin.json`、教程注入、导航面板、主题、CSS、Blob 模块脚本）。
 - v0.4.1 新增**全局底部状态栏**、设置页分类导航与对比度、本地数据总览；插件支持移除与文件变化自动重扫；教程内容整体重写。
+- v0.4.5 新增**多编辑器分组 / 独立窗口 / 教程分栏 / 命令面板**，并把插件系统升级为**权限确认 + Host API + 插件设置与诊断**。
 - 教程网站（`docs/`）已同步：callout 渲染、主题 / 函数 / 方法 / API 搜索（可定位小节与表格行）、上次阅读位置恢复。
-- 当前健康度：`pnpm typecheck` / `pnpm build` / `cargo test` 通过；本地测试 **158 通过 / 3 失败**（失败均为期望未跟上 v0.3.8 文案或行模型）；架构不变量检查 **7 处违规**（全部是 `@tauri-apps` 桥接）；`docs/build-tutorial-data.mjs` 已修复，重新生成成功。
-- 产品变更已提交为 `99ede54`；本文档作为独立的文档提交维护。
+- 当前健康度：`pnpm typecheck` / `pnpm build` / `cargo test` 通过；本地测试 **161 通过 / 0 失败**；架构不变量检查 **10 处违规**（全部是 `@tauri-apps` 桥接）；`docs/build-tutorial-data.mjs` 可正常重新生成。
+- 产品变更已提交到 `a1fd1ba`；本文档作为独立的文档提交维护，版本号统一为 `0.4.5`。
 
 ---
 
@@ -320,7 +321,7 @@ pystudio/
 - 其它：撤销/重做栈、查找/替换、复制/剪切、光标行列、Tab 缩进、Ctrl+滚轮字号、保存/另存、未保存确认。
 - 非法中文标点 / 多余括号用覆盖层画红色细下划线（任务 8）。
 - `CodeUsageTooltip.vue`：编辑器与教程代码块共用的语法提示卡，Teleport 到 body，避免被滚动容器裁剪。
-- 对外 `defineExpose` 5 项；`App.vue` 用 `ref<any>` 持有 `codeEditorRef` / `fileTreeRef`（架构不变量目标态要求 0 处，见 §14）。
+- `CodeEditor` 对外 `defineExpose` 5 项；`App.vue` 用 `ref<any>` 持有 `fileTreeRef`，`EditorGroupPane.vue` 用 `ref<any>` 持有 `editorRef`（目标态 0 处，见 §14）。
 
 ---
 
@@ -505,7 +506,7 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 
 ### 版本号同步点
 
-`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 三处必须一致；`Cargo.lock` / `pnpm-lock.yaml` 会随安装/构建更新。当前三处已统一为 `0.4.1`（`Cargo.lock` 的 `python-you` 条目同步）。
+`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 三处必须一致；`Cargo.lock` / `pnpm-lock.yaml` 会随安装/构建更新。当前三处已统一为 `0.4.5`（`Cargo.lock` 的 `python-you` 条目同步）。
 
 ### 字体体积
 
@@ -523,31 +524,25 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 
 ---
 
-## 14. 当前验证状态（2026-12-04）
+## 14. 当前验证状态（2026-12-05）
 
 | 检查 | 结果 | 说明 |
 |---|---|---|
 | `pnpm typecheck` | ✅ 0 错误 | `tsc --noEmit` |
-| `pnpm build` | ✅ 通过 | 204 模块；vendor-m3e 1.54 MB（体积警告） |
-| `node tests\run.mjs` | ⚠️ 158 通过 / 3 失败 | 14 个用例文件；新增 `pluginManager.case.mjs` 7/7；详见下 |
-| `node tests\invariants.mjs` | ❌ 7 处违规 | ① 7 处；②③ 通过；④ 只报告 |
-| `cargo test` | ✅ 17 通过 / 0 失败 | `fs_list_plugin_folders` 已注册 |
+| `pnpm build` | ✅ 通过 | 226 模块；vendor-m3e 1.54 MB（体积警告） |
+| `node tests\run.mjs` | ✅ 161 通过 / 0 失败 | 14 个用例文件；新增 `pluginManager.case.mjs` 7/7 |
+| `node tests\invariants.mjs` | ❌ 10 处违规 | ① 10 处；②③ 通过；④ 只报告 |
+| `cargo test` | ✅ 17 通过 / 0 失败 | `fs_list_plugin_folders` 等已注册 |
 | `node docs\build-tutorial-data.mjs` | ✅ 通过 | 6/18/125、75/283；产物约 489 KB |
-| git 工作区 | ⚠️ 未提交 | 插件体系改动仍在工作区，含用户并行改动 |
+| git 工作区 | ✅ 干净 | 功能提交到 `a1fd1ba`；版本号统一为 `0.4.5` |
 
-### 3 个失败用例（仍更像测试期望未跟上 v0.3.8）
-
-1. `tests/consoleLines.case.mjs` 第 3 例：仍期望“开放行在完整行到达后保持 `open`”；现实现会合并片段并闭合该行。
-2. `tests/registry.case.mjs` 第 4 例：仍期望旧文案“正在以演示引擎执行（非真实 Python 运行）...”；现文案是“正在以演示引擎执行。”
-3. `tests/registry.case.mjs` 第 8 例：仍期望“仅登记记录”；现文案是“已记录”。
-
-> 处理原则：先确认是产品行为变更还是回归，再改测试或改实现；不要为了让测试变绿而回退 v0.3.8 的文案/行模型。
+> 测试已全部通过；此前 3 个过期期望已在 v0.4.5 之前的提交中修正（演示模式文案与 partial 行模型保留）。
 
 ### 架构不变量违规
 
-- ① `@tauri-apps/*` 只允许出现在 `src/utils/native.ts`，实际 7 处：`App.vue`（plugin-opener）、`SettingsView.vue`（api/app）、`nativeUpdater.ts`（core/event）、`tauriWindow.ts`（window ×3）。
-- ② 已通过：`pluginManager.ts` 改为从 `src/types/tutorial.ts` 引用类型，`src/utils/**` 不再依赖 `src/components/**`。
-- ④ 报告：`defineExpose` 共 9 项；`ref<any>` 2 处（`App.vue` 的 `codeEditorRef`、`fileTreeRef`）。
+- ① `@tauri-apps/*` 只允许出现在 `src/utils/native.ts`，实际 10 处：`App.vue`（plugin-opener）、`SettingsView.vue`（api/app）、`editorWindowBus.ts`（event ×2）、`editorWindows.ts`（webviewWindow）、`nativeUpdater.ts`（core/event）、`tauriWindow.ts`（window ×3）。
+- ② 已通过：`pluginManager.ts` 从 `src/types/tutorial.ts` 引用类型，`src/utils/**` 不再依赖 `src/components/**`。
+- ④ 报告：`defineExpose` 共 9 项；`ref<any>` 2 处（`App.vue` 的 `fileTreeRef`、`EditorGroupPane.vue` 的 `editorRef`）。
 
 ---
 
@@ -563,8 +558,7 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 | L-12 | `.vue` 不参与 `tsc` 类型检查 | `typecheck` 只跑 `tsc` | 模板/ Props 错误漏检 | 加 `vue-tsc --noEmit`（依赖已装） |
 | L-13 | `docs/` 与 `src/` 双代码库 | 两套教程渲染 | 功能/文案漂移 | 明确同步流程或抽共享层 |
 | D-1 | README 教程数字过期 | README 写 5 系列/15 阶段/114 主题 | 对外信息错误 | 改为 6/18/125 |
-| D-2 | REQUIREMENTS 停在 v0.3.72 | 缺插件、搜索、通知、状态栏、对比度等 | 需求追溯失真 | 补 v0.3.8–v0.4.1 变更 |
-| T-1 | 3 个测试失败 | 见 §14 | 回归信号被噪声掩盖 | 对齐 v0.3.8 后清零 |
+| D-2 | REQUIREMENTS 停在 v0.3.72 | 缺插件、搜索、通知、状态栏、对比度、编辑器分组等 | 需求追溯失真 | 补 v0.3.8–v0.4.5 变更 |
 | A-1 | `src/types.ts` 的 `BackendCapabilities` 死类型 | 无引用 | 契约漂移隐患 | 删除或统一 |
 | A-2 | 文档/注释与实际不一致 | `docs/README`、`REQUIREMENTS` 等旧描述 | 误导后续会话 | 随代码修正 |
 
@@ -585,7 +579,7 @@ pnpm build
 
 约束：
 
-- 产品变更已提交为 `99ede54`；后续会话不要回退状态栏、插件自动重扫、教程重写等 v0.3.9/v0.4.1 行为。
+- 产品变更已提交到 `a1fd1ba`，版本号统一为 `0.4.5`；后续会话不要回退编辑器分组、命令面板、插件权限与教程分栏等行为。
 - `tests/**/*.mjs` 被 `.gitignore` 的 `*.mjs` 规则忽略（`docs/*.mjs` 有例外）；新增测试默认不会进 git，这是现状，不要擅自改 `.gitignore`。
 - `plugins/`、`promo/`、`REQUIREMENTS.md`、`problem.md`、`*.txt`、`*.ps1`、`*.cjs` 都被忽略；不要以为 `git status` 干净就代表这些文件没改。
 - `dist/`、`src-tauri/target/`、`node_modules/` 都是生成物。
@@ -606,7 +600,7 @@ pnpm build
 | 工作流 | 范围 | 输入 | 输出/验收 |
 |---|---|---|---|
 | A. 文档校准 | `README.md`、`REQUIREMENTS.md`、`problem.md` | 本文 §9/§10/§14 | 数字与现状一致；`docs/README` 已更新，剩余 README 教程数字与 REQUIREMENTS |
-| B. 测试对齐 | `tests/consoleLines.case.mjs`、`tests/registry.case.mjs` | 本文 §13/§14 | 3 个失败用例归零（先判定行为对错）；数据脚本已修复 |
+| B. 测试对齐 | `tests/*.case.mjs` | 本文 §13/§14 | 已完成：14 个用例文件、161 断言全绿；新增 `pluginManager` 用例 |
 | C. 插件系统收口 | `PluginSettingsView.vue`、`pluginManager.ts`、`pluginHost.ts`、`App.vue`、README 插件章节 | 本文 §10 | 已完成：Host API、权限确认、命令面板、设置页分区、教程/测验、移除清理、文档同步；剩余 `apiVersion` 兼容分支 |
 | D. 性能与编辑器 | `CodeEditor.vue`、`consoleLines`/`TerminalPanel`、`pythonIndent.ts` | P-4/P-5/P-6 | 有可量化对比（大文件输入、长输出、回车延迟） |
 | E. 架构收敛 | `native.ts` 桥接、`pluginManager` 分层、`ref<any>`/`defineExpose` | `tests/invariants.mjs` | ①–③ 归零；④ 数字下降；typecheck/tests 不退化 |
