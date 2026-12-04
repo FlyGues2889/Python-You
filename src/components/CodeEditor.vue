@@ -1704,12 +1704,6 @@ onBeforeUnmount(() => {
         <span class="material-symbols-rounded empty-editor-icon">code</span>
         <h2>{{ t('welcomeTitle') }}</h2>
         <p>{{ t('welcomeSubtitle') }}</p>
-        <div v-if="canSplitWorkspace" class="empty-editor-actions">
-          <m3e-icon-button variant="standard" size="small" class="group-split-btn" :class="{ 'is-unfocused': !focused }" :title="activeSplit.title"
-            @click="emit('split-group', activeSplit.orientation, activeSplit.position)">
-            <span :key="activeSplit.icon" class="material-symbols-rounded split-icon">{{ activeSplit.icon }}</span>
-          </m3e-icon-button>
-        </div>
       </div>
     </div>
 
@@ -1975,13 +1969,6 @@ onBeforeUnmount(() => {
   --m3e-standard-icon-button-icon-color: color-mix(in srgb, var(--text-tertiary) 55%, transparent);
   --m3e-standard-icon-button-hover-icon-color: var(--text-color);
   --m3e-standard-icon-button-focus-icon-color: var(--text-color);
-}
-
-.empty-editor-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 10px;
 }
 
 .editor-tabs-bar {
