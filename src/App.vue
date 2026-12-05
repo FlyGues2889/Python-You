@@ -2374,7 +2374,7 @@ onBeforeUnmount(() => {
 
             <template #end>
               <ResizablePane class="workbench-tutorial-split"
-                orientation="horizontal" :value="workbenchPaneValue" :min="45" :max="100"
+                orientation="horizontal" :value="workbenchPaneValue" :min="45" :max="100" animated
                 @update:value="onWorkbenchPaneInput">
                 <template #start>
                   <div ref="workbenchSplitRef" class="workbench-split-host">
@@ -2823,6 +2823,15 @@ m3e-nav-rail {
   height: 100%;
   min-width: 0;
   min-height: 0;
+}
+
+.workbench-tutorial-split :deep(.tutorial-editor-pane) {
+  transition: opacity var(--motion-effects-fast);
+}
+
+.workbench-tutorial-split :deep(.tutorial-editor-pane.is-collapsed) {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .tree-pane {

@@ -27,6 +27,14 @@ const activeTabId = computed(() => props.group.activeTabId);
 const isActive = computed(() => ctx.focusedArea === 'editor' && ctx.activeGroupId === props.group.id);
 const isLatestGroup = computed(() => ctx.groups[ctx.groups.length - 1]?.id === props.group.id);
 const isDetached = computed(() => ctx.detachedGroupIds.includes(props.group.id));
+// 「保留布局占位」关闭时，主窗口只剩被分离的组：显示空编辑器欢迎态，
+// 而不是反过来在主窗口留下一个占位面板。
+const isSoleDetachedEmpty = computed(() => {
+  if (!isDetached.value || ctx.config.detachedKeepLayout) return false;
+  return ctx.groups.every(
+    (g: { id: string }) => g.id === props.group.id || ctx.detachedGroupIds.includes(g.id),
+  );
+});
 
 const register = (instance: any) => {
   if (instance) ctx.actions.registerEditor(props.group.id, instance);
@@ -74,7 +82,12 @@ watch(() => ctx.layout, () => nextTick(updateSplitHints), { deep: true });
 <template>
   <div ref="wrapRef" class="editor-group-wrap" @pointerdown.capture="activate" @focusin="activate">
     <m3e-content-pane class="editor-group-surface">
-      <div v-if="isDetached" class="detached-group-placeholder">
+      <div v-if="isSoleDetachedEmpty" class="detached-group-empty">
+        <span class="material-symbols-rounded empty-group-icon">code</span>
+        <h2>{{ t('welcomeTitle') }}</h2>
+        <p>{{ t('welcomeSubtitle') }}</p>
+      </div>
+      <div v-else-if="isDetached" class="detached-group-placeholder">
         <span class="material-symbols-rounded detached-group-icon">open_in_new</span>
         <h2>{{ t('groupDetachedTitle') }}</h2>
         <p>{{ t('groupDetachedText') }}</p>
@@ -152,6 +165,38 @@ watch(() => ctx.layout, () => nextTick(updateSplitHints), { deep: true });
   text-align: center;
   background-color: var(--surface-color);
   border-radius: 16px;
+}
+
+.detached-group-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  text-align: center;
+  background-color: var(--surface-2);
+  border-radius: 16px;
+  color: var(--text-tertiary);
+}
+
+.empty-group-icon {
+  margin-bottom: 0.75rem;
+  font-size: 3rem;
+  color: var(--text-tertiary);
+}
+
+.detached-group-empty h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+  color: var(--text-color);
+}
+
+.detached-group-empty p {
+  max-width: 400px;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.6;
 }
 
 .detached-group-icon {

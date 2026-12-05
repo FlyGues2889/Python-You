@@ -8,11 +8,14 @@ const props = withDefaults(defineProps<{
   max?: number;
   /** 拖动结束低于该百分比时自动吸附到 0 / 100，交给父组件决定是否删除面板 */
   collapseThreshold?: number;
+  /** 折叠/展开时让分栏宽度平滑过渡；拖动过程中自动停用，避免跟手延迟 */
+  animated?: boolean;
 }>(), {
   orientation: 'horizontal',
   min: 0,
   max: 100,
   collapseThreshold: 6,
+  animated: false,
 });
 
 const emit = defineEmits<{
@@ -21,6 +24,7 @@ const emit = defineEmits<{
 }>();
 
 const rootRef = ref<HTMLElement | null>(null);
+const isDragging = ref(false);
 let dragState: { start: number; startValue: number; size: number; lastValue: number } | null = null;
 
 const clamp = (value: number) => Math.min(props.max, Math.max(props.min, value));
@@ -40,6 +44,7 @@ const onPointerDown = (e: PointerEvent) => {
     dragState = null;
     return;
   }
+  isDragging.value = true;
   try {
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   } catch {
@@ -62,6 +67,7 @@ const onPointerMove = (e: PointerEvent) => {
 
 const stopDrag = () => {
   dragState = null;
+  isDragging.value = false;
   window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerup', onPointerUp);
   window.removeEventListener('pointercancel', onPointerUp);
@@ -110,7 +116,7 @@ onBeforeUnmount(stopDrag);
 </script>
 
 <template>
-  <div ref="rootRef" class="resizable-pane" :class="`is-${orientation}`"
+  <div ref="rootRef" class="resizable-pane" :class="[`is-${orientation}`, { 'is-animated': animated, 'is-dragging': isDragging }]"
     :style="{ '--pane-value': `${value}%` }">
     <div class="pane-start">
       <slot name="start"></slot>
@@ -154,6 +160,10 @@ onBeforeUnmount(stopDrag);
 
 .pane-start {
   flex: 0 1 max(0px, calc(var(--pane-value) - 4px));
+}
+
+.resizable-pane.is-animated:not(.is-dragging) > .pane-start {
+  transition: flex-basis var(--motion-spatial-fast);
 }
 
 .pane-end {
@@ -210,6 +220,10 @@ onBeforeUnmount(stopDrag);
 
 @media (prefers-reduced-motion: reduce) {
   .handle-line {
+    transition: none;
+  }
+
+  .resizable-pane.is-animated:not(.is-dragging) > .pane-start {
     transition: none;
   }
 }
