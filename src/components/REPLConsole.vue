@@ -2,7 +2,8 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { ConsoleOutput, AppConfig } from '../types';
 import { nativePython } from '../utils/nativePython';
-import { paneScroller, watchPaneScroll } from '../utils/contentPane';
+import { pythonRunner } from '../utils/pythonRunner';
+import { paneScroller, watchPaneScroll, whenPaneScroller } from '../utils/contentPane';
 import { toDisplayLines, displayTextOf } from '../utils/consoleLines';
 import { semanticClassOf, isCollapsible, isImage } from '../utils/consoleView';
 import { useReplInput } from '../utils/replInput';
@@ -39,6 +40,9 @@ const replWelcome = computed(() => {
 const consoleContainerRef = ref<HTMLDivElement | null>(null);
 const replInputRef = ref<HTMLInputElement | null>(null);
 const promptRowRef = ref<HTMLDivElement | null>(null);
+
+// 点击 REPL 里的图表放大查看（null = 未打开）
+const previewImage = ref<string | null>(null);
 
 // 会话记录由 App 持有（props.logs），切换页面不丢失；应用重启后由 App 内存态自动清空
 const logs = computed<ConsoleOutput[]>(() => props.logs || []);
@@ -87,13 +91,14 @@ const emitReplLog = (type: ConsoleOutput['type'], text: string) => {
 // 显示行：同一行的多次到达合并成一行（未结束的行也照常显示，光标不在 REPL 提示行上）
 const displayLines = computed(() => toDisplayLines(logs.value));
 
-// 输入模型（历史、多行续行 FR-4.4、粘贴多行、回车执行）与输出终端共用
+// 输入模型（历史、多行续行 FR-4.4、粘贴多行、回车执行）与输出终端共用。
+// stateKey 让切到别的页面再回来时草稿、历史与未完成的语块仍在。
 const {
   input: inputCommand,
   isContinuation,
-  submit: handleExecute,
   handleEnter: handlePromptEnter,
   handleKeyDown,
+  handleInput,
   handlePaste,
 } = useReplInput({
   onLog: emitReplLog,
@@ -101,8 +106,40 @@ const {
     emit('add-log', out);
     emit('add-console-output', out);
   },
+  onClear: () => {
+    emit('clear-logs');
+    userScrolledAway.value = false;
+  },
   demoMode: () => props.config?.demoMode,
+  stateKey: 'repl',
 });
+
+const running = computed(() => pythonRunner.isRunning.value);
+const canStop = computed(() => running.value && pythonRunner.capabilities.value.interrupt !== 'none');
+
+const inputPlaceholder = computed(() => {
+  if (running.value) return t('replRunningPlaceholder');
+  if (isContinuation.value) return t('replContinuationPlaceholder');
+  return '';
+});
+
+const onPromptInput = () => {
+  handleInput();
+  ensurePromptVisible();
+};
+
+const stopRun = () => {
+  if (!canStop.value) return;
+  emitReplLog('system', t('replStopping'));
+  void pythonRunner.stop();
+};
+
+const jumpToLatest = () => {
+  userScrolledAway.value = false;
+  const sc = paneScroller(consoleContainerRef.value);
+  if (sc) sc.scrollTop = sc.scrollHeight;
+  replInputRef.value?.focus();
+};
 
 // 点击显示区空白处聚焦输入行；点击日志文本或存在选区时不打断选中
 const onBodyClick = (e: MouseEvent) => {
@@ -118,21 +155,27 @@ watch(() => logs.value.length, () => nextTick(scrollReplToBottom));
 // 滚动发生在 m3e-content-pane 的 shadow 内：直接监听 shadow 内滚动容器。
 // 挂载时 shadow 内元素尚未渲染完成，推迟一帧再注册。
 let stopWatchScroll: (() => void) | null = null;
+let stopInitialScroll: (() => void) | null = null;
 
 onMounted(() => {
-  requestAnimationFrame(() => {
+  // 重新进入页面时日志还在，先贴底再聚焦；否则会停在这段历史的顶部
+  stopInitialScroll = whenPaneScroller(consoleContainerRef.value, (sc) => {
     stopWatchScroll = watchPaneScroll(consoleContainerRef.value, onBodyScroll);
+    sc.scrollTop = sc.scrollHeight;
   });
   replInputRef.value?.focus();
 });
 
 onUnmounted(() => {
+  stopInitialScroll?.();
+  stopInitialScroll = null;
   stopWatchScroll?.();
   stopWatchScroll = null;
 });
 
 const clearLogs = () => {
   emit('clear-logs');
+  userScrolledAway.value = false;
 };
 </script>
 
@@ -143,10 +186,20 @@ const clearLogs = () => {
         <span class="material-symbols-rounded">terminal</span>
         <span>{{ t('replTitle') }}</span>
       </div>
-      <m3e-button variant="tonal" size="extra-small" :title="t('clearTerminalTooltip')" @click="clearLogs">
-        <span slot="icon" class="material-symbols-rounded">clear_all</span>
-        {{ t('clearTerminal') }}
-      </m3e-button>
+      <div class="repl-actions">
+        <span v-if="running" class="repl-running">
+          <span class="material-symbols-rounded repl-spinner">progress_activity</span>
+          {{ t('replRunning') }}
+        </span>
+        <m3e-button v-if="canStop" variant="filled" size="extra-small" :title="t('stopCode')" @click="stopRun">
+          <span slot="icon" class="material-symbols-rounded-fill">stop</span>
+          {{ t('stopCode') }}
+        </m3e-button>
+        <m3e-button variant="tonal" size="extra-small" :title="t('clearTerminalTooltip')" @click="clearLogs">
+          <span slot="icon" class="material-symbols-rounded">clear_all</span>
+          {{ t('clearTerminal') }}
+        </m3e-button>
+      </div>
     </div>
 
     <!-- 控制台主体卡片：存放终端显示区（圆角、外边距、surface 底色都在这一层） -->
@@ -169,18 +222,38 @@ const clearLogs = () => {
           </button>
           <pre v-if="!isImage(line.out)"
             v-show="!isCollapsible(line.out) || expandedLogs.has(line.out.id)">{{ displayTextOf(line) }}</pre>
-          <img v-else class="repl-img" :src="line.out.image" alt="matplotlib chart" />
+          <img v-else class="repl-img" :src="line.out.image" :title="t('chartPreviewTitle')" alt="matplotlib chart"
+            @click="previewImage = line.out.image ?? null" />
         </div>
 
         <div ref="promptRowRef" class="repl-inline-prompt">
           <span class="prompt-symbol">{{ isContinuation ? '...' : '&gt;&gt;&gt;' }}</span>
           <input ref="replInputRef" v-model="inputCommand" class="repl-inline-input" type="text"
-            :placeholder="logs.length === 0 ? t('replPlaceholder') : ''" autocomplete="off" autocapitalize="off"
-            spellcheck="false" @keydown.enter.prevent="handlePromptEnter" @keydown="handleKeyDown"
-            @focus="ensurePromptVisible" @input="ensurePromptVisible" @paste="handlePaste" />
+            :placeholder="inputPlaceholder" autocomplete="off" autocapitalize="off" spellcheck="false"
+            @keydown.enter.prevent="handlePromptEnter" @keydown="handleKeyDown" @focus="ensurePromptVisible"
+            @input="onPromptInput" @paste="handlePaste" />
         </div>
       </m3e-content-pane>
+
+      <button v-if="userScrolledAway" type="button" class="repl-jump-latest" :title="t('scrollToLatest')"
+        @click="jumpToLatest">
+        <span class="material-symbols-rounded">arrow_downward</span>
+      </button>
     </div>
+
+    <!-- 图表放大查看：与输出终端一致 -->
+    <m3e-dialog class="chart-preview-dialog" :open="!!previewImage" @cancel="previewImage = null"
+      @closed="previewImage = null">
+      <span slot="header" class="m3e-dialog-title-row">
+        <span class="m3e-dialog-title">{{ t('chartPreviewTitle') }}</span>
+      </span>
+      <div v-if="previewImage" class="chart-preview-stage">
+        <img class="chart-preview" :src="previewImage" alt="matplotlib chart" />
+      </div>
+      <div slot="actions" class="chart-preview-actions">
+        <m3e-button variant="filled" size="small" @click="previewImage = null">{{ t('closeTitle') }}</m3e-button>
+      </div>
+    </m3e-dialog>
   </div>
 </template>
 
@@ -193,8 +266,6 @@ const clearLogs = () => {
   /* 主体卡片外边距区域与标题栏同为 surface 色（与工作区背景一致） */
   background-color: var(--surface-color);
   transition: background-color var(--motion-effects), color var(--motion-effects);
-
-  font-weight: 600;
 }
 
 /* 主题背景/前景：index.css 的全局 .theme-* 规则负责主样式（!important 优先）；
@@ -262,6 +333,7 @@ const clearLogs = () => {
 
 /* 控制台主体卡片：surface 底色 + 圆角描边 + 外边距（外边距区域与标题栏同为容器 surface 底色） */
 .repl-console-main {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -270,6 +342,62 @@ const clearLogs = () => {
   border-radius: 12px;
   background-color: var(--surface-color);
   overflow: hidden;
+}
+
+.repl-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.repl-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.repl-spinner {
+  font-size: 1rem;
+  animation: repl-spin 1s linear infinite;
+}
+
+@keyframes repl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 滚离底部时出现的回底入口 */
+.repl-jump-latest {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border-color-muted);
+  border-radius: 50%;
+  background-color: var(--surface-variant);
+  color: var(--text-color);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
+  cursor: pointer;
+  transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
+}
+
+.repl-jump-latest:hover {
+  background-color: var(--secondary-container);
+  color: var(--secondary);
+}
+
+.repl-jump-latest .material-symbols-rounded {
+  font-size: 18px;
 }
 
 .repl-body {
@@ -401,6 +529,34 @@ const clearLogs = () => {
   margin: 4px 0;
   border-radius: 8px;
   background: #fff;
+  cursor: zoom-in;
+}
+
+.chart-preview-dialog {
+  --m3e-dialog-max-width: min(92vw, 1200px);
+  --m3e-dialog-min-width: min(92vw, 1200px);
+}
+
+.chart-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: min(70vh, 720px);
+}
+
+.chart-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.chart-preview-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* 行内输入提示行：位于输出区末尾，随内容一起滚动 */

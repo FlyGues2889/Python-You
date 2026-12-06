@@ -390,6 +390,37 @@ pub fn fs_rename(path: String, new_name: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn fs_move(path: String, target_dir: String) -> Result<String, String> {
+    let src = PathBuf::from(&path);
+    ensure_within_root(&src)?;
+    if !src.exists() {
+        return Err(format!("源路径不存在: {}", src.display()));
+    }
+    let dir = PathBuf::from(&target_dir);
+    ensure_within_root(&dir)?;
+    if !dir.is_dir() {
+        return Err(format!("目标不是文件夹: {}", dir.display()));
+    }
+    let name = src
+        .file_name()
+        .ok_or_else(|| format!("无法读取文件名: {}", src.display()))?;
+    let dst = dir.join(name);
+    if dst.exists() {
+        return Err(format!("目标已存在: {}", dst.display()));
+    }
+    // 文件夹不能移动到自身或自己的子目录里（Windows 上 fs::rename 也会失败，这里给出明确错误）
+    if src.is_dir() {
+        let src_canon = src.canonicalize().map_err(|e| e.to_string())?;
+        let dir_canon = dir.canonicalize().map_err(|e| e.to_string())?;
+        if dir_canon.starts_with(&src_canon) {
+            return Err("不能把文件夹移动到它自己或它的子目录里".to_string());
+        }
+    }
+    fs::rename(&src, &dst).map_err(|e| e.to_string())?;
+    Ok(dst.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 pub fn fs_delete(path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
     ensure_within_root(&p)?;

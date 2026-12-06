@@ -1,8 +1,12 @@
 // 交互终端与输出终端共用的输入模型：命令历史、多行续行（FR-4.4）、粘贴多行、回车执行。
 // 两者只有「提交后去哪」不同——交互终端总是当语句执行；输出终端在程序运行中把行喂给 stdin。
-import { computed, ref } from 'vue';
+//
+// 续行按真实 Python REPL 的语义：括号/三引号/反斜杠未闭合时继续，
+// 行尾冒号开启的语块要等一个空行才执行（否则教学里的 if/for/def 写不完）。
+import { computed, ref, type Ref } from 'vue';
 import type { ConsoleOutput } from '../types';
 import { pythonRunner } from './pythonRunner';
+import { t } from './i18n';
 
 export interface ReplInputOptions {
   /** 回显与续行提示写进各自的日志 */
@@ -11,106 +15,252 @@ export interface ReplInputOptions {
   onOutput: (out: ConsoleOutput) => void;
   /** 提交前拦截：返回 true 表示这一行已被接管（如喂给正在运行的程序），不再当语句执行 */
   onIntercept?: (line: string) => boolean;
+  /** Ctrl+L 清屏 */
+  onClear?: () => void;
   /** 演示模式（设置项），透传给执行引擎 */
   demoMode?: () => boolean | undefined;
+  /** 同一 key 的草稿、历史与续行缓冲在组件卸载后保留（切页回来不丢） */
+  stateKey?: string;
 }
 
-export const useReplInput = (opts: ReplInputOptions) => {
-  const input = ref('');
-  const history = ref<string[]>([]);
-  const historyIndex = ref(-1);
-  const pendingLines = ref<string[]>([]);
-  const isContinuation = computed(() => pendingLines.value.length > 0);
-  const prompt = computed(() => (isContinuation.value ? '...' : '>>>'));
+interface ReplInputState {
+  input: Ref<string>;
+  history: Ref<string[]>;
+  historyIndex: Ref<number>;
+  pendingLines: Ref<string[]>;
+  suiteOpen: Ref<boolean>;
+}
 
-  // 粗略判断语句是否需要续行：忽略引号内容，检查括号配平 + 最后一行行尾冒号
-  const isUnclosed = (text: string): boolean => {
-    let depth = 0;
-    let inStr: string | null = null;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (inStr) {
-        if (ch === '\\') i++;
-        else if (ch === inStr) inStr = null;
+const sharedStates = new Map<string, ReplInputState>();
+
+const createState = (): ReplInputState => ({
+  input: ref(''),
+  history: ref<string[]>([]),
+  historyIndex: ref(-1),
+  pendingLines: ref<string[]>([]),
+  suiteOpen: ref(false)
+});
+
+const stateFor = (key?: string): ReplInputState => {
+  if (!key) return createState();
+  const existing = sharedStates.get(key);
+  if (existing) return existing;
+  const created = createState();
+  sharedStates.set(key, created);
+  return created;
+};
+
+// 结论文本里未闭合的括号与三引号（跳过注释与普通字符串）
+const scanStructure = (text: string): { depth: number; tripleQuote: string | null } => {
+  let depth = 0;
+  let tripleQuote: string | null = null;
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (tripleQuote) {
+      if (text.startsWith(tripleQuote, i)) {
+        i += tripleQuote.length - 1;
+        tripleQuote = null;
+      }
+      continue;
+    }
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '#') {
+      const newline = text.indexOf('\n', i);
+      if (newline === -1) break;
+      i = newline;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const triple = ch.repeat(3);
+      if (text.startsWith(triple, i)) {
+        tripleQuote = triple;
+        i += 2;
         continue;
       }
-      if (ch === '"' || ch === "'") inStr = ch;
-      else if (ch === '(' || ch === '[' || ch === '{') depth++;
-      else if (ch === ')' || ch === ']' || ch === '}') depth--;
+      quote = ch;
+      continue;
     }
-    if (depth > 0) return true;
-    const lines = text.split('\n');
-    const last = lines[lines.length - 1].trimEnd();
-    return last.endsWith(':');
-  };
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') depth = Math.max(0, depth - 1);
+  }
+  return { depth, tripleQuote };
+};
+
+const endsWithBackslash = (text: string) => /\\\s*$/.test(text);
+
+// 行尾冒号开启语块（忽略行内注释；注释符在字符串里不算）
+export const opensSuite = (line: string) => {
+  let quote: string | null = null;
+  let code = line;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '#') {
+      code = line.slice(0, i);
+      break;
+    }
+  }
+  return code.trim().endsWith(':');
+};
+
+export const needsMoreInput = (text: string, suiteOpen: boolean) => {
+  const { depth, tripleQuote } = scanStructure(text);
+  return depth > 0 || !!tripleQuote || endsWithBackslash(text) || suiteOpen;
+};
+
+const hasTextSelection = (): boolean => {
+  const el = document.activeElement;
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    if ((el.selectionStart ?? 0) !== (el.selectionEnd ?? 0)) return true;
+  }
+  const sel = window.getSelection();
+  return !!sel && sel.rangeCount > 0 && !sel.isCollapsed;
+};
+
+export const useReplInput = (opts: ReplInputOptions) => {
+  const { input, history, historyIndex, pendingLines, suiteOpen } = stateFor(opts.stateKey);
+  const isContinuation = computed(() => pendingLines.value.length > 0);
+  const prompt = computed(() => (isContinuation.value ? '...' : '>>>'));
+  const running = computed(() => pythonRunner.isRunning.value);
 
   const remember = (line: string) => {
     history.value.push(line);
     historyIndex.value = history.value.length;
   };
 
-  const runStatement = async (statement: string) => {
-    await pythonRunner.runREPL(statement, opts.onOutput, opts.demoMode?.());
+  const resetPending = () => {
+    pendingLines.value = [];
+    suiteOpen.value = false;
+  };
+
+  const runStatement = async (statement: string, echo = true) => {
+    await pythonRunner.runREPL(statement, opts.onOutput, opts.demoMode?.(), { echo });
+  };
+
+  const executePending = async () => {
+    const full = pendingLines.value.join('\n');
+    resetPending();
+    input.value = '';
+    remember(full);
+    // 逐行输入时每行已经按 >>>/... 回显过，整段再回显一次会重复
+    await runStatement(full, false);
   };
 
   const submit = async () => {
     const cmd = input.value;
-    input.value = '';
-    if (!cmd.trim()) return;
+
+    // 程序在等 stdin（或其它接管方）：空行也要原样送进去，input() 允许空输入
     if (opts.onIntercept?.(cmd)) {
-      remember(cmd);
+      input.value = '';
+      if (cmd) remember(cmd);
       return;
     }
 
+    if (pendingLines.value.length === 0 && !cmd.trim()) {
+      input.value = '';
+      return;
+    }
+
+    // 并发闸门：运行中保留用户输入，不要把刚敲的命令清掉
+    if (pythonRunner.isRunning.value) {
+      opts.onLog('system', t('replBusyKeepInput'));
+      return;
+    }
+
+    if (pendingLines.value.length > 0) {
+      // 空行结束语块：与真实 REPL 一致
+      if (!cmd.trim()) {
+        await executePending();
+        return;
+      }
+      pendingLines.value.push(cmd);
+      input.value = '';
+      const full = pendingLines.value.join('\n');
+      opts.onLog('input', `... ${cmd}`);
+      if (needsMoreInput(full, suiteOpen.value)) return;
+      resetPending();
+      remember(full);
+      await runStatement(full, false);
+      return;
+    }
+
+    input.value = '';
     // 粘贴的多行代码：整体执行（不进入逐行续行状态；回显由 runREPL 统一处理）
     if (cmd.includes('\n')) {
-      const full = [...pendingLines.value, cmd].join('\n');
-      pendingLines.value = [];
-      remember(full);
-      await runStatement(full);
+      remember(cmd);
+      await runStatement(cmd);
       return;
     }
 
-    const trimmed = cmd.trim();
-    // 进入续行模式：首个未闭合语句
-    if (pendingLines.value.length === 0 && isUnclosed(trimmed)) {
-      pendingLines.value = [trimmed];
-      opts.onLog('input', `>>> ${trimmed}`);
+    suiteOpen.value = opensSuite(cmd);
+    if (suiteOpen.value || needsMoreInput(cmd, false)) {
+      pendingLines.value = [cmd];
+      opts.onLog('input', `>>> ${cmd}`);
       return;
     }
-    // 续行中：仍未闭合 → 继续累积
-    if (pendingLines.value.length > 0 && isUnclosed(trimmed)) {
-      pendingLines.value.push(trimmed);
-      opts.onLog('input', `... ${trimmed}`);
-      return;
-    }
-    // 续行闭合 / 普通单行：执行（回显由 runREPL 统一处理）
-    const full = pendingLines.value.length > 0 ? [...pendingLines.value, trimmed].join('\n') : trimmed;
-    pendingLines.value = [];
-    remember(full);
-    await runStatement(full);
+    remember(cmd);
+    await runStatement(cmd);
   };
 
   // 回车执行（输入法组合期间的回车用于选词，不执行）
   const handleEnter = (e: KeyboardEvent) => {
     if (e.isComposing) return;
-    submit();
+    void submit();
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing) return;
-    // Esc 取消续行模式（丢弃已输入的多行缓冲）
-    if (e.key === 'Escape' && pendingLines.value.length > 0) {
-      pendingLines.value = [];
+    const mod = e.ctrlKey && !e.altKey && !e.metaKey;
+
+    // Ctrl+C：有选区时让浏览器复制；否则中断运行 / 清掉当前输入
+    if (mod && (e.key === 'c' || e.key === 'C')) {
+      if (hasTextSelection()) return;
+      e.preventDefault();
+      input.value = '';
+      resetPending();
+      opts.onLog('input', '^C');
+      if (pythonRunner.isRunning.value && pythonRunner.capabilities.value.interrupt !== 'none') {
+        opts.onLog('system', t('replStopping'));
+        void pythonRunner.stop();
+      }
+      return;
+    }
+
+    if (mod && (e.key === 'l' || e.key === 'L')) {
+      e.preventDefault();
+      opts.onClear?.();
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (pendingLines.value.length > 0) resetPending();
+      else if (input.value) input.value = '';
+      else return;
       e.preventDefault();
       return;
     }
+
     if (e.key === 'ArrowUp') {
+      e.preventDefault();
       if (historyIndex.value > 0) {
         historyIndex.value--;
         input.value = history.value[historyIndex.value] || '';
       }
     } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
       if (historyIndex.value < history.value.length - 1) {
         historyIndex.value++;
         input.value = history.value[historyIndex.value] || '';
@@ -121,15 +271,30 @@ export const useReplInput = (opts: ReplInputOptions) => {
     }
   };
 
+  // 用户手输/编辑时退出历史浏览位置，避免下一次 ↑ 从旧位置继续
+  const handleInput = () => {
+    historyIndex.value = history.value.length;
+  };
+
   // 粘贴多行代码：input 元素会丢弃换行符，须拦截并手动置入（整体执行走 submit 的多行分支）
   const handlePaste = (e: ClipboardEvent) => {
     const pasted = e.clipboardData?.getData('text');
     if (pasted && pasted.includes('\n')) {
       e.preventDefault();
       input.value = pasted.replace(/\r\n/g, '\n');
-      submit();
+      void submit();
     }
   };
 
-  return { input, prompt, isContinuation, submit, handleEnter, handleKeyDown, handlePaste };
+  return {
+    input,
+    prompt,
+    isContinuation,
+    running,
+    submit,
+    handleEnter,
+    handleKeyDown,
+    handleInput,
+    handlePaste
+  };
 };

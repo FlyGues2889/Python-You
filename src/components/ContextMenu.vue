@@ -20,6 +20,8 @@ const props = defineProps<{
   tabGroupId?: string | null;
   formatDisabled?: boolean;
   pluginItems?: { id: string; title: string; icon?: string }[];
+  /** 网页端：隐藏依赖本机能力的菜单项（分离窗口、在资源管理器中显示） */
+  webMode?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -171,11 +173,13 @@ const handlePluginAction = (id: string) => {
 
       <!-- Tab Bar / Editor Group Context Menu -->
       <template v-else-if="type === 'tabbar' && tabGroupId">
-        <m3e-menu-item class="ctx-item" @click="handleAction('group-detach')">
-          <span slot="icon" class="material-symbols-rounded">open_in_new</span>
-          <span>{{ t('detachGroup') }}</span>
-        </m3e-menu-item>
-        <m3e-divider></m3e-divider>
+        <template v-if="!webMode">
+          <m3e-menu-item class="ctx-item" @click="handleAction('group-detach')">
+            <span slot="icon" class="material-symbols-rounded">open_in_new</span>
+            <span>{{ t('detachGroup') }}</span>
+          </m3e-menu-item>
+          <m3e-divider></m3e-divider>
+        </template>
         <m3e-menu-item class="ctx-item" @click="handleAction('group-split-horizontal')">
           <span slot="icon" class="material-symbols-rounded">splitscreen_right</span>
           <span>{{ t('splitEditorRight') }}</span>
@@ -206,12 +210,12 @@ const handlePluginAction = (id: string) => {
           <span slot="icon" class="material-symbols-rounded">splitscreen_right</span>
           <m3e-menu-trigger for="tabSplitMenu">{{ t('split') }}</m3e-menu-trigger>
         </m3e-menu-item>
-        <m3e-menu-item class="ctx-item" @click="handleAction('tab-detach')">
+        <m3e-menu-item v-if="!webMode" class="ctx-item" @click="handleAction('tab-detach')">
           <span slot="icon" class="material-symbols-rounded">open_in_new</span>
           <span>{{ t('detachGroup') }}</span>
         </m3e-menu-item>
-        <m3e-divider></m3e-divider>
-        <m3e-menu-item class="ctx-item" @click="handleAction('reveal-in-explorer')">
+        <m3e-divider v-if="!webMode"></m3e-divider>
+        <m3e-menu-item v-if="!webMode" class="ctx-item" @click="handleAction('reveal-in-explorer')">
           <span slot="icon" class="material-symbols-rounded">folder_open</span>
           <span>{{ t('openInExplorer') }}</span>
         </m3e-menu-item>
@@ -244,7 +248,7 @@ const handlePluginAction = (id: string) => {
             <span slot="icon" class="material-symbols-rounded">edit</span>
             <span>{{ t('rename') }}</span>
           </m3e-menu-item>
-          <m3e-menu-item class="ctx-item" @click="handleAction('reveal-in-explorer')">
+          <m3e-menu-item v-if="!webMode" class="ctx-item" @click="handleAction('reveal-in-explorer')">
             <span slot="icon" class="material-symbols-rounded">folder_open</span>
             <span>{{ t('openInExplorer') }}</span>
           </m3e-menu-item>

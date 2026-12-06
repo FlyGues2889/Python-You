@@ -6,12 +6,13 @@ import { safeStorage } from '../utils/storage';
 import { resolveCodeTheme } from '../utils/theme';
 import { uid } from '../utils/id';
 import { useI18n } from '../utils/i18n';
-import { closeWindow, maximizeWindow, minimizeWindow } from '../utils/tauriWindow';
+import { closeWindow, maximizeWindow, minimizeWindow, setWindowTitle } from '../utils/tauriWindow';
 import { nativeApi } from '../utils/native';
 import { onEditorWindowMessage, postEditorWindowMessage } from '../utils/editorWindowBus';
+import { diagnosticsCounts } from '../utils/diagnostics';
 
 // 独立窗口只承载一个编辑器组，内容与主窗口保持同步。
-const { t } = useI18n();
+const { t, tf } = useI18n();
 const params = new URLSearchParams(window.location.search);
 const groupId = params.get('detachedGroup') || '';
 const windowId = uid();
@@ -39,6 +40,9 @@ const activeTabId = ref<string | null>(null);
 const initialCursors = ref<Record<string, { line: number; col: number }>>({});
 const ready = ref(false);
 const connectionFailed = ref(false);
+const cursorLine = ref(1);
+const cursorCol = ref(1);
+const cursorText = computed(() => tf('cursorPositionText', { line: cursorLine.value, col: cursorCol.value }));
 
 const codeTheme = computed(() => resolveCodeTheme(config.value.codeTheme, config.value.themeMode));
 const activeTabName = computed(
@@ -47,13 +51,12 @@ const activeTabName = computed(
 const activeTab = computed(
   () => tabs.value.find((tab) => tab.id === activeTabId.value) || null,
 );
-const windowTitle = computed(() =>
-  activeTabName.value ? `Python You — ${activeTabName.value}` : 'Python You',
-);
+const windowTitle = computed(() => activeTabName.value || 'Python You');
 
 watch(windowTitle, (value) => {
   document.title = value;
-});
+  void setWindowTitle(value);
+}, { immediate: true });
 
 const applyTheme = () => {
   const root = document.documentElement;
@@ -196,6 +199,8 @@ const saveTab = (tabId: string) => {
 };
 
 const cursorChange = (payload: { path: string; line: number; col: number }) => {
+  cursorLine.value = payload.line;
+  cursorCol.value = payload.col;
   void postEditorWindowMessage({
     type: 'detached:cursor',
     source: windowId,
@@ -228,7 +233,6 @@ const onBeforeUnload = () => {
 
 onMounted(async () => {
   loadConfig();
-  document.title = windowTitle.value;
   unlisten = await onEditorWindowMessage(handleMessage);
   window.addEventListener('beforeunload', onBeforeUnload);
   await requestSnapshot();
@@ -248,14 +252,15 @@ onBeforeUnmount(() => {
     <div class="detached-titlebar" data-tauri-drag-region>
       <div class="detached-brand" data-tauri-drag-region>
         <span class="material-symbols-rounded detached-brand-icon">open_in_new</span>
-        <span class="detached-brand-title">{{ t('detachedWindowTitle') }}</span>
-        <span v-if="activeTabName" class="detached-brand-file">{{ activeTabName }}</span>
+        <span class="detached-brand-title">{{ activeTabName || t('detachedWindowTitle') }}</span>
       </div>
       <div class="detached-actions">
         <m3e-icon-button v-if="activeTab?.isDirty" size="extra-small" :title="t('save')" @click="saveTab(activeTab.id)">
           <span class="material-symbols-rounded">save</span>
         </m3e-icon-button>
-        <m3e-button variant="text" size="extra-small" @click="reattach">{{ t('reattachGroup') }}</m3e-button>
+        <m3e-icon-button variant="tonal" size="extra-small" width="wide" @click="reattach">
+          <span class="material-symbols-rounded">tab_close</span>
+        </m3e-icon-button>
         <m3e-icon-button size="extra-small" :title="t('minimize')" @click="minimizeWindow">
           <span class="material-symbols-rounded">minimize</span>
         </m3e-icon-button>
@@ -303,6 +308,21 @@ onBeforeUnmount(() => {
         />
       </m3e-content-pane>
     </div>
+
+    <!-- 独立窗口底栏：只放诊断计数和行列号 -->
+    <footer v-if="ready" class="detached-statusbar">
+      <div class="detached-status-left">
+        <span class="detached-check detached-check-error" :class="{ 'is-zero': diagnosticsCounts.errors === 0 }"
+          :title="`代码检查：${diagnosticsCounts.errors} 个错误`">
+          <span class="material-symbols-rounded">error</span>{{ diagnosticsCounts.errors }}
+        </span>
+        <span class="detached-check detached-check-warning" :class="{ 'is-zero': diagnosticsCounts.warnings === 0 }"
+          :title="`代码检查：${diagnosticsCounts.warnings} 个警告`">
+          <span class="material-symbols-rounded">warning</span>{{ diagnosticsCounts.warnings }}
+        </span>
+      </div>
+      <span class="detached-cursor">{{ cursorText }}</span>
+    </footer>
   </div>
 </template>
 
@@ -324,7 +344,6 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 0 8px 0 16px;
-  background-color: var(--surface-container);
   user-select: none;
 }
 
@@ -343,15 +362,10 @@ onBeforeUnmount(() => {
 .detached-brand-title {
   font-size: 0.875rem;
   font-weight: 600;
-}
-
-.detached-brand-file {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-tertiary);
-  font-size: 0.8125rem;
 }
 
 .detached-actions {
@@ -411,6 +425,54 @@ onBeforeUnmount(() => {
 .detached-status-icon {
   font-size: 20px;
   animation: detached-spin 1.4s linear infinite;
+}
+
+/* 独立窗口底栏：只保留诊断计数和行列号 */
+.detached-statusbar {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 10px;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  user-select: none;
+  margin:0 0.5rem;
+}
+
+.detached-status-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.detached-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: inherit;
+  white-space: nowrap;
+}
+
+.detached-check .material-symbols-rounded {
+  font-size: 15px;
+}
+
+.detached-check-error:not(.is-zero) {
+  color: var(--error);
+}
+
+.detached-check-warning:not(.is-zero) {
+  color: var(--tertiary);
+}
+
+.detached-cursor {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  color: var(--text-tertiary);
+  white-space: nowrap;
 }
 
 @keyframes detached-spin {

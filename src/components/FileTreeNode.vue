@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { FSItem } from '../types';
 import { useI18n } from '../utils/i18n';
-import { nativeApi } from '../utils/native';
 import { vAutofocus, isOverlayCloseBlur, focusInlineInput } from '../utils/inlineEdit';
-import MD3IconButton from './selfComponents/iconButton.vue';
 
 const props = defineProps<{
   item: FSItem;
@@ -12,6 +10,8 @@ const props = defineProps<{
   editingItemId?: string | null;
   creatingParentId?: string | null;
   creatingIsFolder?: boolean;
+  dropTargetId?: string | null;
+  draggingItemId?: string | null;
 }>();
 
 const { t } = useI18n();
@@ -26,15 +26,9 @@ const emit = defineEmits<{
   (e: 'confirm-rename', item: FSItem, newName: string): void;
   (e: 'cancel-inline'): void;
   (e: 'delete-item', item: FSItem): void;
-  (e: 'run-file', item: FSItem): void;
-  (e: 'download-file', item: FSItem): void;
   (e: 'contextmenu-item', event: MouseEvent, item: FSItem): void;
 }>();
 
-const isHovered = ref(false);
-const childrenRef = ref<HTMLElement | null>(null);
-// 导出到本地依赖浏览器下载；桌面端已有原生保存路径，入口不展示
-const isBrowserMode = computed(() => !nativeApi.available());
 const editingName = ref(props.item.name);
 const newChildName = ref('');
 
@@ -81,11 +75,6 @@ const onFolderOpening = () => {
 
 const onFolderClosing = () => {
   if (props.item.isOpen !== false) emit('toggle-folder', props.item);
-};
-
-// 悬停只针对文件夹自己的表头：指针进入子项区域时隐藏父级操作按钮
-const onItemMouseOver = (e: MouseEvent) => {
-  isHovered.value = !childrenRef.value?.contains(e.target as Node);
 };
 
 const saveRename = () => {
@@ -139,11 +128,11 @@ const cancelInline = () => {
   <m3e-expandable-list-item
     v-if="item.isFolder"
     class="tree-item tree-folder-item"
+    :class="{ 'is-drop-target': dropTargetId === item.id, 'is-fs-dragging': draggingItemId === item.id }"
+    :data-fs-item-id="item.id"
     :open="item.isOpen"
     @opening="onFolderOpening"
     @closing="onFolderClosing"
-    @mouseover="onItemMouseOver"
-    @mouseleave="isHovered = false"
     @contextmenu.prevent.stop="e => emit('contextmenu-item', e, item)"
   >
     <span slot="leading" class="material-symbols-rounded-fill">{{ item.isOpen ? 'folder_open' : 'folder' }}</span>
@@ -163,21 +152,8 @@ const cancelInline = () => {
     />
     <span v-else class="node-name" :title="item.path">{{ item.name }}</span>
 
-    <!-- Action Buttons on Hover -->
-    <div v-if="isHovered && editingItemId !== item.id" class="node-actions" @click.stop
-      @mousedown.stop @pointerdown.stop>
-      <MD3IconButton variant="standard" size="SM" icon="note_add" :title="t('newFileTooltip')"
-        @click="emit('start-create-file', item.id)" />
-      <MD3IconButton variant="standard" size="SM" icon="create_new_folder" :title="t('newFolderTooltip')"
-        @click="emit('start-create-folder', item.id)" />
-      <MD3IconButton variant="standard" size="SM" icon="edit" :title="t('rename')"
-        @click="emit('start-rename', item)" />
-      <MD3IconButton variant="standard" size="SM" icon="delete" color="error" :title="t('delete')"
-        @click="emit('delete-item', item)" />
-    </div>
-
     <!-- Recursive Children for Folders -->
-    <div ref="childrenRef" slot="items" class="tree-children">
+    <div slot="items" class="tree-children">
       <!-- Inline Create Row inside this folder -->
       <m3e-list-item v-if="creatingParentId === item.id" class="tree-inline-create">
         <span slot="leading" class="material-symbols-rounded"
@@ -205,6 +181,8 @@ const cancelInline = () => {
         :editing-item-id="editingItemId"
         :creating-parent-id="creatingParentId"
         :creating-is-folder="creatingIsFolder"
+        :drop-target-id="dropTargetId"
+        :dragging-item-id="draggingItemId"
         @select-file="f => emit('select-file', f)"
         @toggle-folder="f => emit('toggle-folder', f)"
         @start-create-file="p => emit('start-create-file', p)"
@@ -214,21 +192,18 @@ const cancelInline = () => {
         @confirm-rename="(f, n) => emit('confirm-rename', f, n)"
         @cancel-inline="emit('cancel-inline')"
         @delete-item="f => emit('delete-item', f)"
-        @run-file="f => emit('run-file', f)"
-        @download-file="f => emit('download-file', f)"
         @contextmenu-item="(e, f) => emit('contextmenu-item', e, f)"
       />
     </div>
   </m3e-expandable-list-item>
 
-  <!-- File：动作列表项；操作按钮悬浮覆盖在行尾，不挤压文件名 -->
+  <!-- File：动作列表项 -->
   <m3e-list-action
     v-else
     class="tree-item tree-file-item"
-    :class="{ 'is-active': activeFileId === item.id }"
+    :class="{ 'is-active': activeFileId === item.id, 'is-fs-dragging': draggingItemId === item.id }"
+    :data-fs-item-id="item.id"
     @click="handleClick"
-    @mouseover="onItemMouseOver"
-    @mouseleave="isHovered = false"
     @contextmenu.prevent.stop="e => emit('contextmenu-item', e, item)"
   >
     <span slot="leading"
@@ -248,18 +223,6 @@ const cancelInline = () => {
       @keydown.stop
     />
     <span v-else class="node-name" :title="item.path">{{ item.name }}</span>
-
-    <div v-if="isHovered && editingItemId !== item.id" class="node-actions node-actions--file"
-      @click.stop @mousedown.stop @pointerdown.stop>
-      <MD3IconButton v-if="item.name.endsWith('.py')" variant="standard" size="SM" icon="play_arrow"
-        color="primary" :title="t('runScriptTooltip')" @click="emit('run-file', item)" />
-      <MD3IconButton variant="standard" size="SM" icon="edit" :title="t('rename')"
-        @click="emit('start-rename', item)" />
-      <MD3IconButton v-if="isBrowserMode" variant="standard" size="SM" icon="download"
-        :title="t('downloadExport')" @click="emit('download-file', item)" />
-      <MD3IconButton variant="standard" size="SM" icon="delete" color="error" :title="t('delete')"
-        @click="emit('delete-item', item)" />
-    </div>
   </m3e-list-action>
 </template>
 
@@ -308,6 +271,19 @@ const cancelInline = () => {
   overflow: hidden;
 }
 
+.tree-item.is-fs-dragging {
+  opacity: 0.45;
+}
+
+.tree-item.is-drop-target {
+  --m3e-list-item-container-color: var(--primary-container);
+  --m3e-list-item-label-text-color: var(--on-primary-container);
+  --m3e-list-item-leading-color: var(--primary);
+  --m3e-list-item-container-shape: 12px;
+  --m3e-list-item-hover-container-shape: 12px;
+  --m3e-list-item-focus-container-shape: 12px;
+}
+
 .node-inline-input {
   width: 100%;
   min-width: 0;
@@ -341,23 +317,5 @@ const cancelInline = () => {
 .tree-item [slot="leading"].material-symbols-rounded,
 .tree-item [slot="leading"].material-symbols-rounded-fill {
   color: var(--m3e-list-item-leading-color, currentColor);
-}
-
-.node-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  background-color: var(--bg-color);
-  padding: 2px 4px;
-  border-radius: 9999px;
-  position: absolute;
-  right: 30px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 2;
-}
-
-.node-actions--file {
-  right: 6px;
 }
 </style>

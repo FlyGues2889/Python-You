@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, onBeforeUnmount, onMounted } from 'vue';
+import { ref, computed, onBeforeUnmount, onMounted, reactive } from 'vue';
 import { FSItem } from '../types';
 import FileTreeNode from './FileTreeNode.vue';
 import { useI18n } from '../utils/i18n';
@@ -20,8 +20,8 @@ const emit = defineEmits<{
   (e: 'create-folder', parentId: string | null, name: string): void;
   (e: 'rename-item', item: FSItem, newName: string): void;
   (e: 'delete-item', item: FSItem): void;
-  (e: 'run-file', item: FSItem): void;
-  (e: 'download-file', item: FSItem): void;
+  (e: 'move-item', item: FSItem, targetFolderId: string | null): void;
+  (e: 'refresh-workspace'): void;
   (e: 'contextmenu-filetree', event: MouseEvent, item: FSItem | null): void;
   (e: 'show-toast', msg: string): void;
 }>();
@@ -32,6 +32,173 @@ const listRef = ref<HTMLElement | null>(null);
 
 useScrollbarWidthVar(listRef, '--tree-scrollbar-width');
 
+// ---- 文件树拖拽移动：把文件/文件夹拖到目标文件夹（或根目录） ----
+type FsPress = { itemId: string; startX: number; startY: number; dragging: boolean };
+
+const fsDrag = reactive({
+  active: false,
+  item: null as FSItem | null,
+  x: 0,
+  y: 0,
+  overRoot: false,
+});
+const dropTargetId = ref<string | null>(null);
+const dropLine = ref<{ left: number; top: number; width: number } | null>(null);
+const suppressClick = ref(false);
+let fsPress: FsPress | null = null;
+let suppressClickTimer: ReturnType<typeof setTimeout> | null = null;
+
+// 拖动热点：每次 pointermove 都要按 id 找节点，用扁平索引避免递归扫描整棵树
+const itemMap = computed(() => {
+  const map = new Map<string, FSItem>();
+  const walk = (items: FSItem[]) => {
+    for (const item of items) {
+      map.set(item.id, item);
+      if (item.children) walk(item.children);
+    }
+  };
+  walk(props.workspaceItems);
+  return map;
+});
+
+const isDescendantOf = (item: FSItem, id: string): boolean => {
+  if (!item.children) return false;
+  return item.children.some((child) => child.id === id || isDescendantOf(child, id));
+};
+
+const clearDragListeners = () => {
+  window.removeEventListener('pointermove', onDragPointerMove);
+  window.removeEventListener('pointerup', onDragPointerUp);
+  window.removeEventListener('pointercancel', onDragPointerCancel);
+};
+
+const resetFsDrag = () => {
+  fsPress = null;
+  clearDragListeners();
+  document.body.classList.remove('is-fs-dragging');
+  fsDrag.active = false;
+  fsDrag.item = null;
+  fsDrag.x = 0;
+  fsDrag.y = 0;
+  fsDrag.overRoot = false;
+  dropTargetId.value = null;
+  dropLine.value = null;
+};
+
+const syncDropTarget = (x: number, y: number) => {
+  fsDrag.x = x;
+  fsDrag.y = y;
+  const dragItem = fsDrag.item;
+  const list = listRef.value;
+  if (!dragItem || !list) {
+    dropTargetId.value = null;
+    dropLine.value = null;
+    fsDrag.overRoot = false;
+    return;
+  }
+  const el = document.elementFromPoint(x, y) as HTMLElement | null;
+  if (!el || !list.contains(el)) {
+    dropTargetId.value = null;
+    dropLine.value = null;
+    fsDrag.overRoot = false;
+    return;
+  }
+  const row = el.closest('[data-fs-item-id]') as HTMLElement | null;
+  if (row) {
+    const target = itemMap.value.get(row.dataset.fsItemId || '') || null;
+    const valid = !!target
+      && target.isFolder
+      && target.id !== dragItem.id
+      && dragItem.parentId !== target.id
+      && !(dragItem.isFolder && isDescendantOf(dragItem, target.id));
+    dropTargetId.value = valid ? target!.id : null;
+    fsDrag.overRoot = false;
+    if (valid) {
+      // 指示线落在目标文件夹的子级缩进处，线的高度/缩进直接告诉用户文件将进入哪一层
+      const listRect = list.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      dropLine.value = {
+        left: rowRect.left - listRect.left + list.scrollLeft + 24,
+        top: rowRect.top - listRect.top + list.scrollTop + 32,
+        width: Math.max(0, rowRect.width - 24 - 12),
+      };
+    } else {
+      dropLine.value = null;
+    }
+    return;
+  }
+  // 空白区域 = 工作区根目录；已在根目录的项不显示根落点
+  dropTargetId.value = null;
+  dropLine.value = null;
+  fsDrag.overRoot = dragItem.parentId !== null;
+};
+
+const onDragPointerMove = (e: PointerEvent) => {
+  if (!fsPress) return;
+  if (!fsPress.dragging) {
+    if (Math.hypot(e.clientX - fsPress.startX, e.clientY - fsPress.startY) < 5) return;
+    const item = itemMap.value.get(fsPress.itemId);
+    if (!item) {
+      resetFsDrag();
+      return;
+    }
+    fsPress.dragging = true;
+    fsDrag.active = true;
+    fsDrag.item = item;
+    document.body.classList.add('is-fs-dragging');
+  }
+  e.preventDefault();
+  syncDropTarget(e.clientX, e.clientY);
+};
+
+const onDragPointerUp = () => {
+  const press = fsPress;
+  const item = fsDrag.item;
+  const targetId = dropTargetId.value;
+  const toRoot = fsDrag.overRoot;
+  const wasDragging = !!press?.dragging;
+  resetFsDrag();
+  if (!wasDragging || !item) return;
+  // 拖动结束后浏览器还会补一个 click；拦掉它，避免顺手切换选中/展开状态
+  suppressClick.value = true;
+  if (suppressClickTimer) clearTimeout(suppressClickTimer);
+  suppressClickTimer = setTimeout(() => {
+    suppressClick.value = false;
+    suppressClickTimer = null;
+  }, 0);
+  if (targetId) emit('move-item', item, targetId);
+  else if (toRoot) emit('move-item', item, null);
+};
+
+const onDragPointerCancel = () => resetFsDrag();
+
+const onDragKeyDown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && fsPress) {
+    e.preventDefault();
+    resetFsDrag();
+  }
+};
+
+const onListPointerDown = (e: PointerEvent) => {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement | null;
+  if (!target) return;
+  if (target.closest('.node-actions, input, button, .node-inline-input')) return;
+  const row = target.closest('[data-fs-item-id]') as HTMLElement | null;
+  const itemId = row?.dataset.fsItemId || '';
+  if (!itemId || !itemMap.value.has(itemId)) return;
+  fsPress = { itemId, startX: e.clientX, startY: e.clientY, dragging: false };
+  window.addEventListener('pointermove', onDragPointerMove);
+  window.addEventListener('pointerup', onDragPointerUp);
+  window.addEventListener('pointercancel', onDragPointerCancel);
+};
+
+const onListClickCapture = (e: MouseEvent) => {
+  if (!suppressClick.value) return;
+  e.preventDefault();
+  e.stopPropagation();
+  suppressClick.value = false;
+};
 
 // 原生本地工作区时，标题显示根目录名
 const rootName = computed(() => {
@@ -180,8 +347,17 @@ const onDocumentPointerDown = (e: PointerEvent) => {
   }
 };
 
-onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown, true));
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true));
+onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown, true);
+  window.addEventListener('keydown', onDragKeyDown);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+  window.removeEventListener('keydown', onDragKeyDown);
+  resetFsDrag();
+  if (suppressClickTimer) clearTimeout(suppressClickTimer);
+  document.body.classList.remove('is-fs-dragging');
+});
 
 // 供父组件（App 的右键菜单“重命名”）触发内联重命名输入
 defineExpose({ startRename, startCreateFile, startCreateFolder });
@@ -216,6 +392,10 @@ const filteredItems = computed(() => {
       <m3e-list-item class="tree-header-item">
         <span slot="overline" class="tree-root-overline">{{ t('explorerLabel') }}</span>
         <span class="tree-root-name">{{ rootName || t('workspace') }}</span>
+        <m3e-icon-button slot="trailing" class="tree-refresh-btn" size="extra-small"
+          :title="t('refreshWorkspace')" @click="emit('refresh-workspace')">
+          <span class="material-symbols-rounded">refresh</span>
+        </m3e-icon-button>
       </m3e-list-item>
 
       <!-- Quick Filter Search Input -->
@@ -227,7 +407,9 @@ const filteredItems = computed(() => {
       </div>
 
       <!-- File Tree Node List -->
-      <div ref="listRef" class="tree-node-list" @contextmenu.prevent="(e: MouseEvent) => emit('contextmenu-filetree', e, null)">
+      <div ref="listRef" class="tree-node-list" :class="{ 'is-drop-root': fsDrag.overRoot }"
+        @pointerdown="onListPointerDown" @click.capture="onListClickCapture"
+        @contextmenu.prevent="(e: MouseEvent) => emit('contextmenu-filetree', e, null)">
         <m3e-action-list class="tree-action-list">
           <!-- Inline Create Row at Root Level -->
           <m3e-list-item v-if="creatingState && creatingState.parentId === null" class="tree-inline-create">
@@ -249,17 +431,29 @@ const filteredItems = computed(() => {
             :editing-item-id="editingItemId"
             :creating-parent-id="creatingState ? creatingState.parentId : null"
             :creating-is-folder="creatingState ? creatingState.isFolder : false"
+            :drop-target-id="dropTargetId"
+            :dragging-item-id="fsDrag.active ? fsDrag.item?.id || null : null"
             @select-file="f => emit('select-file', f)" @toggle-folder="f => emit('toggle-folder', f)"
             @start-create-file="p => startCreateFile(p)" @start-create-folder="p => startCreateFolder(p)"
             @start-rename="f => startRename(f)" @confirm-create="(p, n, isF) => handleConfirmCreate(p, n, isF)"
             @confirm-rename="(f, n) => handleConfirmRename(f, n)" @cancel-inline="cancelInline"
-            @delete-item="f => emit('delete-item', f)" @run-file="f => emit('run-file', f)"
-            @download-file="f => emit('download-file', f)"
+            @delete-item="f => emit('delete-item', f)"
             @contextmenu-item="(e, f) => emit('contextmenu-filetree', e, f)" />
         </m3e-action-list>
+
+        <div v-if="dropLine" class="tree-drop-line" aria-hidden="true"
+          :style="{ left: `${dropLine.left}px`, top: `${dropLine.top}px`, width: `${dropLine.width}px` }"></div>
       </div>
 
     </div>
+
+    <Teleport to="body">
+      <div v-if="fsDrag.active && fsDrag.item" class="fs-drag-ghost"
+        :style="{ left: `${fsDrag.x + 14}px`, top: `${fsDrag.y + 14}px` }">
+        <span class="material-symbols-rounded">{{ fsDrag.item.isFolder ? 'folder' : 'description' }}</span>
+        <span class="fs-drag-ghost-name">{{ fsDrag.item.name }}</span>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -297,6 +491,7 @@ const filteredItems = computed(() => {
 }
 
 .tree-node-list {
+  position: relative;
   flex: 1;
   min-height: 0;
   /* 始终显示滚动条：避免列表高度变化时行宽/右边距跟着跳。
@@ -308,6 +503,79 @@ const filteredItems = computed(() => {
   scrollbar-color: color-mix(in srgb, var(--outline) 40%, transparent) transparent;
   padding: 4px 12px;
   padding-right: max(0px, calc(12px - var(--tree-scrollbar-width, 0px)));
+}
+
+/* 拖拽落点指示线：左端缩进到目标文件夹的子级，和 tab 区的插入线同风格 */
+.tree-drop-line {
+  position: absolute;
+  z-index: 6;
+  height: 2px;
+  border-radius: 9999px;
+  background-color: var(--secondary);
+  pointer-events: none;
+  transform-origin: left center;
+  animation: tree-drop-line-in var(--motion-effects-fast) both;
+}
+
+.tree-drop-line::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--secondary);
+  transform: translate(-50%, -50%);
+}
+
+@keyframes tree-drop-line-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.tree-node-list.is-drop-root {
+  background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+  border-radius: 12px;
+}
+
+.fs-drag-ghost {
+  position: fixed;
+  z-index: 30000;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background-color: var(--surface-container-high, var(--surface-variant));
+  color: var(--on-surface, var(--text-color));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  font-size: 0.8125rem;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.fs-drag-ghost .material-symbols-rounded {
+  font-size: 18px;
+  flex: none;
+}
+
+.fs-drag-ghost-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:global(body.is-fs-dragging) {
+  cursor: grabbing;
 }
 
 /* M3E 动作列表 */
@@ -380,6 +648,10 @@ const filteredItems = computed(() => {
   overflow: hidden;
   --md-sys-density-scale: -2;
   --m3e-list-item-container-color: var(--surface-color);
+}
+
+.tree-refresh-btn {
+  flex: none;
 }
 
 .tree-root-name {

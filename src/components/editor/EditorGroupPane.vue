@@ -36,12 +36,21 @@ const isSoleDetachedEmpty = computed(() => {
   );
 });
 
+let registeredGroupId: string | null = null;
 const register = (instance: any) => {
-  if (instance) ctx.actions.registerEditor(props.group.id, instance);
+  // 同一个 EditorGroupPane 可能被复用给不同的 group：group 变化时要把旧 key 摘掉
+  if (registeredGroupId && registeredGroupId !== props.group.id) {
+    ctx.actions.unregisterEditor(registeredGroupId);
+    registeredGroupId = null;
+  }
+  if (instance) {
+    ctx.actions.registerEditor(props.group.id, instance);
+    registeredGroupId = props.group.id;
+  }
 };
 
-watch(editorRef, (instance) => register(instance), { immediate: true });
-onBeforeUnmount(() => ctx.actions.unregisterEditor(props.group.id));
+watch([editorRef, () => props.group.id], ([instance]) => register(instance), { immediate: true });
+onBeforeUnmount(() => ctx.actions.unregisterEditor(registeredGroupId || props.group.id));
 
 const activate = () => {
   if (!isActive.value) ctx.actions.setActiveGroup(props.group.id);
@@ -91,7 +100,7 @@ watch(() => ctx.layout, () => nextTick(updateSplitHints), { deep: true });
         <span class="material-symbols-rounded detached-group-icon">open_in_new</span>
         <h2>{{ t('groupDetachedTitle') }}</h2>
         <p>{{ t('groupDetachedText') }}</p>
-        <m3e-button variant="text" size="small" @click="ctx.actions.reattachGroup(group.id)">
+        <m3e-button variant="tonal" size="small" @click="ctx.actions.reattachGroup(group.id)">
           {{ t('reattachGroup') }}
         </m3e-button>
       </div>

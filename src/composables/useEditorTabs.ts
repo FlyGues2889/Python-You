@@ -8,6 +8,7 @@ import type { EditorTab, FSItem } from '../types';
 import { absPath, nativeApi } from '../utils/native';
 import { safeStorage } from '../utils/storage';
 import { t } from '../utils/i18n';
+import { clearDiagnostics } from '../utils/diagnostics';
 
 const SESSION_KEY = 'python_you_session';
 
@@ -542,6 +543,7 @@ export function useEditorTabs(deps: EditorTabsDeps) {
       const stillOpen = groups.value.some((g) => g.tabIds.includes(tabId));
       if (!stillOpen) {
         openTabs.value = openTabs.value.filter((t) => t.id !== tabId);
+        clearDiagnostics(tabId);
       }
       if (activeGroupId.value === groupId) {
         const group = groups.value.find((g) => g.id === groupId);
@@ -560,6 +562,7 @@ export function useEditorTabs(deps: EditorTabsDeps) {
       if (!fallbackTabId && group.activeTabId) fallbackTabId = group.activeTabId;
     }
     openTabs.value = openTabs.value.filter((t) => t.id !== tabId);
+    clearDiagnostics(tabId);
     if (activeEditorTabId.value === tabId) {
       activeEditorTabId.value = fallbackTabId;
     }
@@ -830,6 +833,7 @@ export function useEditorTabs(deps: EditorTabsDeps) {
       if (group.activeTabId === tab.id) pickGroupActiveTab(group, index);
     }
     openTabs.value = openTabs.value.filter((t) => t.id !== tab.id);
+    clearDiagnostics(tab.id);
     if (activeEditorTabId.value === tab.id) {
       activeEditorTabId.value = activeGroup.value?.activeTabId ?? null;
     }
@@ -839,6 +843,7 @@ export function useEditorTabs(deps: EditorTabsDeps) {
   /** 清空全部标签（切换工作区时），活动标签与组布局同步重置 */
   const resetTabs = () => {
     openTabs.value = [];
+    clearDiagnostics();
     activeEditorTabId.value = null;
     groups.value = [{ id: 'group-1', tabIds: [], activeTabId: null }];
     layout.value = { type: 'leaf', groupId: 'group-1' };

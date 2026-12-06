@@ -21,12 +21,8 @@ const group = computed(() =>
     :orientation="node.orientation" :value="node.ratio" :min="0" :max="100"
     @update:value="(value: number) => ctx.actions.setRatio(node.id, value)"
     @collapse="(side: 'start' | 'end') => ctx.actions.collapseSplit(node.id, side)">
-    <template #start>
-      <EditorLayoutNode :node="node.first" />
-    </template>
-    <template #end>
-      <EditorLayoutNode :node="node.second" />
-    </template>
+    <EditorLayoutNode :node="node.first" />
+    <EditorLayoutNode :node="node.second" />
   </ResizablePane>
   <div v-else class="editor-layout-leaf">
     <EditorGroupPane v-if="group" :group="group" />
