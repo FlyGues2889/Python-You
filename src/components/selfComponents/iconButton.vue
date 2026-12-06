@@ -71,7 +71,7 @@ const handleClick = (e: MouseEvent) => {
   border-radius: 50%;
   margin: 2px;
   transition:
-    background-color 0.18s cubic-bezier(0.2, 0, 0, 1),
+    background-color var(--motion-effects-fast),
     color var(--motion-effects-fast),
     border-color var(--motion-effects-fast),
     box-shadow var(--motion-effects-fast);

@@ -357,7 +357,7 @@ const handleUninstall = async (pkgName: string) => {
           @click="handleRefreshPackages">
           <span class="material-symbols-rounded">refresh</span>
         </m3e-icon-button>
-        <m3e-icon-button class="pkg-icon-btn" size="extra-small" :title="t('importPkgTooltip')"
+        <m3e-icon-button v-if="nativeApi.available()" class="pkg-icon-btn" size="extra-small" :title="t('importPkgTooltip')"
           @click="handleImportPackage">
           <span class="material-symbols-rounded">upload_file</span>
         </m3e-icon-button>

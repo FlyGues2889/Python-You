@@ -14,6 +14,7 @@ export class WorkspaceWatcher {
   private timer: ReturnType<typeof setInterval> | null = null;
   private snapshot = new Map<string, WorkspaceEntry>();
   private ticking = false;
+  private primed = false;
   private onChange: (change: WorkspaceChange) => void;
 
   constructor(onChange: (change: WorkspaceChange) => void) {
@@ -25,7 +26,18 @@ export class WorkspaceWatcher {
     try {
       const entries = await nativeApi.scanWorkspace();
       this.snapshot = new Map(entries.map((entry) => [entry.path, entry]));
+      this.primed = true;
     } catch (e) { /* 工作区暂不可用：保留旧基线 */ }
+  }
+
+  /** 标题栏刷新按钮：手动触发一次扫描（即使窗口暂时不可见也执行） */
+  async checkNow(): Promise<void> {
+    // 还没有成功建立基线时先记录基线，避免把整个工作区当成“新增”重复插入
+    if (!this.primed) {
+      await this.prime();
+      return;
+    }
+    await this.tick(true);
   }
 
   start() {
@@ -38,9 +50,9 @@ export class WorkspaceWatcher {
     this.timer = null;
   }
 
-  private async tick() {
+  private async tick(force = false) {
     // 窗口不可见时不轮询；上一轮未结束则跳过
-    if (this.ticking || document.visibilityState !== 'visible') return;
+    if (this.ticking || (!force && document.visibilityState !== 'visible')) return;
     this.ticking = true;
     try {
       const entries = await nativeApi.scanWorkspace();

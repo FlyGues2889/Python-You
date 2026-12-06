@@ -73,6 +73,31 @@ export async function maximizeWindow(): Promise<void> {
   }
 }
 
+export async function setWindowTitle(title: string): Promise<void> {
+  if (typeof document !== 'undefined') document.title = title;
+
+  if (typeof window !== 'undefined' && (window as any).__TAURI__) {
+    try {
+      const tauriWin = (window as any).__TAURI__.window;
+      const win = tauriWin?.getCurrentWindow ? tauriWin.getCurrentWindow() : tauriWin?.appWindow;
+      if (win?.setTitle) {
+        await win.setTitle(title);
+        return;
+      }
+    } catch (e) {
+      console.error('Tauri setTitle error:', e);
+    }
+  }
+
+  try {
+    const tauriWindow = await import('@tauri-apps/api/window');
+    const win = tauriWindow.getCurrentWindow ? tauriWindow.getCurrentWindow() : (tauriWindow as any).appWindow;
+    if (win?.setTitle) await win.setTitle(title);
+  } catch (e) {
+    // Not running under Tauri
+  }
+}
+
 export async function closeWindow(): Promise<void> {
   if (typeof window !== 'undefined' && (window as any).__TAURI__) {
     try {

@@ -162,6 +162,7 @@
   --inverse-surface: var(--md-sys-color-inverse-surface);
   --inverse-on-surface: var(--md-sys-color-inverse-on-surface);
   --surface-2: var(--md-sys-color-surface-2);
+  --surface-1: var(--md-sys-color-surface-1);
 
   /* MD3 抬升色调 */
   --surface-container-low: var(--md-sys-color-surface-container-low);
@@ -315,6 +316,7 @@
   --inverse-surface: var(--md-sys-color-inverse-surface);
   --inverse-on-surface: var(--md-sys-color-inverse-on-surface);
   --surface-2: var(--md-sys-color-surface-2);
+  --surface-1: var(--md-sys-color-surface-1);
 
   /* MD3 抬升色调 */
   --surface-container-low: var(--md-sys-color-surface-container-low);

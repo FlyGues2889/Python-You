@@ -1,12 +1,24 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { viteStaticCopy } from "vite-plugin-static-copy";
+import { fileURLToPath } from "node:url";
+import packageJson from "./package.json";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
+  define: {
+    __APP_VERSION__: JSON.stringify(packageJson.version),
+  },
+
+  resolve: {
+    alias: {
+      "@pyodide-cjk-font": fileURLToPath(new URL("./src/assets/cjkFont.ts", import.meta.url)),
+    },
+  },
+
   plugins: [
     vue({
       template: {

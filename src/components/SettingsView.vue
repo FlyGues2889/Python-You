@@ -35,19 +35,24 @@ const readSettingsPage = (): SettingsPageId => {
   const saved = safeStorage.getItem(SETTINGS_PAGE_KEY);
   // 旧版把主题和编辑偏好分成两页，合并后落到编辑器
   if (saved === 'theme') return 'editor';
+  // 网页端没有插件能力，历史配置停在插件页时回到编辑器
+  if (saved === 'plugins' && !nativeApi.available()) return 'editor';
   const ids = ['editor', 'application', 'runtime', 'plugins', 'about', 'data'];
-  return saved && ids.includes(saved) ? (saved as SettingsPageId) : 'editor';
+  return saved && ids.includes(saved) ? (saved as SettingsPageId) : 'application';
 };
 
 const activePage = ref<SettingsPageId>(readSettingsPage());
 
 const pages = computed<SettingsPage[]>(() => [
+  { id: 'application', icon: 'apps', label: t('settingsNavApplication'), subtitle: nativeApi.available() ? t('settingsPageApplicationSubtitle') : t('settingsPageApplicationSubtitleWeb') },
   { id: 'editor', icon: 'edit_note', label: t('settingsNavEditor'), subtitle: t('settingsPageEditorSubtitle') },
-  { id: 'application', icon: 'apps', label: t('settingsNavApplication'), subtitle: t('settingsPageApplicationSubtitle') },
   { id: 'runtime', icon: 'terminal', label: t('settingsNavRuntime'), subtitle: t('settingsPageRuntimeSubtitle') },
-  { id: 'plugins', icon: 'extension', label: t('settingsNavPlugins'), subtitle: t('settingsPagePluginsSubtitle') },
-  { id: 'about', icon: 'info', label: t('settingsNavAbout'), subtitle: t('settingsPageAboutSubtitle') },
-  { id: 'data', icon: 'delete_forever', label: t('settingsNavData'), subtitle: t('settingsPageDataSubtitle') },
+  // 插件依赖本地插件目录，网页端不提供
+  ...(nativeApi.available()
+    ? [{ id: 'plugins' as const, icon: 'extension', label: t('settingsNavPlugins'), subtitle: t('settingsPagePluginsSubtitle') }]
+    : []),
+  { id: 'about', icon: 'info', label: t('settingsNavAbout'), subtitle: nativeApi.available() ? t('settingsPageAboutSubtitle') : t('settingsPageAboutSubtitleWeb') },
+  { id: 'data', icon: 'database', label: t('settingsNavData'), subtitle: t('settingsPageDataSubtitle') },
 ]);
 
 const currentPage = computed<SettingsPage>(
@@ -251,7 +256,7 @@ const handleAddInterpreter = async () => {
 const isDesktop = nativeApi.available();
 // 更新过程也登记到标题栏后台任务里（与包安装等长任务同一处，FR-1.3 / FR-5.6）
 const UPDATE_TASK_ID = 'app-update';
-const aboutVersion = ref('0.3.74'); // 兜底值；桌面端启动后从 tauri.conf.json 读真实版本
+const aboutVersion = ref(__APP_VERSION__); // 构建时注入 package.json 版本；桌面端随后用 Tauri 实际版本覆盖
 const isUpdateDialogOpen = ref(false);
 // 启动时的静默检查（App.vue 触发）可能已有结果：直接接手，按钮显示「立即更新」
 const updateStage = ref<'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'preparing' | 'error'>(
@@ -454,7 +459,7 @@ const clearLocalData = () => {
               :class="{ 'is-active': activePage === page.id }" @click="activePage = page.id">
               <span slot="leading"
                 :class="activePage === page.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">{{
-                page.icon }}</span>
+                  page.icon }}</span>
               <span class="settings-nav-label">{{ page.label }}</span>
             </m3e-list-action>
           </m3e-action-list>
@@ -467,11 +472,11 @@ const clearLocalData = () => {
           <PageHeader :title="currentPage.label" :subtitle="currentPage.subtitle" />
 
           <!-- 编辑器：字体与缩进 -->
-          <div v-if="activePage === 'editor'" class="settings-page">
+          <div v-if="activePage === 'editor'" class="settings-page settings-page--editor">
             <section class="settings-group">
-              
+
               <EditorPreview :config="config" :code-theme="resolvedCodeTheme" />
-              
+
               <h3 class="settings-group-title">{{ t('settingsGroupEditor') }}</h3>
               <m3e-list variant="segmented">
                 <m3e-list-item>
@@ -552,7 +557,7 @@ const clearLocalData = () => {
           </div>
 
           <!-- 应用程序：外观配色 + 分离窗口 -->
-          <div v-else-if="activePage === 'application'" class="settings-page">
+          <div v-else-if="activePage === 'application'" class="settings-page settings-page--application">
 
             <section class="settings-group">
               <h3 class="settings-group-title">{{ t('settingsGroupAppearance') }}</h3>
@@ -586,7 +591,7 @@ const clearLocalData = () => {
                     <m3e-button-group variant="connected" size="small" class="settings-btn-group">
                       <m3e-button toggle variant="tonal" shape="square" size="small" data-contrast="low"
                         :selected="(config.contrastLevel || 'low') === 'low'" @change="onContrastToggle">{{
-                        t('contrastLow') }}</m3e-button>
+                          t('contrastLow') }}</m3e-button>
                       <m3e-button toggle variant="tonal" shape="square" size="small" data-contrast="medium"
                         :selected="config.contrastLevel === 'medium'" @change="onContrastToggle">{{ t('contrastMedium')
                         }}</m3e-button>
@@ -599,7 +604,7 @@ const clearLocalData = () => {
               </m3e-list>
             </section>
 
-            <section class="settings-group">
+            <section v-if="isDesktop" class="settings-group">
               <h3 class="settings-group-title">{{ t('settingsGroupDetachedWindow') }}</h3>
               <m3e-list variant="segmented">
                 <m3e-list-item>
@@ -615,7 +620,7 @@ const clearLocalData = () => {
           </div>
 
           <!-- Python：解释器 + 演示模式 -->
-          <div v-else-if="activePage === 'runtime'" class="settings-page">
+          <div v-else-if="activePage === 'runtime'" class="settings-page settings-page--runtime">
             <section class="settings-group">
               <h3 class="settings-group-title">{{ t('settingsGroupInterpreter') }}</h3>
               <m3e-list variant="segmented">
@@ -627,7 +632,7 @@ const clearLocalData = () => {
                   <span slot="supporting-text">
                     {{ interpreterError || (isDesktop ? t('interpreterSubtitle') : t('interpreterWebOnly')) }}
                     <template v-if="!interpreterError"> · {{ t('interpreterCurrent') }}{{ currentInterpreterLabel
-                      }}</template>
+                    }}</template>
                   </span>
                   <div slot="trailing" class="settings-trailing interpreter-trailing">
                     <template v-if="isDesktop">
@@ -675,12 +680,12 @@ const clearLocalData = () => {
           </div>
 
           <!-- 插件：概览 / 已安装 / 扩展能力 / 主题 / 设置 / 权限 / 诊断 -->
-          <div v-else-if="activePage === 'plugins'" class="settings-page">
+          <div v-else-if="activePage === 'plugins'" class="settings-page settings-page--plugins">
             <PluginSettingsView :config="config" />
           </div>
 
           <!-- 关于与更新：应用信息 + 更新设置 -->
-          <div v-else-if="activePage === 'about'" class="settings-page">
+          <div v-else-if="activePage === 'about'" class="settings-page settings-page--about">
             <section class="settings-group">
               <h3 class="settings-group-title">{{ t('settingsGroupAppInfo') }}</h3>
               <m3e-list variant="segmented">
@@ -709,7 +714,7 @@ const clearLocalData = () => {
                       @click="onUpdateButtonClick">
                       <span slot="icon" class="material-symbols-rounded">{{ canInstallUpdate ? 'system_update_alt' :
                         'refresh'
-                        }}</span>
+                      }}</span>
                       {{ canInstallUpdate ? t('updateNow') : t('checkUpdate') }}
                     </m3e-button>
                   </div>
@@ -729,7 +734,7 @@ const clearLocalData = () => {
           </div>
 
           <!-- 数据管理：数据总览 + 清除数据 -->
-          <div v-else class="settings-page">
+          <div v-else class="settings-page settings-page--data">
             <section class="settings-group">
               <h3 class="settings-group-title">{{ t('settingsGroupDataUsage') }}</h3>
               <m3e-list variant="segmented">
@@ -794,7 +799,7 @@ const clearLocalData = () => {
       </div>
     </m3e-dialog>
 
-    <!-- 检查更新弹窗（自绘）：左侧状态，右侧更新日志 -->
+    <!-- 检查更新弹窗：左侧状态，右侧更新日志 -->
     <m3e-dialog class="update-dialog" :open="isUpdateDialogOpen" :aria-label="t('checkUpdate')"
       @cancel="closeUpdateDialog" @closed="closeUpdateDialog">
       <div class="update-dialog-body">
@@ -802,7 +807,15 @@ const clearLocalData = () => {
           <h2 class="update-dialog-title">{{ t('checkUpdate') }}</h2>
           <p class="settings-dialog-desc">{{ updateHeadline }}</p>
 
+          
           <div class="update-dialog-bottom">
+            <div class="update-progress" v-if="updateStage === 'downloading'">
+              <span class="update-progress-text">{{ updateStatusText }}</span>
+              <m3e-linear-progress-indicator v-if="updatePercent !== null" class="update-progress-bar"
+                :value="updatePercent"></m3e-linear-progress-indicator>
+              <m3e-linear-progress-indicator v-else class="update-progress-bar" mode="indeterminate">
+              </m3e-linear-progress-indicator>
+            </div>
             <m3e-list class="density-3 update-repo-list" variant="segmented">
               <m3e-list-action @click="openUpdateRepo">
                 <span slot="leading" class="material-symbols-rounded">code</span>
@@ -811,15 +824,6 @@ const clearLocalData = () => {
                 <span slot="trailing" class="material-symbols-rounded">open_in_new</span>
               </m3e-list-action>
             </m3e-list>
-
-            <div v-if="updateStage === 'downloading'" class="update-progress">
-              <!-- 拿到真实百分比才走确定态，否则用不确定态动画（不伪造进度） -->
-              <m3e-linear-progress-indicator v-if="updatePercent !== null" class="update-progress-bar"
-                :value="updatePercent"></m3e-linear-progress-indicator>
-              <m3e-linear-progress-indicator v-else class="update-progress-bar" mode="indeterminate">
-              </m3e-linear-progress-indicator>
-              <span class="update-progress-text">{{ updateStatusText }}</span>
-            </div>
           </div>
         </div>
 
@@ -1083,7 +1087,7 @@ const clearLocalData = () => {
 
 .update-progress-text {
   display: block;
-  margin-top: 8px;
+  margin-bottom: 8px;
   font-size: 0.8125rem;
   color: var(--text-secondary);
 }
@@ -1188,6 +1192,17 @@ const clearLocalData = () => {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+/* 各设置页自行声明普通列表项的图标尺寸，不再依赖全局统一限制 */
+.settings-page--editor { --settings-item-icon-size: var(--text-size-l); }
+.settings-page--application { --settings-item-icon-size: var(--text-size-l); }
+.settings-page--runtime { --settings-item-icon-size: var(--text-size-l); }
+.settings-page--about { --settings-item-icon-size: var(--text-size-l); }
+.settings-page--data { --settings-item-icon-size: var(--text-size-l); }
+
+.settings-page m3e-list-item > [slot="leading"] {
+  font-size: var(--settings-item-icon-size);
 }
 
 /* 预览与下方列表同宽，去掉组件自带的左右缩进 */

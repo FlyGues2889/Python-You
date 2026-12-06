@@ -1,45 +1,50 @@
-# Python You 教程 · 网页版
+# Python You 网页版
 
-GitHub Pages 静态教程站点：内置 6 个教程系列 / 18 个阶段 / 125 个主题 / 75 组 283 道测验题，以及网页版代码编辑器和 Pyodide 运行环境。
+静态站点（GitHub Pages / `docs` 目录）：与桌面端共用同一套 Vue 前端，包含完整教程、测验、代码编辑器、输出终端与问题面板，Python 由浏览器内的 Pyodide 运行。
 
-## 部署（GitHub Pages）
-
-1. 推送本目录到仓库的 `main` 分支。
-2. 仓库 **Settings → Pages** → Source 选择 `Deploy from a branch` → 分支 `main` → 目录 `/docs`。
-3. 保存后等待构建，访问 `https://<user>.github.io/<repo>/`。
-
-## 本地预览
-
-Pyodide 运行引擎通过 CDN 加载，需要 http/https，不能直接双击 `file://` 打开：
+## 构建与预览
 
 ```bash
-# 任意静态服务器均可，例如：
-npx serve docs
-# 或
-python -m http.server 8080 -d docs
+pnpm build:web     # 构建到 docs/（GitHub Pages 的 /docs 目录）
+pnpm dev:web       # 本地开发，http://localhost:1421
 ```
+
+构建产物按仓库名部署到子路径 `/<repo>/`；仓库改名或使用自定义域名时用 `VITE_BASE` 覆盖：
+
+```bash
+VITE_BASE=/ npx vite build --config vite.config.web.ts
+```
+
+本地预览用 Vite 的 preview（会按 `/Python-You/` 子路径提供 `docs/`，与 GitHub Pages 一致）：
+
+```bash
+pnpm preview:web
+```
+
+不能直接双击 `file://` 打开；用其它静态服务器时，需要把 `docs/` 挂在 `/<repo>/` 路径下。
+
+## 与桌面端的关系
+
+- 页面与交互来自 `src/`（`App.vue`、`CodeEditor.vue`、教程与测验组件等），网页端只新增了入口 `web/main.ts` 和构建配置 `vite.config.web.ts`；桌面端改动会在下次构建时自动带到网页版。
+- 教程与测验数据直接来自 `src/components/tutor/`，不再生成 `tutorial-data.js`。
+- Pyodide 运行时在构建时复制到 `docs/pyodide/`，不依赖 CDN；版本跟随 `package.json` 的 `pyodide` 依赖。
+- 网页端没有本机 Python、pip、插件目录、独立窗口与自动更新。工作区固定为浏览器内的虚拟工作区，代码保存在 `localStorage`，可在「文件」菜单下载。
+- 字体：不加载任何品牌字体，中文使用系统字体，代码与终端使用 Consolas；Pyodide 绘图所需的中文字体为按教程字符集裁剪的子集（`web/assets/PyodideCJK.ttf`，新增大量汉字后运行 `python web/tools/build-cjk-font.py` 重新生成）。
+- 网页端不提供 REPL 交互终端与包管理页，导航只保留代码编辑、学习与设置。
+- 手机等窄屏（≤900px）只开放教程阅读，并隐藏测验入口；目录改为覆盖式抽屉，页面只保留「回到顶部」一个悬浮按钮。
 
 ## 文件结构
 
 | 文件 | 说明 |
 |---|---|
-| `index.html` | 页面骨架（顶栏 / 目录 / 正文 / 编辑器面板，m3e 组件） |
-| `style.css` | 样式（亮暗主题、教程正文、代码块、测验、搜索、callout） |
-| `app.js` | 核心逻辑（目录树、主题/API 搜索、内容渲染、编辑器、Pyodide、测验） |
-| `tutorial-data.js` | 教程与题库数据（自动生成，勿手改） |
-| `build-tutorial-data.mjs` | 从桌面端 `src/components/tutor/` 生成教程与题库数据 |
-| `vendor/` | 本地资源：`m3e/all.bundle.js`（@m3e/web 组件库）、`material-symbols/`（图标字体） |
-| `appIcon.ico` / `screenshoot*.png` | 站点图标与截图 |
+| `web/index.html` / `web/main.ts` | 网页端入口 |
+| `src/assets/index.web.css` | 网页端样式入口（无自定义字体） |
+| `web/public/` | 站点图标、截图、`.nojekyll`、本说明 |
+| `vite.config.web.ts` | 网页端构建配置（root=web，产物写入 docs） |
+| `docs/` | 构建产物，提交到仓库供 GitHub Pages 分支部署 |
 
-> `all.bundle.js` 由 `all.min.js` 剥离 `export{...}` 并包 IIFE 生成——原生 ESM 在 `file://` 下被 CORS 阻止、且顶层变量会与页面脚本全局冲突，剥离后可用普通 `<script>` 直接加载。组件与图标字体都在本地，不依赖外部 CDN。
+## 部署（GitHub Pages）
 
-## 说明
-
-- **组件与图标**：使用与桌面版相同的 `@m3e/web` 组件库（m3e-content-pane / m3e-button / m3e-search-bar / m3e-tree / m3e-split-pane 等）与 Material Symbols 图标字体。
-- **主题**：亮/暗双主题，颜色 token 提取自桌面版 `theme.css`。
-- **解释器**：仅使用 Pyodide（WebAssembly），首次运行需联网下载，之后走浏览器缓存；`numpy` 等第三方包按需懒加载。
-- **教程内容**：支持系列 / 阶段 / 子分类、参考手册、表格、代码块、备注、callout 提示框、要点和贴士；打开主题后会记住位置，下次进入自动恢复。
-- **搜索**：主题按标题与摘要匹配；函数 / 方法 / API 条目从教程表格派生，点击结果会打开对应主题并定位到具体小节或表格行。
-- **测验**：单选、多选、填空、排序、代码五种题型；选择题与代码题结果保存在 `localStorage`，无需账号。
-- **数据源**：教程内容与测验数据来自桌面版 `src/components/tutor/`，更新内容后运行 `node docs/build-tutorial-data.mjs` 重新生成；不要手改 `tutorial-data.js`。
-- **双代码库**：`docs/` 是独立的前端实现，桌面端教程 UI 的改动不会自动同步到网页版；数据由生成脚本保持同步，交互与样式需要手动维护。
+1. 运行 `pnpm build:web` 并提交 `docs/`。
+2. 仓库 **Settings → Pages** → Source 选择 `Deploy from a branch` → 分支 `main` → 目录 `/docs`。
+3. 访问 `https://<user>.github.io/<repo>/`。

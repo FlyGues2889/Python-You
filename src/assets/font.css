@@ -17,35 +17,7 @@
 
 /* ---- 图标字体（Material Symbols）---- */
 /* 基础 @font-face 由 material-symbols/rounded.css 提供（index.css @import）；
-   此处为应用统一的图标尺寸与 -fill 变体声明 */
-.material-symbols-rounded {
-  font-size: 18px; /* 全局默认；MD3 组件按尺寸自行覆盖（如 FAB S/M/L 的图标字号） */
-}
-
-.material-symbols-rounded-fill {
-  font-family: 'Material Symbols Rounded';
-  font-weight: normal;
-  font-style: normal;
-  font-size: 18px;
-  line-height: 1;
-  letter-spacing: normal;
-  text-transform: none;
-  display: inline-block;
-  white-space: nowrap;
-  word-wrap: normal;
-  direction: ltr;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-  font-feature-settings: 'liga';
-  font-variation-settings: 'FILL' 1;
-}
-
-/* Icon sizes inside buttons */
-button .material-symbols-rounded,
-button .material-symbols-rounded-fill {
-  font-size: 18px !important;
-}
+   图标尺寸与 -fill 变体已移到 base.css，桌面端与网页端共用。 */
 
 @font-face {
   font-family: 'HarmonyOS Sans SC';

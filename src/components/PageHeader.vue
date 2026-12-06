@@ -9,15 +9,8 @@ defineProps<{
   <header class="page-header">
     <div class="header-inner">
       <div class="header-text-group">
-        <h2 class="header-title-text">
-          <slot name="title">{{ title }}</slot>
-        </h2>
-        <p v-if="subtitle || $slots.subtitle" class="header-subtitle-text">
-          <slot name="subtitle">{{ subtitle }}</slot>
-        </p>
-      </div>
-      <div v-if="$slots.actions" class="header-actions">
-        <slot name="actions" />
+        <h2 class="header-title-text">{{ title }}</h2>
+        <p v-if="subtitle" class="header-subtitle-text">{{ subtitle }}</p>
       </div>
     </div>
   </header>
@@ -61,12 +54,4 @@ defineProps<{
   margin-top: 0.25rem;
   line-height: 1.5;
 }
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 </style>
-
-

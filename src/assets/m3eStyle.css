@@ -25,12 +25,6 @@ m3e-menu-item {
   --m3e-menu-item-icon-label-space: 0.5rem;
 }
 
-/* 列表项（m3e-list-item）的 leading 图标插槽：统一图标字号（--text-size-l）；
-   slot 内容位于 document 树，全局规则可直接命中 */
-m3e-list-item [slot="leading"] {
-  font-size: var(--text-size-l);
-}
-
 /* m3e-card 默认样式（全局兜底；各界面可用更高特异性 token 覆盖）：
    - padding/border-radius/背景/描边均经 token 进入组件 shadow（.base 绘制）
    - 背景用 --bg-color（界面底色），不用 surface-container 半透明叠加：卡片多为 outlined，

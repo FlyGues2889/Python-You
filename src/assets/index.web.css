@@ -1,0 +1,18 @@
+/* 网页端样式入口：不加载任何品牌字体，中文走系统字体，代码与终端使用 Consolas。 */
+@import "material-symbols/rounded.css";
+@import "./theme.css";
+@import "./m3eStyle.css";
+@import "./base.css";
+
+:root {
+  --font-sans: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC",
+    "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --font-headings: var(--font-sans);
+  --font-mono: Consolas, "Courier New", "Liberation Mono", monospace;
+  --font-terminal: Consolas, "Courier New", "Liberation Mono", monospace;
+}
+
+/* 以 macOS 的系统字体渲染中文时避免过细 */
+body {
+  text-rendering: optimizeLegibility;
+}
