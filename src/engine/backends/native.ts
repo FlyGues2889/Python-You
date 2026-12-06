@@ -3,6 +3,7 @@
 import type { ConsoleOutput, FSItem, RunResult } from '../../types';
 import type { BackendCapabilities, ExecutionBackend } from '../types';
 import { nativePython } from '../../utils/nativePython';
+import type { CodeDiagnostic } from '../../utils/diagnostics';
 
 const NATIVE_CAPABILITIES: BackendCapabilities = {
   streaming: true,
@@ -33,6 +34,10 @@ export class NativeBackend implements ExecutionBackend {
 
   runScript(code: string, workspaceFiles: FSItem[], onOutput: (out: ConsoleOutput) => void): Promise<RunResult> {
     return nativePython.runCode(code, workspaceFiles, onOutput, this.workspaceRootProvider());
+  }
+
+  check(code: string): Promise<CodeDiagnostic[]> {
+    return nativePython.check(code);
   }
 
   runStatement(statement: string, onOutput: (out: ConsoleOutput) => void): Promise<unknown> {

@@ -2,8 +2,8 @@
 // input() 走「中断 → 主线程弹窗 → 携带已捕获输入重放」，重放时丢弃已显示过的输出前缀。
 import { t, tf } from './i18n';
 import type { FSItem } from '../types';
-// 应用自带的中文字体（与界面同一份文件，浏览器多半已缓存）
-import cjkFontUrl from '../assets/fonts/HarmonyOS_Sans_SC_Regular.ttf?url';
+// 绘图用中文字体：桌面端完整字体，网页端由 vite.config.web.ts 的别名换成按字符集裁剪的子集
+import cjkFontUrl from '@pyodide-cjk-font';
 
 export interface WorkspaceFile {
   path: string;
@@ -66,6 +66,25 @@ def _py_import_with_cjk(name, *args, **kwargs):
 _py_builtins.__import__ = _py_import_with_cjk
 `;
 // 重放上限：防止 `while True: input()` 这类代码无限弹窗与无限重放
+// 只编译不执行的语法检查；结果以一行 JSON 返回，没有错误时返回空字符串
+const CHECK_SCRIPT = `
+import json as _py_check_json
+
+def _py_check():
+    try:
+        compile(__py_check_source, "<editor>", "exec")
+    except SyntaxError as exc:
+        return _py_check_json.dumps({
+            "line": exc.lineno or 1,
+            "col": exc.offset or 1,
+            "endLine": getattr(exc, "end_lineno", None) or exc.lineno or 1,
+            "endCol": getattr(exc, "end_offset", None) or ((exc.offset or 1) + 1),
+            "message": exc.msg or type(exc).__name__,
+        })
+    return ""
+
+_py_check()
+`;
 const MAX_INPUT_ATTEMPTS = 20;
 
 // Python 侧引导：接管 input()（无可用输入时抛 BaseException，避免被用户代码的
@@ -195,6 +214,25 @@ export class PyodideEngine {
     }
   }
 
+  /** 语法检查：只 compile 不执行，返回 Python 生成的 JSON（无错误时为空串） */
+  async check(source: string): Promise<string> {
+    const pyodide = this.pyodide;
+    if (!pyodide) return '';
+    try {
+      pyodide.globals.set('__py_check_source', source);
+      const result = pyodide.runPython(CHECK_SCRIPT);
+      return typeof result === 'string' ? result : '';
+    } catch {
+      return '';
+    } finally {
+      try {
+        pyodide.globals.delete('__py_check_source');
+      } catch {
+        /* noop */
+      }
+    }
+  }
+
   private emit(kind: 'stdout' | 'stderr', text: string, partial = false) {
     if (this.suppressRemaining > 0) {
       this.suppressRemaining--;
@@ -242,12 +280,15 @@ export class PyodideEngine {
   }
 
 
-  /** 写入虚拟 FS（目录按路径创建） */
+  /** 写入虚拟 FS（目录按路径创建）。工作区根映射到 Pyodide 的 cwd，
+   *  这样 `import utils` 和 `open('data.txt')` 都按工作区相对路径工作。 */
   syncFiles(files: WorkspaceFile[]) {
     if (!this.pyodide) return;
     const fs = this.pyodide.FS;
+    const root = '/home/pyodide';
     for (const file of files) {
-      const fullPath = file.path.startsWith('/') ? file.path : '/' + file.path;
+      const relative = file.path.startsWith('/') ? file.path : '/' + file.path;
+      const fullPath = root + relative;
       const parts = fullPath.split('/').filter(Boolean);
       let dir = '';
       for (let i = 0; i < parts.length - 1; i++) {

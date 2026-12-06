@@ -11,6 +11,7 @@ import { focusInlineInput, isOverlayCloseBlur } from '../utils/inlineEdit';
 import { formatCodeText } from '../utils/codeFormat';
 import { backspaceIndent, indentForNewLine, indentLines, isInsideStringAt, outdentLines, reindentText, stringAndCommentRanges } from '../utils/pythonIndent';
 import CodeUsageTooltip from './CodeUsageTooltip.vue';
+import { clearDiagnostics, diagnosticsState, publishDiagnostics, type CodeDiagnostic } from '../utils/diagnostics';
 import { resetTabDrag, tabDrag, type TabDropTarget } from '../utils/tabDrag';
 import 'highlight.js/styles/github-dark.css';
 
@@ -1331,6 +1332,142 @@ const formatDocument = () => {
 
 /* ==================== 任务8：非字符串内中文标点 / 多余括号红色细下划线 ==================== */
 const NON_ASCII_PUNCT = new Set(['“', '”', '‘', '’', '（', '）', '【', '】', '《', '》', '〈', '〉', '，', '。', '；', '：', '！', '？', '、', '…', '·']);
+const diagnostics = computed<CodeDiagnostic[]>(() => {
+  const tabId = props.activeTabId;
+  return tabId ? (diagnosticsState.byTab[tabId]?.list ?? []) : [];
+});
+let analysisTimer: ReturnType<typeof setTimeout> | null = null;
+// 每个标签页分别记录“已分析内容 / 分析中的内容”，避免切换标签时重复跑同一份代码
+const analyzedContent = new Map<string, string>();
+const inFlightContent = new Map<string, string>();
+const tabAnalysisSeq = new Map<string, number>();
+
+const analyzeTab = async (tab: EditorTab) => {
+  if (!tab.id) return;
+  if (!tab.name.endsWith('.py')) {
+    analyzedContent.delete(tab.id);
+    clearDiagnostics(tab.id);
+    return;
+  }
+  if (analyzedContent.get(tab.id) === tab.content || inFlightContent.get(tab.id) === tab.content) return;
+  const seq = (tabAnalysisSeq.get(tab.id) ?? 0) + 1;
+  tabAnalysisSeq.set(tab.id, seq);
+  inFlightContent.set(tab.id, tab.content);
+  const list = await pythonRunner.analyze(tab.content);
+  if (inFlightContent.get(tab.id) === tab.content) inFlightContent.delete(tab.id);
+  if (tabAnalysisSeq.get(tab.id) !== seq) return;
+  if (!list) return; // 引擎暂不可用：保留上次结果，等下一次编辑或切换再试
+  analyzedContent.set(tab.id, tab.content);
+  publishDiagnostics(tab.id, tab.name, list, tab.path);
+};
+
+const analyzeOpenTabs = () => {
+  for (const tab of props.tabs) void analyzeTab(tab);
+};
+
+const scheduleAnalysis = () => {
+  if (analysisTimer !== null) {
+    clearTimeout(analysisTimer);
+    analysisTimer = null;
+  }
+  const tab = activeTab.value;
+  if (!tab) return;
+  if (!tab.name.endsWith('.py')) {
+    clearDiagnostics(tab.id);
+    return;
+  }
+  analysisTimer = setTimeout(() => {
+    analysisTimer = null;
+    void analyzeTab(tab);
+  }, 480);
+};
+
+const jumpTo = (line: number, col: number) => {
+  nextTick(() => {
+    applyCursor(line, col);
+    textareaRef.value?.focus();
+    const tab = activeTab.value;
+    if (tab) emit('cursor-change', { path: tab.path, line, col });
+  });
+};
+
+const severityByLine = computed(() => {
+  const map = new Map<number, CodeDiagnostic['severity']>();
+  for (const item of diagnostics.value) {
+    if (item.severity === 'error') map.set(item.line, 'error');
+    else if (!map.has(item.line)) map.set(item.line, item.severity);
+  }
+  return map;
+});
+
+const lineHint = (line: number): string => {
+  const items = diagnostics.value.filter((item) => item.line === line);
+  return items.map((item) => item.message).join('\n');
+};
+
+// 按字符标记诊断区间：0 无、1 警告、2 错误
+const diagnosticMarks = computed(() => {
+  const code = activeTab.value?.content || '';
+  const marks = new Uint8Array(code.length);
+  if (!diagnostics.value.length || !code) return marks;
+
+  const starts: number[] = [0];
+  for (let i = 0; i < code.length; i += 1) {
+    if (code[i] === '\n') starts.push(i + 1);
+  }
+  const offsetOf = (line: number, col: number) => {
+    const base = starts[Math.min(Math.max(line - 1, 0), starts.length - 1)] ?? code.length;
+    return Math.min(code.length, base + Math.max(0, col - 1));
+  };
+  const lineEnd = (line: number) => {
+    const next = starts[line];
+    if (next === undefined) return code.length;
+    let end = next - 1;
+    if (end > 0 && code[end - 1] === '\r') end -= 1;
+    return Math.max(0, end);
+  };
+
+  for (const item of diagnostics.value) {
+    const value = item.severity === 'error' ? 2 : 1;
+    const from = offsetOf(item.line, item.col);
+    if (item.endLine <= item.line) {
+      const to = Math.min(Math.max(from + 1, offsetOf(item.line, item.endCol)), lineEnd(item.line));
+      marks.fill(value, from, to);
+      continue;
+    }
+    marks.fill(value, from, lineEnd(item.line));
+    // 跨行错误只标注前 3 行，避免未闭合括号把整份文件刷成红色
+    const lastLine = Math.min(item.endLine, item.line + 2);
+    for (let line = item.line + 1; line <= lastLine; line += 1) {
+      const start = offsetOf(line, 1);
+      const end = line === item.endLine ? Math.min(offsetOf(line, item.endCol), lineEnd(line)) : lineEnd(line);
+      if (end > start) marks.fill(value, start, end);
+    }
+  }
+  return marks;
+});
+
+// 打开 / 关闭 / 重排标签时，扫描当前编辑器组里所有已打开的标签页
+watch(
+  () => props.tabs.map((tab) => tab.id).join('|'),
+  () => analyzeOpenTabs(),
+  { immediate: true },
+);
+
+watch(
+  () => props.activeTabId,
+  () => {
+    const tab = activeTab.value;
+    if (tab) void analyzeTab(tab);
+  },
+  { immediate: true },
+);
+
+watch(
+  () => activeTab.value?.content,
+  () => scheduleAnalysis(),
+);
+
 const warningRef = ref<HTMLPreElement | null>(null);
 
 const warningOverlayHtml = computed(() => {
@@ -1362,13 +1499,16 @@ const warningOverlayHtml = computed(() => {
     for (const b of stack) warned.add(b.pos);
   }
 
+  const marks = diagnosticMarks.value;
   let html = '';
   for (let j = 0; j < code.length; j++) {
     let c = code[j];
     if (c === '&') c = '&amp;';
     else if (c === '<') c = '&lt;';
     else if (c === '>') c = '&gt;';
-    if (warned.has(j)) html += `<span class="warn-underline">${c}</span>`;
+    if (marks[j] === 2) html += `<span class="diag-mark diag-error">${c}</span>`;
+    else if (marks[j] === 1) html += `<span class="diag-mark diag-warning">${c}</span>`;
+    else if (warned.has(j)) html += `<span class="warn-underline">${c}</span>`;
     else html += c;
   }
   return html + '\n';
@@ -1411,29 +1551,45 @@ watch(() => props.command?.seq, (seq) => {
 // 撤销/重做可用状态经事件上抛（App 工具栏禁用态；不再经 expose 读取）
 watch([canUndo, canRedo], ([cu, cr]) => emit('undo-state', { canUndo: cu, canRedo: cr }), { immediate: true });
 
-// expose 收敛为 5 项：仅保留 App 工具栏必须命令式调用的动作
+// expose 收敛为工具栏 / 问题跳转需要命令式调用的动作
 defineExpose({
   runCode: handleRunCode,
   stopCode: handleStopCode,
   undo: handleUndo,
   redo: handleRedo,
-  formatDocument
+  formatDocument,
+  jumpTo
 });
 
 // ---- 标签条横向滚动：两侧滚动按钮 + 溢出状态跟踪 ----
 const tabsBarRef = ref<HTMLDivElement | null>(null);
 const canTabsScrollLeft = ref(false);
 const canTabsScrollRight = ref(false);
+const hasTabsOverflow = ref(false);
 
 const updateTabsScrollState = () => {
   const el = tabsBarRef.value;
   if (!el) return;
+  hasTabsOverflow.value = el.scrollWidth > el.clientWidth + 1;
   canTabsScrollLeft.value = el.scrollLeft > 1;
   canTabsScrollRight.value = el.scrollLeft < el.scrollWidth - el.clientWidth - 1;
 };
 
 const scrollTabs = (dir: number) => {
   tabsBarRef.value?.scrollBy({ left: dir * 240, behavior: 'smooth' });
+};
+
+// 滚轮在标签条上横向滚动，不再把编辑器/页面上下滚
+const onTabsWheel = (e: WheelEvent) => {
+  if (e.ctrlKey || e.metaKey) return; // Ctrl+滚轮仍交给编辑器字号缩放
+  const el = tabsBarRef.value;
+  if (!el) return;
+  const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+  if (!delta) return;
+  e.preventDefault();
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1;
+  el.scrollLeft += delta * unit;
+  updateTabsScrollState();
 };
 
 // 键盘可达（无障碍）：Enter/Space 切换标签页；忽略来自内部关闭按钮的按键（冒泡时 target 不同）
@@ -1597,6 +1753,11 @@ watch(() => [props.tabs.length, props.activeTabId], () => {
   nextTick(updateTabsScrollState);
 }, { deep: true });
 
+watch(
+  () => props.tabs.map((tab) => `${tab.id}:${tab.name}`).join('|'),
+  () => nextTick(updateTabsScrollState),
+);
+
 let tabsResizeObserver: ResizeObserver | null = null;
 let editorScrollbarObserver: ResizeObserver | null = null;
 const handleAltKeyDown = (e: KeyboardEvent) => {
@@ -1628,6 +1789,11 @@ onMounted(() => {
   });
 });
 onBeforeUnmount(() => {
+  if (analysisTimer !== null) {
+    clearTimeout(analysisTimer);
+    analysisTimer = null;
+  }
+  for (const tab of props.tabs) clearDiagnostics(tab.id);
   window.removeEventListener('keydown', handleAltKeyDown);
   window.removeEventListener('keyup', handleAltKeyUp);
   window.removeEventListener('blur', handleWindowBlur);
@@ -1647,8 +1813,9 @@ onBeforeUnmount(() => {
   <div class="code-editor-container" :data-editor-group-id="groupId">
     <!-- Editor Tabs Header（与代码区连体的圆角标签条：无标签页时不渲染；两侧滚动按钮在未溢出时禁用） -->
     <div v-if="tabs.length > 0" class="editor-tabs-wrap"
-      @contextmenu.prevent.stop="emit('contextmenu-tabbar', { event: $event, groupId })">
-      <m3e-icon-button class="tabs-scroll-btn" variant="standard" width="narrow" size="extra-small"
+      @contextmenu.prevent.stop="emit('contextmenu-tabbar', { event: $event, groupId })"
+      @wheel="onTabsWheel">
+      <m3e-icon-button v-if="hasTabsOverflow" class="tabs-scroll-btn" variant="standard" width="narrow" size="extra-small"
         :disabled="!canTabsScrollLeft" :title="t('tabScrollLeft')" @click="scrollTabs(-1)">
         <span class="material-symbols-rounded">keyboard_double_arrow_left</span>
       </m3e-icon-button>
@@ -1668,7 +1835,7 @@ onBeforeUnmount(() => {
                  两者互换时不推动标签里的任何元素 -->
             <span class="tab-action-slot">
               <span v-if="tab.isDirty" class="dirty-dot" :title="t('tabUnsavedTitle')"></span>
-              <m3e-icon-button class="tab-close-btn" variant="standard" size="extra-small" :title="t('tabCloseTitle')"
+              <m3e-icon-button class="tab-close-btn" variant="standard" width="narrow" size="extra-small" :title="t('tabCloseTitle')"
                 @click.stop="emit('close-tab', tab.id)">
                 <span class="material-symbols-rounded">close</span>
               </m3e-icon-button>
@@ -1677,7 +1844,7 @@ onBeforeUnmount(() => {
         </template>
         <span v-if="isTabDropAt(tabs.length)" class="tab-drop-line" aria-hidden="true"></span>
       </div>
-      <m3e-icon-button class="tabs-scroll-btn" variant="standard" width="narrow" size="extra-small"
+      <m3e-icon-button v-if="hasTabsOverflow" class="tabs-scroll-btn" variant="standard" width="narrow" size="extra-small"
         :disabled="!canTabsScrollRight" :title="t('tabScrollRight')" @click="scrollTabs(1)">
         <span class="material-symbols-rounded">keyboard_double_arrow_right</span>
       </m3e-icon-button>
@@ -1767,8 +1934,10 @@ onBeforeUnmount(() => {
           <div v-for="n in linesCount" :key="n" class="line-num" :class="{
             'active-line-num': n === cursorLine,
             'matched-line-num': matchedLineNumbers.has(n) && n !== currentMatchedLineNumber,
-            'current-matched-line-num': n === currentMatchedLineNumber
-          }" @mousedown="startLineSelect($event, n)">
+            'current-matched-line-num': n === currentMatchedLineNumber,
+            'line-has-error': severityByLine.get(n) === 'error',
+            'line-has-warning': severityByLine.get(n) === 'warning'
+          }" :title="lineHint(n) || undefined" @mousedown="startLineSelect($event, n)">
             {{ n }}
           </div>
         </div>
@@ -1928,7 +2097,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   margin: 0 0.2rem;
-  padding: 6px 4px 0 2px;
+  padding: 4px 4px 0 2px;
   background-color: var(--surface-color);
   user-select: none;
   flex-shrink: 0;
@@ -1976,7 +2145,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   align-items: flex-end;
-  gap: 3px;
+  gap: 2px;
   overflow-x: auto;
   /* 滚动条隐藏：溢出状态由两侧按钮的禁用态表达 */
   scrollbar-width: none;
@@ -1989,11 +2158,11 @@ onBeforeUnmount(() => {
 .editor-tab-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  min-width: 96px;
-  max-width: 200px;
-  padding: 0 10px;
+  flex: 0 0 auto;
+  gap: 4px;
+  height: 32px;
+  max-width: 280px;
+  padding: 0 8px;
   border-radius: 8px 8px 0 0;
   background-color: transparent;
   border: none;
@@ -2021,7 +2190,7 @@ onBeforeUnmount(() => {
 }
 
 .tab-icon {
-  font-size: 16px;
+  font-size: 15px;
   letter-spacing: -2px;
 }
 
@@ -2033,15 +2202,21 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
-/* 右侧固定槽位（尺寸 = extra-small 图标按钮的 32px）：宽度恒定，
-   里面的圆点与关闭按钮互换不会推动文件名，也不会改变标签宽度 */
+/* 右侧固定槽位：宽度恒定，圆点与关闭按钮互换时不推动文件名；尽量压缩，给文件名留空间 */
 .tab-action-slot {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.tab-action-slot .tab-close-btn {
+  --m3e-icon-button-extra-small-container-height: 22px;
+  --m3e-icon-button-extra-small-icon-size: 14px;
+  --m3e-icon-button-extra-small-narrow-leading-space: 0px;
+  --m3e-icon-button-extra-small-narrow-trailing-space: 0px;
 }
 
 .dirty-dot {
@@ -2547,6 +2722,34 @@ kbd {
   text-decoration-color: #ef4444;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+}
+
+/* 诊断下划线：只画线，不覆盖高亮层文字 */
+:deep(.diag-mark) {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-thickness: 1.2px;
+  text-underline-offset: 3px;
+}
+
+:deep(.diag-mark.diag-error) {
+  text-decoration-color: #f87171;
+}
+
+:deep(.diag-mark.diag-warning) {
+  text-decoration-color: #fbbf24;
+}
+
+.line-num.line-has-error {
+  color: #f87171;
+  opacity: 0.95;
+}
+
+.line-num.line-has-warning {
+  color: #fbbf24;
+  opacity: 0.9;
 }
 
 /* 任务5：查找栏下方其它文件匹配行 */

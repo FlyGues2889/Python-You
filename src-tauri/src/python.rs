@@ -526,6 +526,55 @@ pub fn python_run(
     spawn_streaming(app, &state, cmd, Some(script), "run", false, true)
 }
 
+// 只编译不执行的语法检查。没有语法错误时 stdout 为空；否则输出一行 JSON。
+const CHECK_SCRIPT: &str = r##"
+import json, sys
+path = sys.argv[1]
+try:
+    with open(path, encoding="utf-8") as fh:
+        source = fh.read()
+    compile(source, path, "exec")
+except SyntaxError as exc:
+    print(json.dumps({
+        "line": exc.lineno or 1,
+        "col": exc.offset or 1,
+        "endLine": getattr(exc, "end_lineno", None) or exc.lineno or 1,
+        "endCol": getattr(exc, "end_offset", None) or ((exc.offset or 1) + 1),
+        "message": exc.msg or type(exc).__name__,
+    }))
+except Exception as exc:
+    print(json.dumps({
+        "line": 1, "col": 1, "endLine": 1, "endCol": 2,
+        "message": str(exc),
+    }))
+"##;
+
+#[tauri::command]
+pub async fn python_check(state: State<'_, PythonState>, code: String) -> Result<String, String> {
+    let py_parts = resolve_python(&state)?;
+    // 编译是阻塞调用（~100ms），放到阻塞线程池，别卡住 UI 线程
+    tauri::async_runtime::spawn_blocking(move || run_check(&py_parts, &code))
+        .await
+        .map_err(|e| format!("检查任务失败: {e}"))?
+}
+
+fn run_check(py_parts: &[String], code: &str) -> Result<String, String> {
+    let target = write_temp_script(code)?;
+    // 检查脚本单独落一个临时文件，避免 Windows 下把带引号的 -c 脚本拼进命令行
+    let checker = write_temp_script(CHECK_SCRIPT)?;
+    let mut cmd = command_from_parts(py_parts);
+    cmd.arg("-u").arg(&checker).arg(&target);
+    no_console(&mut cmd);
+    let output = cmd.output().map_err(|e| format!("启动 Python 失败: {e}"))?;
+    let _ = std::fs::remove_file(&target);
+    let _ = std::fs::remove_file(&checker);
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() { "Python 检查失败".to_string() } else { stderr });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 #[tauri::command]
 pub fn python_stop(app: AppHandle, state: State<PythonState>) -> Result<(), String> {
     let session = {

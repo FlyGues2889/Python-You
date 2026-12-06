@@ -100,6 +100,9 @@ export const nativeApi = {
   renamePath(path: string, newName: string): Promise<string> {
     return invoke('fs_rename', { path, newName });
   },
+  movePath(path: string, targetDir: string): Promise<string> {
+    return invoke('fs_move', { path, targetDir });
+  },
   deletePath(path: string): Promise<void> {
     return invoke('fs_delete', { path });
   },
@@ -131,6 +134,10 @@ export const nativeApi = {
   },
   runPython(code: string, cwd?: string | null): Promise<void> {
     return invoke('python_run', { code, cwd: cwd || null });
+  },
+  /** 仅编译不执行的语法检查，返回 JSON 或空字符串 */
+  checkPython(code: string): Promise<string> {
+    return invoke('python_check', { code });
   },
   stopPython(): Promise<void> {
     return invoke('python_stop');

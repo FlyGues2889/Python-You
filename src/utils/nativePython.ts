@@ -10,6 +10,7 @@ import { extractImportsFromCode } from './packageUtils';
 import type { ConsoleOutput, FSItem, RunResult } from '../types';
 import type { BackendCapabilities } from '../engine/types';
 import { uid } from './id';
+import { parseSyntaxPayload, type CodeDiagnostic } from './diagnostics';
 
 type Session = 'run' | 'repl' | 'pip';
 
@@ -459,6 +460,11 @@ class NativePythonRunner {
   ): Promise<boolean> {
     await this.ensureListener();
     return this.runPipSession(() => nativeApi.pipUninstall(pkgName), pkgName, onOutput, onProgress, 'uninstall');
+  }
+
+  /** 语法检查：只编译不执行；失败时抛给编排层，由编排层决定是否回退到 Pyodide */
+  async check(code: string): Promise<CodeDiagnostic[]> {
+    return parseSyntaxPayload(await nativeApi.checkPython(code));
   }
 
   async loadPackage(

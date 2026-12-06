@@ -9,6 +9,7 @@ import { uid } from '../../utils/id';
 import { emitError } from '../../utils/errorSummary';
 import { flattenWorkspace } from '../../utils/pyodideEngine';
 import type { WorkerRequest, WorkerResponse } from '../../utils/pyodideWorker';
+import { parseSyntaxPayload, type CodeDiagnostic } from '../../utils/diagnostics';
 
 const now = () => new Date().toLocaleTimeString();
 
@@ -34,6 +35,7 @@ export class PyodideBackend implements ExecutionBackend {
   private initResolve: ((ok: boolean) => void) | null = null;
   private initTimer: ReturnType<typeof setTimeout> | null = null;
   private lastInitError = '';
+  private checkResolve: ((raw: string) => void) | null = null;
   private currentOp: {
     onOutput: (out: ConsoleOutput) => void;
     resolve: (result: { success: boolean; value?: string | null }) => void;
@@ -135,6 +137,10 @@ export class PyodideBackend implements ExecutionBackend {
         this.stdinPrompt.value = msg.prompt || '';
         break;
       }
+      case 'check-result':
+        this.checkResolve?.(msg.result);
+        this.checkResolve = null;
+        break;
       case 'done':
         this.currentOp?.resolve({ success: msg.success, value: msg.value ?? null });
         this.currentOp = null;
@@ -187,6 +193,24 @@ export class PyodideBackend implements ExecutionBackend {
   }
 
   // ---- 执行契约（帧的空白行与耗时横幅是 Pyodide 路径既有语义，保持迁移前一致） ----
+
+  /** 语法检查：交给 Worker 里的 Pyodide 编译，超时或未就绪时返回空列表 */
+  check(code: string): Promise<CodeDiagnostic[]> {
+    if (!this.workerReady || !this.worker) return Promise.resolve([]);
+    const worker = this.worker;
+    return new Promise<CodeDiagnostic[]>((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.checkResolve === done) this.checkResolve = null;
+        resolve([]);
+      }, 4000);
+      const done = (raw: string) => {
+        clearTimeout(timer);
+        resolve(parseSyntaxPayload(raw));
+      };
+      this.checkResolve = done;
+      worker.postMessage({ type: 'check', code } as WorkerRequest);
+    });
+  }
 
   async runScript(code: string, workspaceFiles: FSItem[], onOutput: (out: ConsoleOutput) => void): Promise<RunResult> {
     const startTime = performance.now();

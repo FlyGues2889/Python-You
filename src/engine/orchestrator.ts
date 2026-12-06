@@ -15,6 +15,7 @@ import { uid } from '../utils/id';
 import { extractImportsFromCode, collectLocalModules, getStoredInstalledPackages } from '../utils/packageUtils';
 import { requestInstallConfirm } from '../utils/dependencyGate';
 import { addBackendTask, finishBackendTask } from '../utils/backendTasks';
+import type { CodeDiagnostic } from '../utils/diagnostics';
 
 const now = () => new Date().toLocaleTimeString();
 
@@ -56,6 +57,53 @@ export class ExecutionOrchestrator {
   }
 
   // ---- 运行会话 ----
+
+  // 诊断串行队列：多个编辑器组同时检查时避免 Pyodide Worker 的单槽结果互相覆盖
+  private analysisQueue: Promise<unknown> = Promise.resolve();
+
+  /** 语法检查：只编译当前文件，不占用运行会话；后端不可用时返回空列表 */
+  public analyze(code: string): Promise<CodeDiagnostic[] | null> {
+    const run = () => this.analyzeNow(code);
+    const result = this.analysisQueue.then(run, run);
+    this.analysisQueue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private async analyzeNow(code: string): Promise<CodeDiagnostic[] | null> {
+    if (this.isRunning.value || this.awaitingInput.value) return null;
+    try {
+      if (await this.native.available()) {
+        try {
+          return await this.native.check(code);
+        } catch (error) {
+          // 本机命令不可用（旧版安装包 / 解释器异常）时回退到 Pyodide，别让诊断静默失效
+          console.warn('[diagnostics] 本机语法检查失败，尝试 Pyodide', error);
+        }
+      }
+      // 没有本机 Python 时，诊断依赖 Pyodide：等待已启动的初始化，或在需要时主动初始化
+      if (!this.pyodide.ready) {
+        if (this.pyodide.loading) {
+          if (!(await this.waitForPyodide())) return null;
+        } else {
+          const ok = await this.initPyodide();
+          if (!ok && !(await this.waitForPyodide())) return null;
+        }
+      }
+      if (this.isRunning.value || this.awaitingInput.value) return null;
+      if (this.pyodide.ready) return await this.pyodide.check(code);
+    } catch (error) {
+      console.warn('[diagnostics] 分析失败', error);
+    }
+    return null;
+  }
+
+  private async waitForPyodide(timeoutMs = 20000): Promise<boolean> {
+    const started = Date.now();
+    while (!this.pyodide.ready && this.pyodide.loading && Date.now() - started < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return this.pyodide.ready;
+  }
 
   public async runCode(
     code: string,
@@ -100,7 +148,8 @@ export class ExecutionOrchestrator {
   public async runREPL(
     statement: string,
     onOutput: (out: ConsoleOutput) => void,
-    forceDemoMode = false
+    forceDemoMode = false,
+    options?: { echo?: boolean }
   ): Promise<unknown> {
     // 有脚本在跑时不发 REPL 语句（同一执行槽；子进程/worker 会串行处理已发语句）
     if (this.isRunning.value) {
@@ -108,8 +157,11 @@ export class ExecutionOrchestrator {
       return undefined;
     }
     // 统一回显：所有后端都以 >>> 回显（迁移前仅 Pyodide/演示有，本机子进程自带提示符；
-    // 现在回显上移到编排层，三后端一致）
-    onOutput({ id: uid(), type: 'input', text: `>>> ${statement}`, timestamp: now() });
+    // 现在回显上移到编排层，三后端一致）。
+    // 逐行续行已由输入模型按 >>>/... 回显过，调用方以 echo:false 避免整段重复。
+    if (options?.echo !== false) {
+      onOutput({ id: uid(), type: 'input', text: `>>> ${statement}`, timestamp: now() });
+    }
     this.isRunning.value = true;
     try {
       let backend = await this.pick(forceDemoMode);

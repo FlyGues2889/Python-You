@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from '../utils/i18n';
+import { diagnosticsCounts, requestProblems } from '../utils/diagnostics';
 import EmptyState from './selfComponents/emptyState.vue';
 import { backendTasks, pruneSettledBackendTasks, type BackendTask } from '../utils/backendTasks';
 import {
@@ -39,6 +40,9 @@ const runningTasks = computed(() => backendTasks.value.filter((task) => task.sta
 const activeTask = computed(() => runningTasks.value[0] ?? null);
 const leftPluginItems = computed(() => (props.pluginItems || []).filter((item) => item.alignment === 'left'));
 const rightPluginItems = computed(() => (props.pluginItems || []).filter((item) => item.alignment !== 'left'));
+
+const errorsTitle = computed(() => `代码检查：${diagnosticsCounts.value.errors} 个错误，点击查看问题`);
+const warningsTitle = computed(() => `代码检查：${diagnosticsCounts.value.warnings} 个警告，点击查看问题`);
 
 const taskStatusText = computed(() => {
   const task = activeTask.value;
@@ -133,6 +137,17 @@ onBeforeUnmount(() => {
         <m3e-loading-indicator v-if="runningTasks.length > 0" class="status-spinner"></m3e-loading-indicator>
         <span v-else class="material-symbols-rounded status-icon">sync</span>
         <span class="status-text">{{ taskStatusText }}</span>
+      </button>
+
+      <button class="status-item status-problems status-problems-errors"
+        :class="{ 'is-zero': diagnosticsCounts.errors === 0 }" :title="errorsTitle" @click="requestProblems()">
+        <span class="material-symbols-rounded status-icon">error</span>
+        <span class="status-text">{{ diagnosticsCounts.errors }}</span>
+      </button>
+      <button class="status-item status-problems status-problems-warnings"
+        :class="{ 'is-zero': diagnosticsCounts.warnings === 0 }" :title="warningsTitle" @click="requestProblems()">
+        <span class="material-symbols-rounded status-icon">warning</span>
+        <span class="status-text">{{ diagnosticsCounts.warnings }}</span>
       </button>
 
       <button v-for="item in leftPluginItems" :key="item.id" class="status-item" :title="item.tooltip || item.text"
@@ -316,6 +331,20 @@ onBeforeUnmount(() => {
   font-size: 16px;
   line-height: 1;
   flex-shrink: 0;
+}
+
+.status-problems .status-icon {
+  font-size: 15px;
+}
+
+.status-problems-errors:not(.is-zero),
+.status-problems-errors:not(.is-zero) .status-icon {
+  color: var(--error);
+}
+
+.status-problems-warnings:not(.is-zero),
+.status-problems-warnings:not(.is-zero) .status-icon {
+  color: var(--tertiary);
 }
 
 .status-caret {

@@ -8,7 +8,8 @@ export type WorkerRequest =
   | { type: 'repl'; statement: string }
   | { type: 'install'; pkg: string }
   | { type: 'sync-fs'; files: WorkspaceFile[] }
-  | { type: 'input'; value: string | null };
+  | { type: 'input'; value: string | null }
+  | { type: 'check'; code: string };
 
 export type WorkerResponse =
   | { type: 'ready' }
@@ -16,13 +17,17 @@ export type WorkerResponse =
   | { type: 'stdout' | 'stderr' | 'system' | 'error'; text: string; partial?: boolean }
   | { type: 'image'; dataUrl: string }
   | { type: 'need-input'; prompt: string }
-  | { type: 'done'; success: boolean; value?: string | null };
+  | { type: 'done'; success: boolean; value?: string | null }
+  | { type: 'check-result'; result: string };
 
 const post = (message: WorkerResponse) => (self as unknown as Worker).postMessage(message);
 
-// 绝对路径 + 变量赋值：让 @vite-ignore 生效，保留为运行时动态 import
-const PYODIDE_ESM_URL = '/pyodide/pyodide.mjs';
-const PYODIDE_INDEX_URL = '/pyodide/';
+// 绝对路径 + 变量赋值：让 @vite-ignore 生效，保留为运行时动态 import。
+// BASE_URL 在桌面端为 "/"，网页端为 GitHub Pages 子路径（如 "/Python-You/"），
+// Pyodide 运行时由各端构建分别复制到 BASE_URL/pyodide/。
+const PYODIDE_BASE = import.meta.env.BASE_URL || '/';
+const PYODIDE_ESM_URL = `${PYODIDE_BASE}pyodide/pyodide.mjs`;
+const PYODIDE_INDEX_URL = `${PYODIDE_BASE}pyodide/`;
 
 let engine: PyodideEngine | null = null;
 let resolveInput: ((value: string | null) => void) | null = null;
@@ -69,6 +74,10 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
 
       case 'sync-fs':
         engine?.syncFiles(message.files);
+        break;
+
+      case 'check':
+        post({ type: 'check-result', result: engine ? await engine.check(message.code) : '' });
         break;
     }
   } catch (err: any) {
