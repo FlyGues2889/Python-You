@@ -75,7 +75,7 @@
 
 # Python You 项目交接简报
 
-> 基线：`main` / v0.4.5 / 2026-12-05（功能提交到 `a1fd1ba`，版本号已统一）。
+> 基线：`main` / v0.4.11 / 2026-12-06（本轮按网页版 / 诊断 / 测验 / 编辑器分类提交并推送）。
 > 本文是**当前仓库的实测认知**，供主规划会话与各分对话直接复用；不是需求文档，也不替代 `REQUIREMENTS.md`。
 > 文中所有数字、文件位置、行为都以本仓库当前代码为准；改动前请先复核对应文件。
 
@@ -86,13 +86,13 @@
 - 这是一个 **Windows 桌面端 Python 学习 IDE**：Tauri 2 + Vue 3 + TypeScript + Vite 6 + `@m3e/web`，单窗口 1360×768，无系统标题栏。
 - 执行引擎三级降级：**本机 Python 子进程 → Pyodide（WASM Worker）→ 演示模式**。选择、并发闸门、stdin 分流、失败归类统一在 `src/engine/orchestrator.ts`。
 - 内容侧内置 **6 个教程系列 / 18 个阶段 / 125 个主题** 和 **75 组 / 283 道测验题**；教程数据同时供桌面端与 `docs/` 静态网页版使用。
-- `docs/` 是**第二套独立前端**（原生 JS + 生成好的数据文件），不是桌面端构建产物。
+- 网页版与桌面端**共用同一套 Vue 前端**（入口 `web/main.ts`），`docs/` 是 `pnpm build:web` 的构建产物；窄屏（≤800px）只开放教程阅读。
 - v0.3.8 新增**插件系统**（与 WorkSpace 同级的 `plugins/` 目录、`plugin.json`、教程注入、导航面板、主题、CSS、Blob 模块脚本）。
 - v0.4.1 新增**全局底部状态栏**、设置页分类导航与对比度、本地数据总览；插件支持移除与文件变化自动重扫；教程内容整体重写。
 - v0.4.5 新增**多编辑器分组 / 独立窗口 / 教程分栏 / 命令面板**，并把插件系统升级为**权限确认 + Host API + 插件设置与诊断**。
-- 教程网站（`docs/`）已同步：callout 渲染、主题 / 函数 / 方法 / API 搜索（可定位小节与表格行）、上次阅读位置恢复。
-- 当前健康度：`pnpm typecheck` / `pnpm build` / `cargo test` 通过；本地测试 **161 通过 / 0 失败**；架构不变量检查 **10 处违规**（全部是 `@tauri-apps` 桥接）；`docs/build-tutorial-data.mjs` 可正常重新生成。
-- 产品变更已提交到 `a1fd1ba`；本文档作为独立的文档提交维护，版本号统一为 `0.4.5`。
+- v0.4.11 新增**网页版共享前端 / 移动端教程阅读 / 语法检查与问题面板 / 测验代码题分栏与草稿 / 文件拖拽移动 / REPL 续行与状态保留**。
+- 当前健康度：`pnpm typecheck` / `pnpm build` / `pnpm build:web` / `cargo test` 通过；本地测试 **172 通过 / 0 失败**（17 个用例文件）；架构不变量检查 **11 处违规**（全部是 `@tauri-apps` 桥接）；网页版产物约 21 MB。
+- 本轮改动已按网页版 / 诊断 / 测验 / 编辑器分类提交并推送到 `main`，版本号统一为 `0.4.11`。
 
 ---
 
@@ -100,7 +100,7 @@
 
 - 面向 Python 初学者的“开箱即用”学习工具：不要求本机装 Python，也能用内置 WASM 引擎读教程、跑示例、做测验。
 - 核心页面（左侧 nav rail）：代码编辑（explorer）、学习（tutorial）、交互终端（console）、扩展包（packages）、设置（settings），以及插件贡献的导航面板；窗口底部是全局状态栏（任务、通知、光标、引擎、更新）。
-- 桌面端负责真实文件系统、本机解释器、pip、进程管理、自更新；网页版只保留教程 + Pyodide + 虚拟工作区。
+- 桌面端负责真实文件系统、本机解释器、pip、进程管理、自更新；网页版复用同一套 Vue 前端（入口 `web/main.ts`），提供教程、测验、编辑器、输出终端与问题面板，没有本机 Python、pip、插件、独立窗口和自更新；窄屏（≤800px）只开放教程阅读。
 - Windows 特性明显：单文件绿色版 exe、`python.exe`/`py` 启动器探测、Windows 保留文件名校验、批处理替换自身完成更新。
 
 窗口与安全配置（`src-tauri/tauri.conf.json`）：
@@ -120,6 +120,7 @@
 - 前端：Vue `^3.5.13`、TypeScript `^7.0.2`、Vite `^6.0.3`、`@m3e/web ^2.13.8`（原生 Web Components，shadow DOM；2026-12-04 由 2.10.0 升级）、`highlight.js ^11.11.1`、`pinia ^3.0.4` 已装但主链路基本用模块级 `ref` 单例。
 - 编辑器：**自研 textarea + 高亮 `<pre>` 叠层**，不是 CodeMirror/Monaco；只借用 `@lezer/python`、`@codemirror/lang-python` 做缩进解析。
 - 执行：本机 CPython 子进程；浏览器内 `pyodide ^314.0.3`，运行时文件由 Vite 复制到 `/pyodide/`。
+- 网页构建：`web/main.ts` 直接挂载同一个 `App.vue`；`vite.config.web.ts` 以 `web/` 为 root、产物写入 `docs/`，Pyodide 运行时复制到 `docs/pyodide/`，不依赖 CDN。
 - 桌面：Tauri 2 + Rust；`reqwest`、`sha2`、`regex`、`chrono` 用于自更新。
 - 包管理：pnpm（lockfile 在仓库根）。CI 使用 Node 22 + pnpm 11.8.0。
 - 语言：界面文案目前只有 `zh` 一套（`src/utils/i18n.ts` 的 `translations.zh`），设置页的“语言”目前没有实际多语言分支。
@@ -149,7 +150,9 @@
 
 ```
 pystudio/
-├─ src/                         桌面端前端（112 个源文件，不含字体）
+├─ web/                         网页端入口（main.ts / index.html / public / Pyodide CJK 子集字体）
+├─ vite.config.web.ts           网页端构建配置（root=web，产物写 docs/）
+├─ src/                         共享前端（125 个源文件，不含字体）
 │  ├─ App.vue                   总装配：导航、对话框、工作区、插件宿主桥接、启动流程
 │  ├─ main.ts                   createApp(App).mount
 │  ├─ types.ts                  FSItem / EditorTab / ConsoleOutput / RunResult / AppConfig
@@ -182,7 +185,7 @@ pystudio/
 │  │  ├─ selfComponents/{iconButton,loadingModal}.vue
 │  │  └─ tutor/                 教程/测验 UI、数据、搜索
 │  ├─ utils/                    桥接层、引擎适配、存储、i18n、插件、格式化等
-│  └─ assets/                   theme.css / font.css / m3eStyle.css / fonts（约 95.7 MiB）
+│  └─ assets/                   theme.css / base.css / index.css / index.web.css / font.css / fonts
 ├─ src-tauri/
 │  ├─ src/lib.rs                命令注册 + 退出清理
 │  ├─ src/fs.rs                 工作区白名单、CRUD、默认工作区、临时工作区
@@ -191,8 +194,8 @@ pystudio/
 │  ├─ src/download.rs           Python 安装包下载
 │  ├─ build.rs                  从 git remote 推导 repo slug + 写入构建时间
 │  └─ tauri.conf.json
-├─ docs/                        静态网页版（独立代码库，见 §13）
-├─ tests/                       本地测试运行器与 14 个用例文件（被 gitignore）
+├─ docs/                        网页版构建产物（GitHub Pages；源在 web/ + src/，见 §13）
+├─ tests/                       本地测试运行器与 17 个用例文件（被 gitignore）
 ├─ plugins/                     本地插件模板（被 gitignore；含 liquid-glass、example-plugin、permission-demo）
 ├─ dist/                        前端构建产物（被 gitignore）
 ├─ REQUIREMENTS.md              需求基线（被 gitignore，当前内容停在 v0.3.72）
@@ -318,10 +321,12 @@ pystudio/
 - 补全：`src/utils/pythonCompletions.ts` 提供候选；弹层支持 ↑↓、Enter/Tab 确认、Esc 关闭；输入法组合期间不接管按键。
 - 缩进：`pythonIndent.ts` 基于 `@lezer/python`；回车时按语法树计算缩进（P-5：整文档解析）。
 - 格式化：`codeFormat.ts` 词法级补空格 + `reindentText` 语法树重排；只对 `.py` 生效，非 Python 文件提示后不改写。
+- 诊断：`src/utils/diagnostics.ts` 按 tabId 保存问题；`python_check`（本机）或 Pyodide 检查脚本输出 JSON，编辑器画错误下划线/行号标记，状态栏与终端「问题」页共用。
+- 编辑器组：`EditorGroupPane.vue` / `EditorLayoutNode.vue` 负责分组、拆分与独立窗口，标签拖拽与布局状态在 `useEditorTabs.ts`。
 - 其它：撤销/重做栈、查找/替换、复制/剪切、光标行列、Tab 缩进、Ctrl+滚轮字号、保存/另存、未保存确认。
 - 非法中文标点 / 多余括号用覆盖层画红色细下划线（任务 8）。
 - `CodeUsageTooltip.vue`：编辑器与教程代码块共用的语法提示卡，Teleport 到 body，避免被滚动容器裁剪。
-- `CodeEditor` 对外 `defineExpose` 5 项；`App.vue` 用 `ref<any>` 持有 `fileTreeRef`，`EditorGroupPane.vue` 用 `ref<any>` 持有 `editorRef`（目标态 0 处，见 §14）。
+- `CodeEditor` 对外 `defineExpose` 6 项；`App.vue` 用 `ref<any>` 持有 `fileTreeRef`，`EditorGroupPane.vue` 用 `ref<any>` 持有 `editorRef`（目标态 0 处，见 §14）。
 
 ---
 
@@ -335,6 +340,7 @@ pystudio/
 - 标签：`useEditorTabs` 管理 `openTabs`、活动标签、dirty、`savedContent`、会话恢复；保存前比对 `mtime`，外部改动弹冲突对话框（覆盖/取消）。
 - 外部变更：`workspaceWatcher` 每 5 秒 `fs_scan_workspace` 对比快照；应用自己写盘后调 `prime()` 重建基线，避免把自己的改动报成外部变更。
 - 导入/导出：打开文件、打开文件夹、拖入、导出单文件；导入目录时由 Rust `fs_materialize_workspace` 落到临时工作区。
+- 拖动移动：`FileTree` 支持把文件/文件夹拖到目标文件夹；Rust `fs_move` 校验白名单、重名与“移动到自身子目录”。
 
 ### Rust（`src-tauri/src/fs.rs`）
 
@@ -356,8 +362,9 @@ pystudio/
   - 完整行到达后闭合；
   - 图片标记行走整行识别，不按片段渲染。
 - stderr 统一进 `createStderrSink`：先提取“错误类型 + 消息 + 最近文件/行号”摘要置顶，完整 traceback 作为可折叠详情；Pyodide 与 native 共用 `errorSummary.ts`。
+- 终端顶部有「输出 / 问题」两个标签页；问题页按文件分组展示诊断，点击跳到编辑器对应行列。
 - 终端底部输入行：`TerminalPanel` 把输入交给 `pythonRunner.submitRunInput`；Pyodide 等输入时也可取消（取消即中止本次执行）。
-- REPL 页 `REPLConsole.vue`：日志提升到 `App.vue` 的 `replLogs`，切页不丢，重启清空；本机是常驻进程，Pyodide 是逐语句执行，演示模式受限。
+- REPL 页 `REPLConsole.vue`：日志提升到 `App.vue` 的 `replLogs`，切页不丢，重启清空；`replInput.ts` 支持括号/三引号/反斜杠续行、行尾冒号语块等待空行、切页保留输入与历史、`Ctrl+C` 停止、`Ctrl+L` 清屏、回到最新输出。
 - 输出没有行数上限（P-6）：长时间 `print` 会持续增长 DOM。
 
 ---
@@ -385,16 +392,16 @@ pystudio/
 ### 测验
 
 - 五种题型：`choice`、`multi`、`blank`、`order`、`code`。
-- `code` 题把代码放进编辑器（`tutorial_demo.py` 缓冲），运行后由 `gradeOutput` 比对期望输出；三种引擎的判分链路要一致。
-- 通过态、作答、判分结果分别落 `python_you_completed_topics`、`python_you_quiz_answers`、`python_you_quiz_results`。
-- 教程滚动位置按主题单独存 key（`scrollKeyOf`）。
-- 搜索 `searchIndex.ts`：主题按标题 + 摘要；API 条目**从各主题表格派生**（按表头判断 function/method/module/keyword/exception/command/api），避免手写索引与正文漂移。搜索支持主题与 API 两类结果，点击跳到对应主题。
+- `code` 题把代码放进编辑器（`tutorial_demo.py` 缓冲），运行后由 `gradeOutput` 比对期望输出；编辑器右侧的 `QuizTaskPanel.vue` 展示题干、起始代码与期望输出，三种引擎的判分链路要一致。
+- 代码题草稿按「主题 + 题目」保存在 `python_you_quiz_code_drafts`（`quizDrafts.ts`），切换题目不会互相覆盖。
+- 通过态、作答、判分结果分别落 `python_you_completed_topics`、`python_you_quiz_answers`、`python_you_quiz_results`；测验页支持进度、整组提交、重置与逐题重试。
+- 教程滚动位置按主题单独存 key（`scrollKeyOf`）；阅读页显示预计阅读时间。
+- 搜索 `searchIndex.ts`：主题按标题 + 摘要，正文小节也能命中；API 条目**从各主题表格派生**（按表头判断 function/method/module/keyword/exception/command/api），点击跳到对应小节或表格行。
 
-### 网页版数据
+### 网页版
 
-- `docs/tutorial-data.js` 是生成物，当前含 6 系列 / 18 阶段 / 125 主题 / 75 组 283 题，生成日期 2026-10-08。
-- 源数据在 2026-10-14 仍有改动，但生成物统计与当前源码一致，不能仅凭时间戳判断是否过期；需要时重跑生成脚本核对。
-- 生成脚本当前失败，见 §13/§14。
+- 网页版直接复用 `src/` 的教程、测验、编辑器与诊断组件，不再生成 `tutorial-data.js`；`pnpm build:web` 输出 `docs/`。
+- 窄屏（≤800px）只开放教程阅读与目录抽屉；桌面端与网页端是同一套交互，差异只在能力（无本机 Python / pip / 插件 / 独立窗口）。
 
 ---
 
@@ -497,52 +504,55 @@ pystudio/
 
 ```bash
 pnpm install
-pnpm dev              # Vite，端口 1420
-pnpm typecheck        # tsc --noEmit
-pnpm build            # Vite 构建到 dist/
+pnpm dev              # 桌面端 Vite，端口 1420
+pnpm dev:web          # 网页端 Vite，端口 1421
+pnpm typecheck        # tsc --noEmit（含 web/）
+pnpm build            # 桌面端构建到 dist/
+pnpm build:web        # 网页端构建到 docs/
+pnpm preview:web      # 本地预览 docs/（按 /<repo>/ 子路径）
 pnpm tauri dev
 pnpm tauri build      # 产物在 src-tauri/target/.../release/
 ```
 
 ### 版本号同步点
 
-`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 三处必须一致；`Cargo.lock` / `pnpm-lock.yaml` 会随安装/构建更新。当前三处已统一为 `0.4.5`（`Cargo.lock` 的 `python-you` 条目同步）。
+`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 三处必须一致；`Cargo.lock` / `pnpm-lock.yaml` 会随安装/构建更新。当前三处已统一为 `0.4.11`（`Cargo.lock` 的 `python-you` 条目同步）。
 
 ### 字体体积
 
-`src/assets/fonts` 约 **95.7 MiB**（HarmonyOS Sans SC ×2、Maple Mono NF CN ×4、Nunito），`dist` 中约 **100.8 MB**。这是安装包体积的主要来源；优化方向是子集化或按需加载（P-3）。
+桌面端 `src/assets/fonts` 约 **95.7 MiB**（HarmonyOS Sans SC ×2、Maple Mono NF CN ×4、Nunito），`dist` 中约 **100.8 MB**。这是安装包体积的主要来源；优化方向是子集化或按需加载（P-3）。网页端不加载品牌字体，中文用系统字体、代码用 Consolas；Pyodide 绘图字体为按教程字符集裁剪的 `web/assets/PyodideCJK.ttf`（约 332 KB）。
 
 ### 网页版 `docs/`
 
-- 独立静态站：`index.html` + `app.js`（895 行）+ `style.css` + `tutorial-data.js` + `vendor/`。
-- 运行方式：任意静态服务器；Pyodide 走 CDN（`cdn.jsdelivr.net/pyodide/v0.26.4/full/`），不能直接 `file://` 双击（除组件库/字体已本地化）。
-- 数据生成：`node docs/build-tutorial-data.mjs` 用 Vite lib 模式把 TS 数据打成内存 ESM，再 `import(data:text/javascript;base64,...)`，最后写 `docs/tutorial-data.js`。
-- **已修复 v0.3.8 时的失败**：该次 `build()` 传 `configFile: false`，并设置 `rollupOptions.output.inlineDynamicImports: true / manualChunks: undefined`，避免应用侧分包产生相对依赖。2026-12-02 实测成功：6 系列 / 18 阶段 / 125 主题 / 75 组 283 题，产物约 489 KB。
-- `docs/README.md` 已更新为 6 系列 / 18 阶段 / 125 主题 / 75 组 283 题，并移除了失效的 `docs/tutor/`、`build-style.mjs`、`build-vendor.mjs` 说明。
-- 网页版已同步 callout 渲染、主题 / 函数 / 方法 / API 搜索（可定位到小节与表格行）以及上次阅读位置恢复；教程数据仍由生成脚本从 `src` 同步。
-- `docs/` 与 `src/` 仍是两套代码（L-13）：数据自动同步，桌面端教程 UI 的交互与样式改动仍需手工维护。
+- 源码：`web/main.ts` 挂载 `src/App.vue`，`web/index.html` 是入口；`web/public/` 放图标、截图、`.nojekyll` 与说明。
+- 构建：`pnpm build:web` 使用 `vite.config.web.ts`（root=`web`，产物写 `docs/`，按 `/<repo>/` 子路径部署）；`pnpm dev:web` 端口 1421，`pnpm preview:web` 本地预览。
+- Pyodide：构建时复制到 `docs/pyodide/`，不依赖 CDN；版本跟随 `package.json` 的 `pyodide` 依赖。
+- 与桌面端共用前端：教程、测验、编辑器、输出终端、问题面板同源；`docs/` 只是构建产物，不再有独立的 `app.js` / `style.css` / `tutorial-data.js`。
+- 移动端：≤800px 只开放教程阅读与目录抽屉，隐藏测验、编辑器与终端入口。
+- `docs/README.md` 由 `web/public/README.md` 复制，说明构建方式与网页端限制；`docs/` 约 21 MB（含 Pyodide 与字体）。
+- L-13（双代码库）已解决：网页端与桌面端共享 `src/`，仅构建配置分离。
 
 ---
 
-## 14. 当前验证状态（2026-12-05）
+## 14. 当前验证状态（2026-12-06）
 
 | 检查 | 结果 | 说明 |
 |---|---|---|
-| `pnpm typecheck` | ✅ 0 错误 | `tsc --noEmit` |
-| `pnpm build` | ✅ 通过 | 226 模块；vendor-m3e 1.54 MB（体积警告） |
-| `node tests\run.mjs` | ✅ 161 通过 / 0 失败 | 14 个用例文件；新增 `pluginManager.case.mjs` 7/7 |
-| `node tests\invariants.mjs` | ❌ 10 处违规 | ① 10 处；②③ 通过；④ 只报告 |
-| `cargo test` | ✅ 17 通过 / 0 失败 | `fs_list_plugin_folders` 等已注册 |
-| `node docs\build-tutorial-data.mjs` | ✅ 通过 | 6/18/125、75/283；产物约 489 KB |
-| git 工作区 | ✅ 干净 | 功能提交到 `a1fd1ba`；版本号统一为 `0.4.5` |
+| `pnpm typecheck` | ✅ 0 错误 | `tsc --noEmit`，含 `web/**/*.ts` |
+| `pnpm build` | ✅ 通过 | 229 模块；vendor-m3e 1.54 MB（体积警告） |
+| `pnpm build:web` | ✅ 通过 | 226 模块；产物写入 `docs/`，约 21 MB |
+| `node tests\run.mjs` | ✅ 172 通过 / 0 失败 | 17 个用例文件；新增 `quizDrafts` / `replContinuation` / `tutorialData` |
+| `node tests\invariants.mjs` | ❌ 11 处违规 | ① 11 处；②③ 通过；④ 只报告 |
+| `cargo test` | ✅ 17 通过 / 0 失败 | `fs_move` / `python_check` 等命令已注册 |
+| git 工作区 | ✅ 干净 | 本轮分类提交并推送；版本号统一为 `0.4.11` |
 
-> 测试已全部通过；此前 3 个过期期望已在 v0.4.5 之前的提交中修正（演示模式文案与 partial 行模型保留）。
+> 测试已全部通过；演示模式诚实性文案与 partial 行模型保留。
 
 ### 架构不变量违规
 
-- ① `@tauri-apps/*` 只允许出现在 `src/utils/native.ts`，实际 10 处：`App.vue`（plugin-opener）、`SettingsView.vue`（api/app）、`editorWindowBus.ts`（event ×2）、`editorWindows.ts`（webviewWindow）、`nativeUpdater.ts`（core/event）、`tauriWindow.ts`（window ×3）。
+- ① `@tauri-apps/*` 只允许出现在 `src/utils/native.ts`，实际 11 处：`App.vue`（plugin-opener）、`SettingsView.vue`（api/app）、`editorWindowBus.ts`（event ×2）、`editorWindows.ts`（webviewWindow）、`nativeUpdater.ts`（core/event）、`tauriWindow.ts`（window ×4）。
 - ② 已通过：`pluginManager.ts` 从 `src/types/tutorial.ts` 引用类型，`src/utils/**` 不再依赖 `src/components/**`。
-- ④ 报告：`defineExpose` 共 9 项；`ref<any>` 2 处（`App.vue` 的 `fileTreeRef`、`EditorGroupPane.vue` 的 `editorRef`）。
+- ④ 报告：`defineExpose` 共 10 项；`ref<any>` 2 处（`App.vue` 的 `fileTreeRef`、`EditorGroupPane.vue` 的 `editorRef`）。
 
 ---
 
@@ -555,12 +565,11 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 | P-4 | 每次击键全量高亮 | `CodeEditor.vue` 的 `highlightedCode` | 大文件输入卡顿 | 增量高亮/防抖/可视区高亮 |
 | P-5 | 回车整文档 lezer 解析 | `pythonIndent.ts` 调用点 | 大文件回车延迟 | 局部解析/缓存 |
 | P-6 | 终端输出无上限 | `TerminalPanel.vue` / `consoleOutputs` | 长输出内存与 DOM 压力 | 环形缓冲/上限提示 |
+| W-1 | 网页版构建产物约 21 MB | `docs/assets` + `docs/pyodide` | 仓库体积增长 | 可接受；需要时改 CI 构建或按需清理 |
 | L-12 | `.vue` 不参与 `tsc` 类型检查 | `typecheck` 只跑 `tsc` | 模板/ Props 错误漏检 | 加 `vue-tsc --noEmit`（依赖已装） |
-| L-13 | `docs/` 与 `src/` 双代码库 | 两套教程渲染 | 功能/文案漂移 | 明确同步流程或抽共享层 |
-| D-1 | README 教程数字过期 | README 写 5 系列/15 阶段/114 主题 | 对外信息错误 | 改为 6/18/125 |
-| D-2 | REQUIREMENTS 停在 v0.3.72 | 缺插件、搜索、通知、状态栏、对比度、编辑器分组等 | 需求追溯失真 | 补 v0.3.8–v0.4.5 变更 |
+| D-2 | REQUIREMENTS 停在 v0.3.72 | 缺插件、搜索、通知、状态栏、对比度、编辑器分组、网页版等 | 需求追溯失真 | 补 v0.3.8–v0.4.11 变更 |
 | A-1 | `src/types.ts` 的 `BackendCapabilities` 死类型 | 无引用 | 契约漂移隐患 | 删除或统一 |
-| A-2 | 文档/注释与实际不一致 | `docs/README`、`REQUIREMENTS` 等旧描述 | 误导后续会话 | 随代码修正 |
+| A-2 | 文档/注释与实际不一致 | `REQUIREMENTS` 等旧描述 | 误导后续会话 | 随代码修正 |
 
 > `problem.md` 里还有更早的历史问题与修复记录，可作为回归清单；`REQUIREMENTS.md` 的 FR/NFR 编号仍是需求追溯的主要依据（虽然版本落后）。
 
@@ -575,11 +584,13 @@ node tests\run.mjs consoleLines    # 按文件名过滤
 node tests\invariants.mjs          # 架构不变量，违规时退出码非零
 cargo test --manifest-path src-tauri/Cargo.toml
 pnpm build
+pnpm build:web                     # 构建网页版到 docs/
 ```
 
 约束：
 
-- 产品变更已提交到 `a1fd1ba`，版本号统一为 `0.4.5`；后续会话不要回退编辑器分组、命令面板、插件权限与教程分栏等行为。
+- 版本号统一为 `0.4.11`，本轮改动已分类提交并推送；后续会话不要回退网页版共享前端、问题面板、测验代码题分栏、文件拖拽移动与 REPL 续行等行为。
+- 网页端改动后跑 `pnpm build:web` 并提交 `docs/`；`docs/` 是构建产物，不要手改。
 - `tests/**/*.mjs` 被 `.gitignore` 的 `*.mjs` 规则忽略（`docs/*.mjs` 有例外）；新增测试默认不会进 git，这是现状，不要擅自改 `.gitignore`。
 - `plugins/`、`promo/`、`REQUIREMENTS.md`、`problem.md`、`*.txt`、`*.ps1`、`*.cjs` 都被忽略；不要以为 `git status` 干净就代表这些文件没改。
 - `dist/`、`src-tauri/target/`、`node_modules/` 都是生成物。
@@ -599,11 +610,12 @@ pnpm build
 
 | 工作流 | 范围 | 输入 | 输出/验收 |
 |---|---|---|---|
-| A. 文档校准 | `README.md`、`REQUIREMENTS.md`、`problem.md` | 本文 §9/§10/§14 | 数字与现状一致；`docs/README` 已更新，剩余 README 教程数字与 REQUIREMENTS |
-| B. 测试对齐 | `tests/*.case.mjs` | 本文 §13/§14 | 已完成：14 个用例文件、161 断言全绿；新增 `pluginManager` 用例 |
+| A. 文档校准 | `README.md`、`REQUIREMENTS.md`、`problem.md` | 本文 §9/§10/§14 | README 教程数字与文档已更新；剩余 REQUIREMENTS |
+| B. 测试对齐 | `tests/*.case.mjs` | 本文 §13/§14 | 已完成：17 个用例文件、172 断言全绿；新增 `quizDrafts` / `replContinuation` / `tutorialData` |
 | C. 插件系统收口 | `PluginSettingsView.vue`、`pluginManager.ts`、`pluginHost.ts`、`App.vue`、README 插件章节 | 本文 §10 | 已完成：Host API、权限确认、命令面板、设置页分区、教程/测验、移除清理、文档同步；剩余 `apiVersion` 兼容分支 |
 | D. 性能与编辑器 | `CodeEditor.vue`、`consoleLines`/`TerminalPanel`、`pythonIndent.ts` | P-4/P-5/P-6 | 有可量化对比（大文件输入、长输出、回车延迟） |
 | E. 架构收敛 | `native.ts` 桥接、`pluginManager` 分层、`ref<any>`/`defineExpose` | `tests/invariants.mjs` | ①–③ 归零；④ 数字下降；typecheck/tests 不退化 |
+| F. 网页端 | `web/`、`vite.config.web.ts`、`src/assets/index.web.css`、`docs/` | 本文 §13 | `build:web` 通过；窄屏阅读模式；`docs/` 产物同步 |
 
 ### 分会话交付格式
 

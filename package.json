@@ -1,11 +1,14 @@
 {
   "name": "python-you",
   "private": true,
-  "version": "0.4.5",
+  "version": "0.4.11",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "dev:web": "vite --config vite.config.web.ts",
+    "build:web": "vite build --config vite.config.web.ts",
+    "preview:web": "vite preview --config vite.config.web.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri"
