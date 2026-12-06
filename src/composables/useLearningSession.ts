@@ -10,6 +10,8 @@ import { t } from '../utils/i18n';
 import { gradeOutput } from '../utils/quizGrader';
 
 const LAST_TOPIC_KEY = 'python_you_last_tutorial_topic';
+// 代码题通过后返回测验页时，让 QuizView 滚到下一道未完成题
+const QUIZ_FOCUS_KEY = 'python_you_quiz_focus_topic';
 
 export interface TutorialSource {
   id: string;
@@ -17,6 +19,9 @@ export interface TutorialSource {
   isQuiz?: boolean;
   questionId?: string;
   expectedOutput?: string;
+  /** 代码题题干：载入编辑器后仍显示在编辑器上方 */
+  question?: string;
+  hint?: string;
 }
 
 export interface LearningDeps {
@@ -64,8 +69,7 @@ export function useLearningSession(deps: LearningDeps) {
     }));
   });
 
-  // 工具栏「检查答案 / 返回教程」可用状态：已加载 tutorial_demo.py 且处于教程/测验上下文
-  // （原为 v-if 隐藏，现改为始终渲染、无上下文时禁用）
+  // 教程代码上下文是否有效：已加载 tutorial_demo.py 且仍处于教程/测验来源
   const isTutorialQuizMode = computed(() => {
     return !!(activeTutorialSource.value && deps.getActiveTab()?.name === 'tutorial_demo.py');
   });
@@ -79,7 +83,7 @@ export function useLearningSession(deps: LearningDeps) {
     safeStorage.setItem(LAST_TOPIC_KEY, id);
   };
 
-  /** 手动从文件树打开文件时清除教程来源（否则「检查答案/返回教程」会残留在 tutorial_demo.py 上） */
+  /** 手动从文件树打开文件时清除教程来源（否则教程分栏会残留上一次的代码题上下文） */
   const clearTutorialSource = () => {
     activeTutorialSource.value = null;
   };
@@ -89,13 +93,15 @@ export function useLearningSession(deps: LearningDeps) {
    * 返回工作区缓冲所需字段（App 侧负责 tutorial_demo.py 落盘与开标签）；
    * prevBufferKey 是更新前的缓冲区键——同一题重复载入时保留已写入的作答。
    */
-  const beginTutorialLoad = (payload: { code: string; topicId: string; topicTitle: string; isQuiz?: boolean; questionId?: string; expectedOutput?: string } | string) => {
+  const beginTutorialLoad = (payload: { code: string; topicId: string; topicTitle: string; isQuiz?: boolean; questionId?: string; expectedOutput?: string; question?: string; hint?: string } | string) => {
     let code = '';
     let topicId = '';
     let topicTitle = '';
     let isQuiz = false;
     let questionId = '';
     let expectedOutput = '';
+    let question = '';
+    let hint = '';
 
     if (typeof payload === 'string') {
       code = payload;
@@ -106,6 +112,8 @@ export function useLearningSession(deps: LearningDeps) {
       isQuiz = !!payload.isQuiz;
       questionId = payload.questionId || '';
       expectedOutput = payload.expectedOutput || '';
+      question = payload.question || '';
+      hint = payload.hint || '';
     }
 
     if (topicId) {
@@ -114,7 +122,9 @@ export function useLearningSession(deps: LearningDeps) {
         title: (topicTitle || t('correspondingTutorial')) + (isQuiz ? t('quizSuffix') : ''),
         isQuiz: isQuiz || undefined,
         questionId: questionId || undefined,
-        expectedOutput: expectedOutput || undefined
+        expectedOutput: expectedOutput || undefined,
+        question: question || undefined,
+        hint: hint || undefined
       };
       activeTutorialTopicId.value = topicId;
     }
@@ -140,7 +150,7 @@ export function useLearningSession(deps: LearningDeps) {
     }
   };
 
-  // 「检查答案」FAB（已答对）：回到对应小节的测验界面
+  // 返回测验：回到对应小节的测验界面
   const handleReturnToQuiz = (topicId: string) => {
     deps.setActiveNavTab('tutorial');
     if (topicId) {
@@ -190,6 +200,13 @@ export function useLearningSession(deps: LearningDeps) {
     if (passed) {
       deps.quizData.syncCompletion(src.id);
       deps.showToast(t('toastQuizPassed'));
+      // 代码题通过后自动回到测验页：答题的下一步是看下一题，而不是留在编辑器
+      if (src.isQuiz && src.questionId) {
+        safeStorage.setItem(QUIZ_FOCUS_KEY, src.id);
+        window.setTimeout(() => {
+          if (activeTutorialSource.value === src) handleReturnToQuiz(src.id);
+        }, 1200);
+      }
     } else {
       // 判分失败：打开持久对比弹窗（完整输出、逐行标红），Toast 仅作入口摘要
       quizCompareDialog.value = {

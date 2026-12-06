@@ -12,7 +12,7 @@ import CodeUsageTooltip from '../CodeUsageTooltip.vue';
 import TutorialFormattedText from './TutorialFormattedText.vue';
 import type { TopicTarget } from './searchIndex';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   topic: TutorialTopic;
   isCompleted?: boolean;
   /** 当前系列的阶段（用于上一节/下一节导航；由 TutorialView 传入） */
@@ -24,7 +24,20 @@ const props = defineProps<{
   searchTarget?: (TopicTarget & { nonce: number }) | null;
   /** 从测验里搜索跳到文章时记下的原测验；非空时文章顶部显示「返回测验」 */
   returnToQuizTopicId?: string;
-}>();
+  /** 左上角按钮：'home' 回学习首页（默认），'previous' 回上一步（教程主视图用） */
+  backMode?: 'home' | 'previous';
+  /** 窄屏时是否显示「打开目录」悬浮入口（教程分栏阅读器里不需要） */
+  showTocDrawer?: boolean;
+  /** 教程分栏阅读器：隐藏重复的标题栏（主页按钮 + 面包屑），由分栏表头承担 */
+  embedded?: boolean;
+  /** 手机端只读教程：隐藏测验入口与目录 FAB（只保留回到顶部） */
+  mobile?: boolean;
+}>(), {
+  backMode: 'home',
+  showTocDrawer: true,
+  embedded: false,
+  mobile: false,
+});
 
 // 代码块配色跟随设置里的代码主题：主题类挂在块上，底色/前景/词法色由 theme.css 的 .theme-* 提供
 const codeThemeClass = computed(() => `theme-${props.codeTheme || 'github-dark'}`);
@@ -40,6 +53,7 @@ const calloutIconOf = (variant: TutorialCalloutVariant): string => {
 
 const emit = defineEmits<{
   (e: 'select-topic', topicId: string): void;
+  (e: 'back'): void;
   (e: 'back-to-home'): void;
   (e: 'load-code-to-editor', payload: { code: string; topicId: string; topicTitle: string }): void;
   (e: 'toggle-completed'): void;
@@ -49,7 +63,9 @@ const emit = defineEmits<{
 }>();
 
 const contentViewRef = ref<HTMLElement | null>(null);
-const copiedCode = ref(false);
+// 复制反馈按代码块记：主示例与各小节代码块各自显示对勾
+const copiedCodeKey = ref('');
+const tocDrawerOpen = ref(false);
 const { t } = useI18n();
 
 const hasQuiz = computed(() => !!getTopicQuiz(props.topic.id));
@@ -58,6 +74,16 @@ const hasQuiz = computed(() => !!getTopicQuiz(props.topic.id));
 // 统一包成方法引用，状态本身仍由父级持有（isCompleted prop + toggle-completed 事件）
 const onToggleCompleted = () => emit('toggle-completed');
 const onOpenQuiz = () => emit('open-quiz');
+const onHeaderBack = () => {
+  if (props.backMode === 'previous') emit('back');
+  else emit('back-to-home');
+};
+const openTocDrawer = () => {
+  tocDrawerOpen.value = true;
+};
+const closeTocDrawer = () => {
+  tocDrawerOpen.value = false;
+};
 
 const showBackToTop = ref(false);
 
@@ -171,6 +197,7 @@ const restoreOrResetScroll = (isTopicChanged: boolean) => {
    打开文章后滚动到对应表格行并短暂高亮；行缺失时退回整个小节。 */
 let revealToken = 0;
 let targetHighlightTimer: number | null = null;
+let termHighlightTimer: number | null = null;
 
 const targetElementId = (target: TopicTarget): string | null => {
   if (target.sectionIndex === undefined) return null;
@@ -180,17 +207,75 @@ const targetElementId = (target: TopicTarget): string | null => {
   return `section-${props.topic.id}-${target.sectionIndex}`;
 };
 
+// 全文搜索命中的词用 CSS Custom Highlight API 标出来：
+// 只注册 Range、不改 DOM，避免和 Vue 的文本节点 patch 打架（卸载文章时会报 nextSibling 为空）。
+// 不支持该 API 的旧内核退化为「只闪烁整个小节」，不影响定位。
+const HIGHLIGHT_NAME = 'tutorial-search';
+
+const clearTermHighlight = () => {
+  const css = CSS as unknown as { highlights?: Map<string, unknown> };
+  css.highlights?.delete(HIGHLIGHT_NAME);
+  if (termHighlightTimer !== null) {
+    window.clearTimeout(termHighlightTimer);
+    termHighlightTimer = null;
+  }
+};
+
+const highlightTermIn = (root: HTMLElement | null, term?: string) => {
+  clearTermHighlight();
+  const q = (term || '').trim();
+  if (!root || !q) return;
+  const HighlightCtor = (window as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
+  const css = CSS as unknown as { highlights?: Map<string, unknown> };
+  if (!HighlightCtor || !css.highlights) return;
+
+  const lower = q.toLowerCase();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent) return NodeFilter.FILTER_REJECT;
+      if (parent.closest('script, style')) return NodeFilter.FILTER_REJECT;
+      return (node.nodeValue || '').toLowerCase().includes(lower)
+        ? NodeFilter.FILTER_ACCEPT
+        : NodeFilter.FILTER_REJECT;
+    },
+  });
+
+  const ranges: Range[] = [];
+  while (walker.nextNode() && ranges.length < 30) {
+    const node = walker.currentNode as Text;
+    const text = node.nodeValue || '';
+    const lowerText = text.toLowerCase();
+    let from = 0;
+    let at = lowerText.indexOf(lower);
+    while (at >= 0 && ranges.length < 30) {
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + q.length);
+      ranges.push(range);
+      from = at + q.length;
+      at = lowerText.indexOf(lower, from);
+    }
+  }
+
+  if (ranges.length > 0) {
+    css.highlights.set(HIGHLIGHT_NAME, new HighlightCtor(...ranges));
+    termHighlightTimer = window.setTimeout(clearTermHighlight, 5000);
+  }
+};
+
 const revealSearchTarget = () => {
   const target = props.searchTarget;
   if (!target || target.topicId !== props.topic.id) return;
   const token = ++revealToken;
   const id = targetElementId(target);
-  if (!id) return;
+  const selector = id ? `#${CSS.escape(id)}` : '.main-content';
+  if (!id && !target.term) return;
 
   // 内容刚挂载时滚动容器和表格可能还没渲染完，按帧重试一小段时间
   const attempt = (left: number) => {
     if (token !== revealToken) return;
-    const el = contentViewRef.value?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+    const el = contentViewRef.value?.querySelector<HTMLElement>(selector);
     const sc = paneScroller(contentViewRef.value);
     if (el && sc && el.getBoundingClientRect().height > 0) {
       // 直接改 shadow 内滚动容器的 scrollTop：比 scrollIntoView 更可控，
@@ -199,14 +284,17 @@ const revealSearchTarget = () => {
       if (Math.abs(delta) > 1) {
         sc.scrollTop = Math.max(0, sc.scrollTop + delta);
       }
-      document.querySelectorAll('.is-search-target').forEach(node => node.classList.remove('is-search-target'));
-      void el.offsetWidth; // 强制回流：连续点同一行时也要重新触发闪烁
-      el.classList.add('is-search-target');
-      if (targetHighlightTimer !== null) window.clearTimeout(targetHighlightTimer);
-      targetHighlightTimer = window.setTimeout(() => {
-        el.classList.remove('is-search-target');
-        targetHighlightTimer = null;
-      }, 2400);
+      if (id) {
+        document.querySelectorAll('.is-search-target').forEach(node => node.classList.remove('is-search-target'));
+        void el.offsetWidth; // 强制回流：连续点同一行时也要重新触发闪烁
+        el.classList.add('is-search-target');
+        if (targetHighlightTimer !== null) window.clearTimeout(targetHighlightTimer);
+        targetHighlightTimer = window.setTimeout(() => {
+          el.classList.remove('is-search-target');
+          targetHighlightTimer = null;
+        }, 2400);
+      }
+      highlightTermIn(el, target.term);
       return;
     }
     if (left > 0) requestAnimationFrame(() => attempt(left - 1));
@@ -261,6 +349,7 @@ onUnmounted(() => {
   tocResizeObserver?.disconnect();
   tocResizeObserver = null;
   revealToken++;
+  clearTermHighlight();
   if (targetHighlightTimer !== null) {
     window.clearTimeout(targetHighlightTimer);
     targetHighlightTimer = null;
@@ -271,6 +360,8 @@ watch(() => props.topic?.id, (newId, oldId) => {
   if (newId === oldId) return;
   // 先记下上一篇读到哪儿（watch 在 DOM 更新前触发，此时读到的还是旧内容的位置）
   if (oldId) saveScroll(oldId);
+  clearTermHighlight();
+  tocDrawerOpen.value = false;
   restoreOrResetScroll(true);
 });
 
@@ -313,15 +404,6 @@ const currentIndex = computed(() => {
   return allTopics.value.findIndex(t => t.id === props.topic.id);
 });
 
-// 面包屑第三级：当前文章所属的阶段（子分类归属其父阶段）
-const stageTitle = computed(() => {
-  for (const stage of localizedStages.value) {
-    if (stage.topics?.some(t => t.id === props.topic.id)) return stage.title;
-    if (stage.subcategories?.some(sub => sub.topics.some(t => t.id === props.topic.id))) return stage.title;
-  }
-  return props.topic.stage || '';
-});
-
 const prevTopic = computed(() => {
   if (currentIndex.value > 0) {
     return allTopics.value[currentIndex.value - 1];
@@ -336,11 +418,12 @@ const nextTopic = computed(() => {
   return null;
 });
 
-const copyCode = async (code: string) => {
+const copyCode = async (code: string, key: string) => {
   const ok = await copyToClipboard(code);
-  copiedCode.value = ok;
+  if (!ok) return;
+  copiedCodeKey.value = key;
   setTimeout(() => {
-    copiedCode.value = false;
+    if (copiedCodeKey.value === key) copiedCodeKey.value = '';
   }, 2000);
 };
 
@@ -413,20 +496,19 @@ const onCodeHover = (e: MouseEvent) => {
       <CodeUsageTooltip :visible="codeTooltip.visible" :syntax="codeTooltip.syntax"
         :description="codeTooltip.description" :x="codeTooltip.x" :y="codeTooltip.y" />
       <div class="main-content">
-        <!-- 正文标题栏：返回学习首页按钮 + 面包屑，与测验页题头同一排法（按钮在左、图标同款）。
-             面包屑：学习 / 当前系列 / 所属阶段 / 当前文章（第一级也可点击返回学习首页）。
+        <!-- 正文标题栏：返回按钮 + 面包屑，与测验页题头同一排法（按钮在左、图标同款）。
+             面包屑只保留学习首页、系列与当前文章；分栏阅读器里由分栏表头显示位置，整行不重复渲染。
              各标签都必须是不带元素包裹的纯文本：m3e 的 breadcrumb-item 以
              「插槽内恰好一个元素且其尺寸 ≤28×28」判定图标项，而包裹元素在 slotchange 时
              尚未布局、量到 0×0 即被判为图标项，该项会被永久压成固定方块并裁掉文字。 -->
-        <div class="article-header">
-          <m3e-icon-button class="article-back-btn" variant="outlined" :title="t('backToLearnHome')"
-            @click="emit('back-to-home')">
-            <span class="material-symbols-rounded">home</span>
+        <div v-if="!embedded" class="article-header">
+          <m3e-icon-button class="article-back-btn" variant="outlined"
+            :title="backMode === 'previous' ? t('backToPrevious') : t('backToLearnHome')" @click="onHeaderBack">
+            <span class="material-symbols-rounded">{{ backMode === 'previous' ? 'arrow_back' : 'home' }}</span>
           </m3e-icon-button>
           <m3e-breadcrumb class="article-breadcrumb density-3">
             <m3e-breadcrumb-item @click="emit('back-to-home')">{{ t('navTutorial') }}</m3e-breadcrumb-item>
             <m3e-breadcrumb-item disabled>{{ seriesTitle || topic.stage }}</m3e-breadcrumb-item>
-            <m3e-breadcrumb-item disabled>{{ stageTitle }}</m3e-breadcrumb-item>
             <m3e-breadcrumb-item>{{ topic.title }}</m3e-breadcrumb-item>
           </m3e-breadcrumb>
         </div>
@@ -475,11 +557,11 @@ const onCodeHover = (e: MouseEvent) => {
               <span class="code-title">{{ t('tutorialInteractiveExample') }}</span>
             </div>
             <div class="header-actions">
-              <m3e-button variant="tonal" size="extra-small" @click="copyCode(topic.content.codeExample!)">
-                <span slot="icon" class="material-symbols-rounded">{{ copiedCode ? 'check' : 'content_copy' }}</span>
-                {{ copiedCode ? t('tutorialCopied') : t('tutorialCopyCode') }}
-              </m3e-button>
-              <m3e-button variant="filled" size="extra-small" :title="t('tutorialClickToRun')"
+              <m3e-icon-button variant="tonal" size="extra-small"
+                @click="copyCode(topic.content.codeExample!, 'main')">
+                <span class="material-symbols-rounded">{{ copiedCodeKey === 'main' ? 'check' : 'content_copy' }}</span>
+              </m3e-icon-button>
+              <m3e-button class="tutorial-run-btn" variant="filled" size="extra-small" :title="t('tutorialClickToRun')"
                 @click="openInEditor(topic.content.codeExample!)">
                 <span slot="icon" class="material-symbols-rounded">play_arrow</span>
                 {{ t('tutorialRunInIDE') }}
@@ -525,10 +607,17 @@ const onCodeHover = (e: MouseEvent) => {
           <div v-if="section.code" class="code-example-card sub-card">
             <div class="card-header">
               <span class="code-title">{{ t('tutorialCodeSnippet') }}</span>
-              <m3e-button variant="filled" size="extra-small" @click="openInEditor(section.code!)">
-                <span slot="icon" class="material-symbols-rounded">play_arrow</span>
-                {{ t('tutorialImportAndRun') }}
-              </m3e-button>
+              <div class="header-actions">
+                <m3e-icon-button variant="tonal" size="extra-small"
+                  @click="copyCode(section.code!, `section-${idx}`)">
+                  <span class="material-symbols-rounded">{{ copiedCodeKey === `section-${idx}` ? 'check' : 'content_copy'
+                    }}</span>
+                </m3e-icon-button>
+                <m3e-button class="tutorial-run-btn" variant="filled" size="extra-small" @click="openInEditor(section.code!)">
+                  <span slot="icon" class="material-symbols-rounded">play_arrow</span>
+                  {{ t('tutorialImportAndRun') }}
+                </m3e-button>
+              </div>
             </div>
             <pre class="code-block" :class="codeThemeClass"><code class="hljs" v-html="highlightPython(section.code!)"
                 @mousemove="onCodeHover" @mouseleave="hideCodeTooltip"></code></pre>
@@ -578,7 +667,7 @@ const onCodeHover = (e: MouseEvent) => {
             <span slot="icon" class="material-symbols-rounded">{{ isCompleted ? 'check_circle' : 'radio_button_unchecked' }}</span>
             {{ isCompleted ? t('markedComplete') : t('markComplete') }}
           </m3e-button>
-          <m3e-button v-if="hasQuiz" variant="filled" size="medium" :title="t('completeQuizTitle')"
+          <m3e-button v-if="hasQuiz && !mobile" variant="filled" size="medium" :title="t('completeQuizTitle')"
             @click="onOpenQuiz">
             <span slot="icon" class="material-symbols-rounded">fact_check</span>
             {{ t('quizBtn') }}
@@ -613,6 +702,12 @@ const onCodeHover = (e: MouseEvent) => {
           :title="t('backToTop')" @click="scrollToTop">
           <span class="material-symbols-rounded">arrow_upward</span>
         </m3e-fab>
+
+        <!-- 窄屏 / 分栏阅读时右侧目录放不下：给一个悬浮入口，点开抽屉看目录 -->
+        <m3e-fab v-if="hasSections && !tocVisible && showTocDrawer !== false && !mobile" class="tutorial-toc-fab" size="small"
+          variant="tonal" :title="t('tocOpen')" @click="openTocDrawer">
+          <span class="material-symbols-rounded">toc</span>
+        </m3e-fab>
       </div>
 
       <!-- TOC Sidebar（右侧）：m3e-toc 自动扫描正文(id="tutorial-article")的 h1-h6 生成目录，
@@ -628,6 +723,27 @@ const onCodeHover = (e: MouseEvent) => {
         </aside>
       </Transition>
     </div>
+
+    <Teleport to="body">
+      <Transition name="toc-drawer">
+        <div v-if="tocDrawerOpen" class="toc-drawer-layer" @click.self="closeTocDrawer">
+          <aside class="toc-drawer">
+            <div class="toc-drawer-head">
+              <span class="toc-drawer-title">{{ t('tocTitle') }}</span>
+              <m3e-icon-button size="extra-small" :title="t('close')" @click="closeTocDrawer">
+                <span class="material-symbols-rounded">close</span>
+              </m3e-icon-button>
+            </div>
+            <m3e-toc for="tutorial-article" max-depth="2" class="toc-nav">
+              <span slot="overline">
+                <TutorialFormattedText :text="topic.stage" />
+              </span>
+              <span slot="title">{{ t('tocTitle') }}</span>
+            </m3e-toc>
+          </aside>
+        </div>
+      </Transition>
+    </Teleport>
   </m3e-content-pane>
 </template>
 
@@ -1043,7 +1159,82 @@ pre code {
   justify-content: center;
   align-items: center;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 8px;
+}
+
+.completion-hint {
+  margin: 0 0 24px;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}
+
+/* 全文搜索命中词：与结果列表里的高亮同一套配色，正文里也能一眼看到 */
+:global(::highlight(tutorial-search)) {
+  background-color: color-mix(in srgb, var(--primary) 28%, transparent);
+  color: inherit;
+}
+
+/* 窄屏目录入口：排在「回到顶部」和「打开分栏」之上，避免三个 FAB 重叠 */
+.tutorial-toc-fab {
+  position: fixed;
+  right: 24px;
+  bottom: calc(var(--statusbar-height, 26px) + 12px + 36px + 8px + 36px + 8px);
+  z-index: 7;
+}
+
+.toc-drawer-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+  background-color: color-mix(in srgb, #000 32%, transparent);
+}
+
+.toc-drawer {
+  width: min(320px, 86vw);
+  height: 100%;
+  padding: 20px 18px;
+  overflow-y: auto;
+  background-color: var(--surface-color);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+  box-sizing: border-box;
+}
+
+.toc-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.toc-drawer-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-color);
+}
+
+.toc-drawer-enter-active,
+.toc-drawer-leave-active {
+  transition: opacity var(--motion-effects);
+}
+
+.toc-drawer-enter-active .toc-drawer,
+.toc-drawer-leave-active .toc-drawer {
+  transition: transform var(--motion-spatial-fast);
+}
+
+.toc-drawer-enter-from,
+.toc-drawer-leave-to {
+  opacity: 0;
+}
+
+.toc-drawer-enter-from .toc-drawer,
+.toc-drawer-leave-to .toc-drawer {
+  transform: translateX(32px);
 }
 
 </style>

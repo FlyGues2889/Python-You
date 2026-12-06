@@ -64,10 +64,19 @@ export const TUTORIAL_SERIES: TutorialSeries[] = [
   },
 ];
 
-import { getPluginTutorials } from '../../utils/pluginManager';
+import { getPluginTutorials, pluginRevision } from '../../utils/pluginManager';
+
+// 系列列表在插件启停之间保持不变：缓存合并结果，避免每次查找都重建数组
+let cachedSeries: TutorialSeries[] | null = null;
+let cachedSeriesRevision = -1;
 
 export function getTutorialSeries(): TutorialSeries[] {
-  return [...TUTORIAL_SERIES, ...getPluginTutorials()];
+  const revision = pluginRevision.value;
+  if (!cachedSeries || cachedSeriesRevision !== revision) {
+    cachedSeries = [...TUTORIAL_SERIES, ...getPluginTutorials()];
+    cachedSeriesRevision = revision;
+  }
+  return cachedSeries;
 }
 
 export function getSeriesById(seriesId: string | null): TutorialSeries | undefined {

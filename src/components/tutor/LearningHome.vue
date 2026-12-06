@@ -11,6 +11,8 @@ import type { TopicTarget } from './searchIndex';
 const props = defineProps<{
   /** 已完成主题 id 集合（由 TutorialView 传入，与目录树的进度同源） */
   completedTopics?: Set<string>;
+  /** 手机端只读教程：隐藏所有测验入口 */
+  mobile?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -96,6 +98,58 @@ const resume = computed(() => {
 const seriesCompletable = (series: TutorialSeries): boolean =>
   topicsOf(series).some(topic => topic.kind !== 'reference');
 
+interface NextStep {
+  seriesId: string;
+  seriesTitle: string;
+  topicId: string;
+  topicTitle: string;
+  hasQuiz: boolean;
+}
+
+// 下一步建议：优先接上次进入的系列，找第一篇没完成的文章；
+// 都读完了就推荐一套还没全对的测验。首页不是只给「继续上次」，而是给出具体下一动作。
+const nextStep = computed<NextStep | null>(() => {
+  const lastSeriesId = safeStorage.getItem(LAST_SERIES_KEY);
+  const ordered = [...seriesList.value].sort((a, b) => {
+    if (a.id === lastSeriesId) return -1;
+    if (b.id === lastSeriesId) return 1;
+    return 0;
+  });
+
+  for (const series of ordered) {
+    const topic = topicsOf(series).find(item =>
+      item.kind !== 'reference' && !props.completedTopics?.has(item.id)
+    );
+    if (topic) {
+      return {
+        seriesId: series.id,
+        seriesTitle: series.title,
+        topicId: topic.id,
+        topicTitle: topic.title,
+        hasQuiz: !!getTopicQuiz(topic.id),
+      };
+    }
+  }
+
+  for (const series of ordered) {
+    const topic = topicsOf(series).find(item => {
+      const score = getTopicQuizScore(item.id);
+      return score.total > 0 && score.answered > 0 && score.correct < score.total;
+    });
+    if (topic) {
+      return {
+        seriesId: series.id,
+        seriesTitle: series.title,
+        topicId: topic.id,
+        topicTitle: topic.title,
+        hasQuiz: true,
+      };
+    }
+  }
+
+  return null;
+});
+
 // 首页搜索：与教程侧栏共用同一个结果视图（同一份索引），点结果直接进对应主题
 const searchQuery = ref('');
 
@@ -115,23 +169,6 @@ const onOpenSearchResult = (target: TopicTarget) => {
         <p class="home-hero-text">{{ t('learnWelcomeText') }}</p>
       </header>
 
-      <!-- 继续上次学习：直接回到最后进入的系列与文章 -->
-      <div v-if="resume" class="home-resume">
-        <div class="resume-card">
-          <span class="material-symbols-rounded resume-icon">history</span>
-          <div class="resume-text">
-            <div class="resume-label">{{ t('learnResumeLabel') }}</div>
-            <div class="resume-title">{{ resume.seriesTitle }}</div>
-            <div class="resume-topic">
-              <TutorialFormattedText :text="resume.topicTitle" />
-            </div>
-          </div>
-          <m3e-button variant="filled" size="small" @click="emit('open-series', resume.seriesId)">
-            {{ t('learnResumeContinue') }}
-            <span slot="trailing-icon" class="material-symbols-rounded">arrow_forward</span>
-          </m3e-button>
-        </div>
-      </div>
 
       <!-- 全站搜索：主题 + 各板块的函数 / 方法 / API（与教程侧栏同一份索引） -->
       <div class="home-search">
@@ -141,19 +178,53 @@ const onOpenSearchResult = (target: TopicTarget) => {
         </m3e-search-bar>
       </div>
 
+      <m3e-list class="home-resume-list" variant="segmented">
+        <!-- 继续上次学习：直接回到最后进入的系列与文章 -->
+        <m3e-list-item v-if="resume" @click="emit('open-series', resume.seriesId)">
+          <span slot="leading" class="material-symbols-rounded">history</span>
+          <span slot="overline" class="next-label">{{ t('learnResumeLabel') }}</span>
+          <TutorialFormattedText :text="resume.topicTitle" />
+          <span slot="supporting-text">
+            {{ resume.seriesTitle }}
+          </span>
+          <m3e-button slot="trailing" variant="filled" size="small" @click.stop="emit('open-series', resume.seriesId)">
+            {{ t('learnResumeContinue') }}
+            <span slot="trailing-icon" class="material-symbols-rounded">arrow_forward</span>
+          </m3e-button>
+        </m3e-list-item>
+        <!-- 下一步建议：按完成度给出下一篇 / 下一组测验 -->
+        <m3e-list-item v-if="nextStep">
+          <span slot="leading" class="material-symbols-rounded">route</span>
+          <span slot="overline" class="next-label">{{ t('learnNextStepLabel') }}</span>
+          <TutorialFormattedText :text="nextStep.topicTitle" />
+          <span slot="supporting-text">
+            {{ nextStep.seriesTitle }}
+          </span>
+          <m3e-icon-button v-if="nextStep.hasQuiz && !mobile" slot="trailing" variant="outlined" size="small"
+            style="margin-right: 8px" @click="emit('open-quiz-directory', nextStep.seriesId)">
+            <span class="material-symbols-rounded">fact_check</span>
+          </m3e-icon-button>
+          <m3e-button slot="trailing" variant="filled" size="small"
+            @click="emit('open-topic', { topicId: nextStep.topicId })">
+            {{ t('learnNextStepRead') }}
+            <span slot="trailing-icon" class="material-symbols-rounded">arrow_forward</span>
+          </m3e-button>
+        </m3e-list-item>
+        <m3e-list-item v-else>
+          <span slot="leading" class="material-symbols-rounded">verified</span>
+          <span slot="overline" class="next-label">{{ t('learnNextStepLabel') }}</span>
+          {{ t('learnNextStepDone') }}
+        </m3e-list-item>
+      </m3e-list>
+
       <!-- 输入即出结果视图，清空输入回到系列卡片 -->
       <TutorSearchResults v-if="searchQuery.trim()" class="home-search-results" :query="searchQuery"
-        @open-topic="onOpenSearchResult" />
+        @open-topic="onOpenSearchResult" @close="searchQuery = ''" />
 
       <!-- 系列卡片：简介 + 进度 + 「测验」outlined / 「进入」filled 图标按钮 -->
       <div v-else class="series-grid">
-        <m3e-card
-          v-for="series in seriesList"
-          :key="series.id"
-          variant="outlined"
-          class="series-card"
-          :class="{ 'is-pending': series.stages.length === 0 }"
-        >
+        <m3e-card v-for="series in seriesList" :key="series.id" variant="outlined" class="series-card"
+          :class="{ 'is-pending': series.stages.length === 0 }">
           <div slot="header" class="card-head">
             <span class="material-symbols-rounded-fill card-icon">{{ series.icon }}</span>
             <div class="card-head-text">
@@ -169,7 +240,8 @@ const onOpenSearchResult = (target: TopicTarget) => {
               <m3e-linear-progress-indicator class="progress-bar" :value="progressMap[series.id].percent">
               </m3e-linear-progress-indicator>
               <span class="progress-text">
-                {{ tf('learnSeriesProgress', { done: progressMap[series.id].done, total: progressMap[series.id].total }) }}
+                {{ tf('learnSeriesProgress', { done: progressMap[series.id].done, total: progressMap[series.id].total })
+                }}
               </span>
             </div>
           </div>
@@ -177,14 +249,13 @@ const onOpenSearchResult = (target: TopicTarget) => {
           <div slot="actions" end class="card-actions">
             <span v-if="series.stages.length === 0" class="card-chip chip-pending">{{ t('learnSeriesPending') }}</span>
             <template v-else>
-              <span v-if="seriesHasQuiz(series)" class="quiz-avg">{{ quizAverageLabel(series) }}</span>
-              <m3e-button v-if="seriesHasQuiz(series)" variant="outlined" size="small" :title="t('toggleQuizCatalog')"
+              <span v-if="seriesHasQuiz(series) && !mobile" class="quiz-avg">{{ quizAverageLabel(series) }}</span>
+              <m3e-button v-if="seriesHasQuiz(series) && !mobile" variant="outlined" size="small" :title="t('toggleQuizCatalog')"
                 @click="emit('open-quiz-directory', series.id)">
                 <span slot="icon" class="material-symbols-rounded">fact_check</span>
                 {{ t('quizShort') }}
               </m3e-button>
-              <m3e-icon-button variant="tonal" :title="t('learnEnterSeries')"
-                @click="emit('open-series', series.id)">
+              <m3e-icon-button variant="tonal" :title="t('learnEnterSeries')" @click="emit('open-series', series.id)">
                 <span class="material-symbols-rounded">arrow_forward</span>
               </m3e-icon-button>
             </template>
@@ -252,6 +323,14 @@ const onOpenSearchResult = (target: TopicTarget) => {
   margin: 0 auto 20px;
 }
 
+/* 继续上次学习 / 下一步建议：列表项与卡片统一使用 surface-1 底色 */
+.home-resume-list {
+  flex-direction: column;
+  max-width: 40rem;
+  margin: 0 auto 1rem;
+  --m3e-segmented-list-item-container-color: var(--surface-1);
+}
+
 /* 继续上次：一张与系列卡片同底色的窄条 */
 .home-resume {
   max-width: 40rem;
@@ -297,6 +376,63 @@ const onOpenSearchResult = (target: TopicTarget) => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.home-next {
+  max-width: 52rem;
+  margin: 0 auto 16px;
+}
+
+.next-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 1rem;
+  background-color: var(--surface-color);
+  border: 1px solid color-mix(in srgb, var(--secondary) 14%, transparent);
+}
+
+.next-card.is-done {
+  border-color: var(--border-color-muted);
+}
+
+.next-icon {
+  font-size: 1.25rem;
+  color: var(--secondary);
+  flex-shrink: 0;
+}
+
+.next-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.next-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  color: var(--text-tertiary);
+}
+
+.next-series {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.next-topic {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.next-card.is-done .next-topic {
+  font-weight: 500;
+  font-size: 0.8125rem;
+  white-space: normal;
 }
 
 .home-search-results {

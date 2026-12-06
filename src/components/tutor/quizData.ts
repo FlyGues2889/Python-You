@@ -5,7 +5,7 @@ import { databaseQuizzes } from './quiz/databaseQuizzes';
 import { scrapingQuizzes } from './quiz/scrapingQuizzes';
 import { webQuizzes } from './quiz/webQuizzes';
 import { automationQuizzes } from './quiz/automationQuizzes';
-import { getPluginQuizzes } from '../../utils/pluginManager';
+import { getPluginQuizzes, pluginRevision } from '../../utils/pluginManager';
 import type {
   QuizOrderQuestion,
   QuizInlineQuestion,
@@ -61,18 +61,28 @@ export interface QuizAnswersMap {
 
 const QUIZ_ANSWERS_KEY = 'python_you_quiz_answers';
 
+// 目录树与统计芯片会在一次渲染里多次读取作答/成绩：模块内缓存一份，
+// 写操作同时更新缓存，避免反复 JSON.parse 整份 localStorage
+let cachedAnswers: QuizAnswersMap | null = null;
+
 function loadQuizAnswers(): QuizAnswersMap {
+  if (cachedAnswers) return cachedAnswers;
   try {
     const raw = localStorage.getItem(QUIZ_ANSWERS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return parsed as QuizAnswersMap;
+      if (parsed && typeof parsed === 'object') {
+        cachedAnswers = parsed as QuizAnswersMap;
+        return cachedAnswers;
+      }
     }
   } catch {}
-  return {};
+  cachedAnswers = {};
+  return cachedAnswers;
 }
 
 function saveQuizAnswers(map: QuizAnswersMap) {
+  cachedAnswers = map;
   try {
     localStorage.setItem(QUIZ_ANSWERS_KEY, JSON.stringify(map));
   } catch {}
@@ -99,18 +109,26 @@ export function clearQuizAnswers(topicId: string) {
 
 const QUIZ_RESULTS_KEY = 'python_you_quiz_results';
 
+let cachedResults: QuizResults | null = null;
+
 export function loadQuizResults(): QuizResults {
+  if (cachedResults) return cachedResults;
   try {
     const raw = localStorage.getItem(QUIZ_RESULTS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return parsed as QuizResults;
+      if (parsed && typeof parsed === 'object') {
+        cachedResults = parsed as QuizResults;
+        return cachedResults;
+      }
     }
   } catch {}
-  return {};
+  cachedResults = {};
+  return cachedResults;
 }
 
 export function saveQuizResults(results: QuizResults) {
+  cachedResults = results;
   try {
     localStorage.setItem(QUIZ_RESULTS_KEY, JSON.stringify(results));
   } catch {}
@@ -126,6 +144,15 @@ export function setQuizQuestionResult(topicId: string, questionId: string, resul
 export function getQuizQuestionResult(topicId: string, questionId: string): 'pass' | 'fail' | null {
   const results = loadQuizResults();
   return results[topicId]?.[questionId] ?? null;
+}
+
+/** 改答一道未通过的题时先清掉旧判定，避免卡片继续显示上一次的「回答错误」 */
+export function clearQuizQuestionResult(topicId: string, questionId: string) {
+  const results = loadQuizResults();
+  if (!results[topicId]?.[questionId]) return;
+  delete results[topicId][questionId];
+  if (Object.keys(results[topicId]).length === 0) delete results[topicId];
+  saveQuizResults(results);
 }
 
 export interface QuizScore {
@@ -151,10 +178,24 @@ export function getTopicQuizScore(topicId: string): QuizScore {
   return { correct, total: quiz.questions.length, answered };
 }
 
+// 主题 → 测验组：题库是静态的，插件启停时按 pluginRevision 重建一次 Map，
+// 避免目录里每行都线性扫描一遍整份题库
+let quizMap: Map<string, TopicQuiz> | null = null;
+let quizMapRevision = -1;
+
+const getQuizMap = (): Map<string, TopicQuiz> => {
+  const revision = pluginRevision.value;
+  if (!quizMap || revision !== quizMapRevision) {
+    quizMap = new Map();
+    for (const quiz of TOPIC_QUIZZES) quizMap.set(quiz.topicId, quiz);
+    for (const quiz of getPluginQuizzes()) quizMap.set(quiz.topicId, quiz);
+    quizMapRevision = revision;
+  }
+  return quizMap;
+};
+
 export function getTopicQuiz(topicId: string): TopicQuiz | null {
-  return TOPIC_QUIZZES.find(q => q.topicId === topicId)
-    || getPluginQuizzes().find(q => q.topicId === topicId)
-    || null;
+  return getQuizMap().get(topicId) || null;
 }
 
 // 非代码题的作答判定（单选题 / 多选 / 填空 / 排序）；代码题由编辑器运行输出判分

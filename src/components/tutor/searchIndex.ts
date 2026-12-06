@@ -18,6 +18,8 @@ export interface TopicTarget {
   sectionIndex?: number;
   /** 命中表格行在小节 table.rows 里的下标 */
   rowIndex?: number;
+  /** 全文搜索命中的词：正文定位后高亮 */
+  term?: string;
 }
 
 export interface ApiEntry {
@@ -40,9 +42,22 @@ export interface TopicEntry {
   stageTitle: string;
 }
 
+/** 正文条目：命中主题里的某一小节；sectionIndex 为空表示命中文章概览 / 要点之类的整篇内容 */
+export interface SectionEntry {
+  topicId: string;
+  topicTitle: string;
+  seriesTitle: string;
+  stageTitle: string;
+  sectionIndex?: number;
+  heading: string;
+  snippet: string;
+  term: string;
+}
+
 export interface SearchResults {
   topics: TopicEntry[];
   apis: ApiEntry[];
+  sections: SectionEntry[];
   total: number;
 }
 
@@ -74,14 +89,30 @@ const splitNameList = (cell: string): string[] => {
   return tokens.every((t) => TOKEN_LIKE.test(t)) ? tokens : [];
 };
 
+interface SectionIndexEntry {
+  topicId: string;
+  topicTitle: string;
+  seriesTitle: string;
+  stageTitle: string;
+  sectionIndex?: number;
+  heading: string;
+  /** 已去掉行内代码反引号并压缩空白的可搜索正文 */
+  text: string;
+}
+
 interface Index {
   apis: ApiEntry[];
   topics: TopicEntry[];
+  sections: SectionIndexEntry[];
 }
+
+// 正文搜索与展示都用纯文本：反引号只影响弱排版，压缩空白让代码块也能按片段命中
+const normalizeText = (s: string): string => stripInlineCode(s).replace(/\s+/g, ' ').trim();
 
 const buildIndex = (): Index => {
   const apis: ApiEntry[] = [];
   const topics: TopicEntry[] = [];
+  const sections: SectionIndexEntry[] = [];
   const seen = new Set<string>();
 
   const addApi = (
@@ -122,8 +153,49 @@ const buildIndex = (): Index => {
         };
         topics.push(entry);
 
+        // 文章级内容（概览 / 技巧 / 要点）：命中后只打开文章并高亮，不滚动到某一小节
+        const articleText = normalizeText([
+          topic.content.overview || '',
+          ...(topic.content.tips || []),
+          ...(topic.content.takeaways || []),
+        ].join('\n'));
+        if (articleText) {
+          sections.push({
+            topicId: entry.topicId,
+            topicTitle: entry.title,
+            seriesTitle: entry.seriesTitle,
+            stageTitle: entry.stageTitle,
+            heading: '',
+            text: articleText,
+          });
+        }
+
         topic.content.sections.forEach((section, sectionIndex) => {
+          const tableParts: string[] = [];
           const table = section.table;
+          if (table) {
+            tableParts.push(...table.headers, ...table.rows.flat());
+          }
+          const text = normalizeText([
+            section.heading || '',
+            section.text || '',
+            section.notes || '',
+            ...(section.callouts || []).flatMap((callout) => [callout.label || '', callout.content]),
+            ...tableParts,
+            section.code || '',
+          ].join('\n'));
+          if (text) {
+            sections.push({
+              topicId: entry.topicId,
+              topicTitle: entry.title,
+              seriesTitle: entry.seriesTitle,
+              stageTitle: entry.stageTitle,
+              sectionIndex,
+              heading: stripInlineCode(section.heading || ''),
+              text,
+            });
+          }
+
           if (!table || table.rows.length === 0) return;
           const kind = kindFromHeader(table.headers[0] || '');
           table.rows.forEach((row, rowIndex) => {
@@ -141,7 +213,7 @@ const buildIndex = (): Index => {
       }
     }
   }
-  return { apis, topics };
+  return { apis, topics, sections };
 };
 
 // 插件教程随插件启停变化：按 pluginRevision 懒重建，避免模块加载时把插件教程漏在索引外
@@ -166,9 +238,18 @@ const nameScore = (name: string, q: string): number => {
   return -1;
 };
 
+const makeSnippet = (text: string, q: string, radius = 46): string => {
+  const at = text.toLowerCase().indexOf(q);
+  if (at < 0) return text.slice(0, radius * 2);
+  const start = Math.max(0, at - radius);
+  const end = Math.min(text.length, at + q.length + radius);
+  return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+};
+
 export const searchTutor = (query: string, limit = 80): SearchResults => {
-  const q = query.trim().toLowerCase();
-  if (!q) return { topics: [], apis: [], total: 0 };
+  const raw = query.trim();
+  const q = raw.toLowerCase();
+  if (!q) return { topics: [], apis: [], sections: [], total: 0 };
 
   const index = getIndex();
   const apis = index.apis
@@ -194,11 +275,41 @@ export const searchTutor = (query: string, limit = 80): SearchResults => {
     .slice(0, limit)
     .map((x) => x.t);
 
-  return { topics, apis, total: apis.length + topics.length };
+  // 正文：小节标题命中优先于正文命中；文章级内容（概览/技巧/要点）排在最后
+  const sections = index.sections
+    .map((entry) => {
+      const headingHit = !!entry.heading && entry.heading.toLowerCase().includes(q);
+      const textHit = entry.text.toLowerCase().includes(q);
+      if (!headingHit && !textHit) return null;
+      const score = headingHit ? 0 : entry.sectionIndex === undefined ? 3 : 1;
+      return {
+        entry,
+        score,
+        snippet: makeSnippet(
+          entry.heading ? `${entry.heading} · ${entry.text}` : entry.text,
+          q,
+        ),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => !!item)
+    .sort((a, b) => a.score - b.score || a.entry.text.length - b.entry.text.length)
+    .slice(0, limit)
+    .map(({ entry, snippet }): SectionEntry => ({
+      topicId: entry.topicId,
+      topicTitle: entry.topicTitle,
+      seriesTitle: entry.seriesTitle,
+      stageTitle: entry.stageTitle,
+      sectionIndex: entry.sectionIndex,
+      heading: entry.heading,
+      snippet,
+      term: raw,
+    }));
+
+  return { topics, apis, sections, total: apis.length + topics.length + sections.length };
 };
 
 /** 供调试与验证：索引规模 */
 export const searchIndexSize = () => {
   const index = getIndex();
-  return { apis: index.apis.length, topics: index.topics.length };
+  return { apis: index.apis.length, topics: index.topics.length, sections: index.sections.length };
 };

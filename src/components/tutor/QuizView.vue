@@ -14,6 +14,7 @@ import {
   getQuizAnswers,
   setQuizAnswer,
   clearQuizAnswers,
+  clearQuizQuestionResult,
   initialOrderFor,
   type QuizQuestion,
   type QuizInlineQuestion,
@@ -24,6 +25,7 @@ import {
   type QuizAnswerValue
 } from './quizData';
 import { type TutorialStage, type TutorialTopic } from './tutorialData';
+import { clearQuizCodeDrafts } from './quizDrafts';
 import TutorialFormattedText from './TutorialFormattedText.vue';
 import { useI18n } from '../../utils/i18n';
 import { pushNotification } from '../../utils/notifications';
@@ -40,9 +42,10 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  (e: 'back'): void;
   (e: 'back-to-tutorial'): void;
   (e: 'back-to-home'): void;
-  (e: 'load-code-to-editor', payload: { code: string; topicId: string; topicTitle: string; isQuiz: boolean; questionId: string; expectedOutput: string }): void;
+  (e: 'load-code-to-editor', payload: { code: string; topicId: string; topicTitle: string; isQuiz: boolean; questionId: string; expectedOutput: string; question: string; hint?: string }): void;
   (e: 'results-changed'): void;
   (e: 'next-topic', topicId: string): void;
 }>();
@@ -108,6 +111,31 @@ const restoreScroll = (topicId: string) => {
   });
 };
 
+// 从编辑器答完代码题回来：跳过恢复阅读位置，直接滚到下一道还没通过的题
+const focusNextUnfinished = (topicId: string) => {
+  whenPaneScroller(viewRef.value, (sc) => {
+    // 从编辑器回来通常刚做完/没做完一道代码题：优先定位下一道未通过的代码题，
+    // 没有代码题可看时再退回第一道未通过的普通题
+    const next = codeQuestions.value.find(q => getQuizQuestionResult(topicId, q.id) !== 'pass')
+      || [...inlineQuestions.value, ...codeQuestions.value]
+        .find(q => getQuizQuestionResult(topicId, q.id) !== 'pass');
+    if (!next) return;
+    let left = 60;
+    const attempt = () => {
+      const el = viewRef.value?.querySelector<HTMLElement>(`#quiz-q-${CSS.escape(next.id)}`);
+      if (el && el.getBoundingClientRect().height > 0) {
+        const delta = el.getBoundingClientRect().top - sc.getBoundingClientRect().top - 24;
+        if (Math.abs(delta) > 1) sc.scrollTop = Math.max(0, sc.scrollTop + delta);
+        return;
+      }
+      if (left-- > 0) requestAnimationFrame(attempt);
+    };
+    attempt();
+  });
+};
+
+const QUIZ_FOCUS_KEY = 'python_you_quiz_focus_topic';
+
 let lastScrollTopicId = props.topicId;
 
 watch(() => props.topicId, (newId, oldId) => {
@@ -116,8 +144,25 @@ watch(() => props.topicId, (newId, oldId) => {
   nextTick(() => restoreScroll(newId));
 });
 
-onMounted(() => restoreScroll(props.topicId));
-onBeforeUnmount(() => saveScroll(lastScrollTopicId));
+const onWindowFocus = () => {
+  refreshTick.value++;
+  syncSubmitted();
+};
+
+onMounted(() => {
+  const focusTopic = safeStorage.getItem(QUIZ_FOCUS_KEY);
+  if (focusTopic === props.topicId) {
+    safeStorage.removeItem(QUIZ_FOCUS_KEY);
+    nextTick(() => focusNextUnfinished(props.topicId));
+  } else {
+    restoreScroll(props.topicId);
+  }
+  window.addEventListener('focus', onWindowFocus);
+});
+onBeforeUnmount(() => {
+  saveScroll(lastScrollTopicId);
+  window.removeEventListener('focus', onWindowFocus);
+});
 
 const score = computed(() => {
   void refreshTick.value;
@@ -130,6 +175,14 @@ const allPassed = computed(() => {
   return isQuizAllCorrect(props.topicId);
 });
 
+const totalQuestionCount = computed(() => inlineQuestions.value.length + codeQuestions.value.length);
+
+const passedCount = computed(() => {
+  void refreshTick.value;
+  return [...inlineQuestions.value, ...codeQuestions.value]
+    .filter(q => getQuizQuestionResult(props.topicId, q.id) === 'pass').length;
+});
+
 // 当前系列目录中的下一节；已是最后一节时为 null
 const nextTopic = computed<TutorialTopic | null>(() => {
   const topics = seriesTopics.value;
@@ -137,8 +190,27 @@ const nextTopic = computed<TutorialTopic | null>(() => {
   return idx >= 0 && idx < topics.length - 1 ? topics[idx + 1] : null;
 });
 
-const answeredCount = computed(() =>
-  inlineQuestions.value.filter(q => answers.value[q.id] !== undefined).length
+const hasAnswer = (q: QuizInlineQuestion): boolean => {
+  const value = answers.value[q.id];
+  switch (q.type) {
+    case 'choice': return typeof value === 'number';
+    case 'multi': return Array.isArray(value) && value.length > 0;
+    case 'blank': return Array.isArray(value) && (value as string[]).some(text => String(text ?? '').trim().length > 0);
+    // 排序题始终有一份展示顺序，未手动调整也算已作答（提交后可再改）
+    case 'order': return true;
+  }
+};
+
+const answeredCount = computed(() => inlineQuestions.value.filter(hasAnswer).length);
+
+// 进度条跟随「已填写」而不是「已通过」：填写动作本身就能看到进度变化
+const progressPercent = computed(() =>
+  inlineQuestions.value.length === 0 ? 0 : Math.round((answeredCount.value / inlineQuestions.value.length) * 100)
+);
+
+// 提交前必须每道非代码题都有作答；提交后只有未通过的题可以改，已通过的题锁住
+const canSubmit = computed(() =>
+  inlineQuestions.value.length > 0 && inlineQuestions.value.every(hasAnswer)
 );
 
 const typeLabel = (q: QuizInlineQuestion): string => {
@@ -150,15 +222,28 @@ const typeLabel = (q: QuizInlineQuestion): string => {
   }
 };
 
-const saveAnswer = (questionId: string, value: QuizAnswerValue) => {
-  answers.value[questionId] = value;
-  setQuizAnswer(props.topicId, questionId, value);
+const questionResult = (q: QuizQuestion): 'pass' | 'fail' | null => {
+  void refreshTick.value;
+  return getQuizQuestionResult(props.topicId, q.id);
+};
+
+const questionLocked = (q: QuizInlineQuestion): boolean => questionResult(q) === 'pass';
+
+const saveAnswer = (q: QuizInlineQuestion, value: QuizAnswerValue) => {
+  answers.value[q.id] = value;
+  setQuizAnswer(props.topicId, q.id, value);
+  // 改一道判过「错误」的题：先撤销旧判定，卡片回到待提交状态
+  if (getQuizQuestionResult(props.topicId, q.id) === 'fail') {
+    clearQuizQuestionResult(props.topicId, q.id);
+  }
+  refreshTick.value++;
+  syncSubmitted();
 };
 
 // 单选
 const selectChoice = (q: QuizInlineQuestion, optionIndex: number) => {
-  if (submitted.value) return;
-  saveAnswer(q.id, optionIndex);
+  if (questionLocked(q)) return;
+  saveAnswer(q, optionIndex);
 };
 
 // 多选：某选项是否已勾选
@@ -179,12 +264,12 @@ const onOptionChange = (e: Event) => {
 };
 
 const toggleMulti = (q: QuizMultiQuestion, optionIndex: number) => {
-  if (submitted.value) return;
+  if (questionLocked(q)) return;
   const current = Array.isArray(answers.value[q.id]) ? [...(answers.value[q.id] as number[])] : [];
   const at = current.indexOf(optionIndex);
   if (at >= 0) current.splice(at, 1);
   else current.push(optionIndex);
-  saveAnswer(q.id, current.sort((a, b) => a - b));
+  saveAnswer(q, current.sort((a, b) => a - b));
 };
 
 // 填空：按空位读写作答文本（未作答时为空串）
@@ -194,10 +279,10 @@ const blankValues = (q: QuizBlankQuestion): string[] => {
 };
 
 const setBlank = (q: QuizBlankQuestion, index: number, text: string) => {
-  if (submitted.value) return;
+  if (questionLocked(q)) return;
   const next = blankValues(q);
   next[index] = text;
-  saveAnswer(q.id, next);
+  saveAnswer(q, next);
 };
 
 // 排序：当前顺序（未作答时为打乱后的初始顺序，见 initialOrderFor）
@@ -207,12 +292,12 @@ const orderValues = (q: QuizOrderQuestion): number[] => {
 };
 
 const moveOrderItem = (q: QuizOrderQuestion, position: number, delta: number) => {
-  if (submitted.value) return;
+  if (questionLocked(q)) return;
   const order = orderValues(q);
   const target = position + delta;
   if (target < 0 || target >= order.length) return;
   [order[position], order[target]] = [order[target], order[position]];
-  saveAnswer(q.id, order);
+  saveAnswer(q, order);
 };
 
 // 提交测验的反馈通知（通过标题栏通知区显示）
@@ -221,7 +306,7 @@ const showQuizSnack = (msg: string) => {
 };
 
 const submitAnswers = () => {
-  submitted.value = true;
+  if (!canSubmit.value) return;
   let correct = 0;
   const total = inlineQuestions.value.length;
   for (const q of inlineQuestions.value) {
@@ -229,6 +314,7 @@ const submitAnswers = () => {
     if (pass) correct++;
     setQuizQuestionResult(props.topicId, q.id, pass ? 'pass' : 'fail');
   }
+  syncSubmitted();
   syncQuizCompletion(props.topicId);
   refreshTick.value++;
   emit('results-changed');
@@ -241,11 +327,19 @@ const resetQuiz = () => {
   delete results[props.topicId];
   saveQuizResults(results);
   clearQuizAnswers(props.topicId);
+  clearQuizCodeDrafts(props.topicId);
   answers.value = {};
   submitted.value = false;
   refreshTick.value++;
   emit('results-changed');
   showQuizSnack(t('quizResetDone'));
+};
+
+const expectedText = (value: QuizCodeQuestion['expectedOutput']): string => {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.join('\n');
+  if (value.mode === 'include') return value.lines.join('\n');
+  return value.pattern;
 };
 
 const loadToEditor = (q: QuizQuestion) => {
@@ -256,34 +350,35 @@ const loadToEditor = (q: QuizQuestion) => {
     topicTitle: topic.value?.title || '',
     isQuiz: true,
     questionId: q.id,
-    expectedOutput: q.expectedOutput
+    expectedOutput: expectedText(q.expectedOutput),
+    question: q.question,
+    hint: q.hint,
   });
 };
 
-const getCodeStatus = (q: QuizQuestion): 'pass' | 'fail' | null => {
-  void refreshTick.value; // 依赖刷新计数：作答结果变化后重新渲染
-  return getQuizQuestionResult(props.topicId, q.id);
-};
+const getCodeStatus = (q: QuizQuestion): 'pass' | 'fail' | null => questionResult(q);
 
-const isQuestionPass = (q: QuizQuestion) =>
-  getQuizQuestionResult(props.topicId, q.id) === 'pass';
+const isQuestionPass = (q: QuizQuestion) => questionResult(q) === 'pass';
+
+const unfinishedCount = computed(() =>
+  inlineQuestions.value.filter(q => questionResult(q) !== 'pass').length
+);
 </script>
 
 <template>
   <m3e-content-pane ref="viewRef" class="quiz-view">
     <div class="quiz-wrapper">
-      <!-- 面包屑：学习 / 当前系列 / 测验 / 当前题目（与文章页同一套层级） -->
+      <!-- 面包屑：保留学习首页、当前系列与当前题目；中间的「测验」层级由题头承担 -->
       <m3e-breadcrumb class="quiz-breadcrumb density-3">
         <m3e-breadcrumb-item @click="emit('back-to-home')">{{ t('navTutorial') }}</m3e-breadcrumb-item>
         <m3e-breadcrumb-item @click="emit('back-to-tutorial')">{{ seriesTitle }}</m3e-breadcrumb-item>
-        <m3e-breadcrumb-item disabled>{{ t('quizShort') }}</m3e-breadcrumb-item>
         <m3e-breadcrumb-item>{{ topic?.title || topicId }}</m3e-breadcrumb-item>
       </m3e-breadcrumb>
 
       <div class="quiz-header">
-        <!-- 题头返回按钮：直接回学习首页（面包屑的「学习」同效，这里给小屏/习惯图标的人一条明路） -->
-        <m3e-icon-button class="quiz-back-btn" variant="tonal" :title="t('backToLearnHome')"
-          @click="emit('back-to-home')">
+        <!-- 题头返回按钮：回上一步（通常是所属文章），面包屑的「学习」仍可回首页 -->
+        <m3e-icon-button class="quiz-back-btn" variant="tonal" :title="t('backToPrevious')"
+          @click="emit('back')">
           <span class="material-symbols-rounded">arrow_back</span>
         </m3e-icon-button>
         <div class="quiz-title-group">
@@ -301,18 +396,30 @@ const isQuestionPass = (q: QuizQuestion) =>
         </div>
       </div>
 
+      <!-- 粘性进度：已答 / 已通过随时可见，长测验不用滚到底猜还剩几题 -->
+      <div v-if="quiz && quiz.questions.length > 0" class="quiz-progress">
+        <div class="quiz-progress-text">
+          <span>{{ tf('quizProgressAnswered', { answered: answeredCount, total: inlineQuestions.length }) }}</span>
+          <span class="quiz-progress-sep">·</span>
+          <span>{{ tf('quizProgressPassed', { passed: passedCount, total: totalQuestionCount }) }}</span>
+        </div>
+        <m3e-linear-progress-indicator class="quiz-progress-bar" :value="progressPercent">
+        </m3e-linear-progress-indicator>
+      </div>
+
       <EmptyState v-if="!quiz || quiz.questions.length === 0" icon="quiz" :text="t('quizEmpty')" />
 
       <template v-else>
         <!-- 单选 / 多选 / 填空 / 排序（卡片与设置界面同款） -->
-        <m3e-card v-for="(q, qi) in inlineQuestions" :key="q.id" variant="outlined" class="quiz-question-card"
-          :class="{ 'is-passed': submitted && isQuestionPass(q) }">
+        <m3e-card v-for="(q, qi) in inlineQuestions" :id="`quiz-q-${q.id}`" :key="q.id" variant="outlined"
+          class="quiz-question-card" :class="{ 'is-passed': isQuestionPass(q), 'is-failed': questionResult(q) === 'fail' }">
           <div slot="header" class="quiz-card-header">
             <h4 class="quiz-card-title">
               <span class="q-index">{{ t('questionIndexText').replace('{n}', String(qi + 1)) }}</span>
               <span class="q-type-chip" :class="`chip-${q.type}`">{{ typeLabel(q) }}</span>
             </h4>
-            <span v-if="submitted" class="q-result-chip" :class="isQuestionPass(q) ? 'chip-pass' : 'chip-fail'">
+            <span v-if="questionResult(q)" class="q-result-chip"
+              :class="isQuestionPass(q) ? 'chip-pass' : 'chip-fail'">
               {{ isQuestionPass(q) ? t('answerCorrect') : t('answerWrong') }}
             </span>
           </div>
@@ -325,11 +432,11 @@ const isQuestionPass = (q: QuizQuestion) =>
             <div v-if="q.type === 'choice'" class="option-list">
               <label v-for="(opt, oi) in q.options" :key="oi" class="option-item" :class="{
                 'is-selected': answers[q.id] === oi,
-                'is-correct': submitted && oi === q.answerIndex,
-                'is-wrong': submitted && answers[q.id] === oi && oi !== q.answerIndex,
-                'is-locked': submitted
+                'is-correct': questionResult(q) === 'pass' && oi === q.answerIndex,
+                'is-wrong': questionResult(q) === 'fail' && answers[q.id] === oi && oi !== q.answerIndex,
+                'is-locked': questionLocked(q)
               }">
-                <m3e-radio class="option-control" :checked="answers[q.id] === oi" :disabled="submitted"
+                <m3e-radio class="option-control" :checked="answers[q.id] === oi" :disabled="questionLocked(q)"
                   :data-qid="q.id" :data-oi="oi" @change="onOptionChange" />
                 <span class="option-text">
                   <TutorialFormattedText :text="opt" />
@@ -341,11 +448,11 @@ const isQuestionPass = (q: QuizQuestion) =>
             <div v-else-if="q.type === 'multi'" class="option-list">
               <label v-for="(opt, oi) in q.options" :key="oi" class="option-item" :class="{
                 'is-selected': multiSelected(q, oi),
-                'is-correct': submitted && q.answerIndexes.includes(oi),
-                'is-wrong': submitted && multiSelected(q, oi) && !q.answerIndexes.includes(oi),
-                'is-locked': submitted
+                'is-correct': questionResult(q) === 'pass' && q.answerIndexes.includes(oi),
+                'is-wrong': questionResult(q) === 'fail' && multiSelected(q, oi) && !q.answerIndexes.includes(oi),
+                'is-locked': questionLocked(q)
               }">
-                <m3e-checkbox class="option-control" :checked="multiSelected(q, oi)" :disabled="submitted"
+                <m3e-checkbox class="option-control" :checked="multiSelected(q, oi)" :disabled="questionLocked(q)"
                   :data-qid="q.id" :data-oi="oi" @change="onOptionChange" />
                 <span class="option-text">
                   <TutorialFormattedText :text="opt" />
@@ -357,7 +464,7 @@ const isQuestionPass = (q: QuizQuestion) =>
             <div v-else-if="q.type === 'blank'" class="blank-list">
               <label v-for="(_, i) in q.blanks" :key="i" class="blank-row">
                 <span class="blank-label">{{ tf('blankLabel', { n: i + 1 }) }}</span>
-                <input class="blank-input" type="text" spellcheck="false" autocomplete="off" :disabled="submitted"
+                <input class="blank-input" type="text" spellcheck="false" autocomplete="off" :disabled="questionLocked(q)"
                   :placeholder="t('blankPlaceholder')" :value="blankValues(q)[i] || ''"
                   @input="setBlank(q, i, ($event.target as HTMLInputElement).value)" />
               </label>
@@ -369,11 +476,11 @@ const isQuestionPass = (q: QuizQuestion) =>
                 <span class="order-pos">{{ pos + 1 }}</span>
                 <code class="order-text">{{ q.items[itemIndex] }}</code>
                 <span class="order-actions">
-                  <m3e-icon-button size="extra-small" :disabled="submitted || pos === 0" :title="t('moveUp')"
+                  <m3e-icon-button size="extra-small" :disabled="questionLocked(q) || pos === 0" :title="t('moveUp')"
                     @click="moveOrderItem(q, pos, -1)">
                     <span class="material-symbols-rounded">keyboard_arrow_up</span>
                   </m3e-icon-button>
-                  <m3e-icon-button size="extra-small" :disabled="submitted || pos === orderValues(q).length - 1"
+                  <m3e-icon-button size="extra-small" :disabled="questionLocked(q) || pos === orderValues(q).length - 1"
                     :title="t('moveDown')" @click="moveOrderItem(q, pos, 1)">
                     <span class="material-symbols-rounded">keyboard_arrow_down</span>
                   </m3e-icon-button>
@@ -381,18 +488,22 @@ const isQuestionPass = (q: QuizQuestion) =>
               </div>
             </div>
 
-            <div v-if="submitted && q.explanation" class="explanation-box">
+            <div v-if="questionResult(q) && q.explanation" class="explanation-box">
               <span class="material-symbols-rounded">lightbulb</span>
               <span>
                 <TutorialFormattedText :text="q.explanation" />
               </span>
             </div>
+            <div v-if="questionResult(q) === 'fail'" class="question-retry-hint">
+              <span class="material-symbols-rounded">edit</span>
+              <span>{{ t('quizQuestionRetry') }}</span>
+            </div>
           </div>
         </m3e-card>
 
         <!-- 代码题（卡片与设置界面同款） -->
-        <m3e-card v-for="(q, qi) in codeQuestions" :key="q.id" variant="outlined" class="quiz-question-card"
-          :class="{ 'is-passed': getCodeStatus(q) === 'pass' }">
+        <m3e-card v-for="(q, qi) in codeQuestions" :id="`quiz-q-${q.id}`" :key="q.id" variant="outlined"
+          class="quiz-question-card" :class="{ 'is-passed': getCodeStatus(q) === 'pass' }">
           <div slot="header" class="quiz-card-header">
             <h4 class="quiz-card-title">
               <span class="q-index">{{ t('questionIndexText').replace('{n}', String(inlineQuestions.length + qi + 1))
@@ -409,10 +520,13 @@ const isQuestionPass = (q: QuizQuestion) =>
             <p class="question-text">
               <TutorialFormattedText :text="q.question" />
             </p>
+            <p v-if="q.hint" class="code-question-hint">
+              <TutorialFormattedText :text="q.hint" />
+            </p>
             <div class="code-question-block">
               <pre class="code-preview"><code>{{ q.starterCode }}</code></pre>
               <div class="code-question-actions">
-                <m3e-button variant="filled" size="extra-small" @click="loadToEditor(q)">
+                <m3e-button class="quiz-run-btn" variant="filled" size="extra-small" @click="loadToEditor(q)">
                   <span slot="icon" class="material-symbols-rounded">open_in_new</span>
                   {{ t('putInEditor') }}
                 </m3e-button>
@@ -424,12 +538,16 @@ const isQuestionPass = (q: QuizQuestion) =>
 
         <!-- 底部操作 -->
         <div class="quiz-actions">
-          <m3e-button v-if="inlineQuestions.length > 0" variant="filled" size="medium" :disabled="submitted"
-            @click="submitAnswers">
+          <m3e-button v-if="inlineQuestions.length > 0" variant="filled" size="medium"
+            :disabled="!canSubmit || (submitted && unfinishedCount === 0)"
+            :title="canSubmit ? '' : t('quizNeedAllAnswers')" @click="submitAnswers">
             <span slot="icon" class="material-symbols-rounded">task_alt</span>
-            {{ submitted ? t('choiceSubmitted') : t('submitQuizText').replace('{answered}',
-              String(answeredCount)).replace('{total}', String(inlineQuestions.length)) }}
+            {{ submitted
+              ? (unfinishedCount === 0 ? t('choiceSubmitted') : tf('quizResubmit', { remaining: unfinishedCount }))
+              : t('submitQuizText').replace('{answered}', String(answeredCount)).replace('{total}',
+                String(inlineQuestions.length)) }}
           </m3e-button>
+          <span v-if="!submitted && !canSubmit" class="submit-hint">{{ t('quizNeedAllAnswers') }}</span>
           <m3e-button variant="tonal" size="medium" @click="resetQuiz">
             <span slot="icon" class="material-symbols-rounded">restart_alt</span>
             {{ t('retakeQuiz') }}
@@ -456,7 +574,7 @@ const isQuestionPass = (q: QuizQuestion) =>
   height: 100%;
   margin: 0 12px 0;
   --m3e-content-pane-container-shape: 1rem;
-  --m3e-content-pane-container-color: var(--bg-color);
+  --m3e-content-pane-container-color: var(--surface-1);
   --m3e-content-pane-container-padding: 32px;
   user-select: text;
 }
@@ -479,12 +597,37 @@ const isQuestionPass = (q: QuizQuestion) =>
   align-items: center;
   gap: 12px;
   padding: 16px 0 16px;
-  /* 吸顶时与正文底色无缝衔接（跟随 .quiz-view 的 --bg-color） */
-  background-color: var(--bg-color);
+  /* 吸顶时与正文底色无缝衔接（跟随 .quiz-view 的 surface-1） */
+  background-color: var(--surface-1);
 }
 
 .quiz-back-btn {
   flex-shrink: 0;
+}
+
+.quiz-progress {
+  position: sticky;
+  top: 40px;
+  z-index: 9;
+  padding: 6px 0 10px;
+  background-color: var(--surface-1);
+}
+
+.quiz-progress-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.quiz-progress-sep {
+  opacity: 0.5;
+}
+
+.quiz-progress-bar {
+  width: 100%;
 }
 
 .quiz-title-group {
@@ -538,6 +681,35 @@ const isQuestionPass = (q: QuizQuestion) =>
 /* 代码题已通过：绿色描边 + 加粗状态 chip，明确「已通过」 */
 .quiz-question-card.is-passed {
   --m3e-card-outline-color: var(--accent-emerald-border);
+}
+
+.quiz-question-card.is-failed {
+  --m3e-card-outline-color: color-mix(in srgb, var(--error, #ba1a1a) 38%, transparent);
+}
+
+.question-retry-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.question-retry-hint .material-symbols-rounded {
+  font-size: 1rem;
+}
+
+.code-question-hint {
+  margin: -6px 0 12px;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.submit-hint {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
 }
 
 .quiz-card-header {

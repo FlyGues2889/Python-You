@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed, watch, nextTick, onMounted } from 'vue';
 import EmptyState from '../selfComponents/emptyState.vue';
 import { getTutorialSeries, type TutorialSeries, type TutorialStage, type TutorialTopic } from './tutorialData';
 import { getTopicQuiz, getTopicQuizScore, type QuizScore } from './quizData';
@@ -26,6 +26,8 @@ const props = defineProps<{
   seriesId?: string;
   /** 'quiz' = 侧栏改列该系列的测验目录（做题时用），默认列文章目录 */
   mode?: 'article' | 'quiz';
+  /** 手机端只读教程：隐藏测验视图切换与测验入口 */
+  mobile?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -169,6 +171,12 @@ const openQuiz = (topicId: string) => {
 
 // 搜索结果里选中一条：清空输入回到目录（搜索视图只在输入时占据列表区），再跳到该主题
 const searchQuery = ref('');
+const searchInputRef = ref<HTMLInputElement | null>(null);
+
+// 进入某个系列时把焦点放到搜索框：用户的下一步通常是找一篇或查一个 API
+onMounted(() => {
+  nextTick(() => searchInputRef.value?.focus());
+});
 
 // 搜索期间禁用「测验」切换：列表区已被结果占满，切过去看不到测验内容
 const isSearching = computed(() => searchQuery.value.trim().length > 0);
@@ -328,7 +336,7 @@ const filteredStages = computed(() => {
     <!-- Collapse Toggle Button -->
     <div class="tree-collapse-toggle" :title="collapsed ? t('tutorialExpandCatalog') : t('tutorialCollapseCatalog')">
       <m3e-icon-button size="extra-small" @click="emit('toggle-collapse')"  width="narrow">
-        <span class="material-symbols-rounded-fill">{{ collapsed ? 'right_panel_close' : 'left_panel_close' }}</span>
+        <span class="material-symbols-rounded-fill">{{ collapsed ? 'chevron_right' : 'chevron_left' }}</span>
       </m3e-icon-button>
     </div>
 
@@ -349,11 +357,11 @@ const filteredStages = computed(() => {
       <div class="search-box">
         <m3e-search-bar class="tree-search-bar" clearable @clear="searchQuery = ''">
           <span slot="leading" class="material-symbols-rounded">search</span>
-          <input slot="input" v-model="searchQuery" :placeholder="t('tutorialSearchPlaceholder')" />
+          <input ref="searchInputRef" slot="input" v-model="searchQuery" :placeholder="t('tutorialSearchPlaceholder')" />
         </m3e-search-bar>
       </div>
 
-      <m3e-button-group v-if="hasQuizzes" variant="connected" size="small" class="view-switch density-2">
+      <m3e-button-group v-if="hasQuizzes && !mobile" variant="connected" size="small" class="view-switch density-2">
         <m3e-button toggle variant="tonal" shape="square" size="small" data-view="article"
           :selected="!isQuizMode" @change="onViewChange">
           <span class="material-symbols-rounded" slot="icon">article</span>
@@ -369,7 +377,8 @@ const filteredStages = computed(() => {
       <!-- Tree Items List -->
       <div ref="treeListRef" class="tree-nodes-scroll">
         <!-- 搜索视图：文章与测验视图里都优先显示，输入即列命中（函数 / 方法 / API 与主题） -->
-        <TutorSearchResults v-if="searchQuery.trim()" :query="searchQuery" @open-topic="onOpenSearchResult" />
+        <TutorSearchResults v-if="searchQuery.trim()" :query="searchQuery" @open-topic="onOpenSearchResult"
+          @close="searchQuery = ''" />
 
         <m3e-action-list v-else class="tree-action-list">
           <!-- 测验目录：做题时侧栏列本系列的测验（点一行直接换题） -->
@@ -417,14 +426,15 @@ const filteredStages = computed(() => {
                   <span slot="leading"
                     :class="activeTopicId === topic.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">article</span>
                   <span class="topic-title-text">{{ topic.title }}</span>
-                  <div v-if="completedTopics?.has(topic.id) || quizTopicIds.has(topic.id)" slot="trailing"
+                  <div v-if="completedTopics?.has(topic.id) || (quizTopicIds.has(topic.id) && !mobile)" slot="trailing"
                     class="topic-trailing">
                     <span v-if="completedTopics?.has(topic.id)"
                       class="material-symbols-rounded completed-check">check_circle</span>
-                    <button v-if="quizTopicIds.has(topic.id)" type="button" class="quiz-entry-btn"
+                    <button v-if="quizTopicIds.has(topic.id) && !mobile" type="button" class="quiz-entry-btn"
                       :class="{ 'is-done': quizDone(topic.id) }"
                       :title="quizDone(topic.id) ? t('quizDoneTitle') : t('completeQuizTitle')"
-                      @click.stop.prevent="openQuiz(topic.id)">
+                      :aria-label="quizDone(topic.id) ? t('quizDoneTitle') : t('completeQuizTitle')"
+                      @click.stop.prevent="openQuiz(topic.id)" @keydown.stop>
                       <span :class="quizDone(topic.id) ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">{{ quizDone(topic.id) ? 'done_all' : 'quiz' }}</span>
                     </button>
                   </div>
@@ -443,14 +453,15 @@ const filteredStages = computed(() => {
                       <span slot="leading"
                         :class="activeTopicId === topic.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">article</span>
                       <span class="topic-title-text">{{ topic.title }}</span>
-                      <div v-if="completedTopics?.has(topic.id) || quizTopicIds.has(topic.id)" slot="trailing"
+                      <div v-if="completedTopics?.has(topic.id) || (quizTopicIds.has(topic.id) && !mobile)" slot="trailing"
                         class="topic-trailing">
                         <span v-if="completedTopics?.has(topic.id)"
                           class="material-symbols-rounded completed-check">check_circle</span>
-                        <button v-if="quizTopicIds.has(topic.id)" type="button" class="quiz-entry-btn"
+                        <button v-if="quizTopicIds.has(topic.id) && !mobile" type="button" class="quiz-entry-btn"
                           :class="{ 'is-done': quizDone(topic.id) }"
                           :title="quizDone(topic.id) ? t('quizDoneTitle') : t('completeQuizTitle')"
-                          @click.stop.prevent="openQuiz(topic.id)">
+                          :aria-label="quizDone(topic.id) ? t('quizDoneTitle') : t('completeQuizTitle')"
+                          @click.stop.prevent="openQuiz(topic.id)" @keydown.stop>
                           <span class="material-symbols-rounded">{{ quizDone(topic.id) ? 'done_all' : 'quiz' }}</span>
                         </button>
                       </div>
@@ -480,7 +491,7 @@ const filteredStages = computed(() => {
             <span class="material-symbols-rounded">task_alt</span>
             <span>{{ tf('progressTopicsDone', { done: completedCount, total: allTopicIds.length }) }}</span>
           </span>
-          <span v-if="hasQuizzes" class="progress-chip is-score" :class="{ 'is-empty': quizAverage === null }"
+          <span v-if="hasQuizzes && !mobile" class="progress-chip is-score" :class="{ 'is-empty': quizAverage === null }"
             :title="t('progressQuizTooltip')">
             <span class="material-symbols-rounded">scoreboard</span>
             <span>{{ quizAverage === null ? t('progressNoQuiz') : tf('progressQuizAverage', { score: quizAverage })

@@ -19,6 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'open-quiz', topicId: string): void;
+  (e: 'back'): void;
   (e: 'back-to-tutorial'): void;
   (e: 'back-to-home'): void;
 }>();
@@ -97,19 +98,18 @@ onBeforeUnmount(() => saveScroll(lastSeriesId));
 <template>
   <m3e-content-pane ref="viewRef" class="quiz-directory">
     <div class="quiz-dir-wrapper">
-      <!-- 面包屑：学习 / 当前系列 / 测验 / 目录（与文章页同一套层级，只是第三级是「测验」） -->
+      <!-- 面包屑：保留学习首页、当前系列与测验目录；「测验」层级由标题承担 -->
       <m3e-breadcrumb class="dir-breadcrumb density-3">
         <m3e-breadcrumb-item @click="emit('back-to-home')">{{ t('navTutorial') }}</m3e-breadcrumb-item>
         <m3e-breadcrumb-item @click="emit('back-to-tutorial')">{{ seriesTitle }}</m3e-breadcrumb-item>
-        <m3e-breadcrumb-item disabled>{{ t('quizShort') }}</m3e-breadcrumb-item>
         <m3e-breadcrumb-item>{{ t('breadcrumbQuizCatalog') }}</m3e-breadcrumb-item>
       </m3e-breadcrumb>
 
       <div class="quiz-dir-header">
-        <!-- 返回学习首页：与文章正文标题栏、测验题头同一位置同一款式 -->
-        <m3e-icon-button class="dir-back-btn" variant="outlined" :title="t('backToLearnHome')"
-          @click="emit('back-to-home')">
-          <span class="material-symbols-rounded">home</span>
+        <!-- 回上一步：与文章正文标题栏、测验题头同一位置同一款式 -->
+        <m3e-icon-button class="dir-back-btn" variant="outlined" :title="t('backToPrevious')"
+          @click="emit('back')">
+          <span class="material-symbols-rounded">arrow_back</span>
         </m3e-icon-button>
         <div>
           <div class="dir-title">{{ t('quizDirectoryTitle') }}</div>

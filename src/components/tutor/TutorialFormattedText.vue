@@ -69,14 +69,17 @@ const parsedSegments = computed<TextSegment[]>(() => {
   font-family: var(--font-mono, 'Fira Code', 'Consolas', monospace);
   font-size: 0.88em;
   border: 1px solid var(--border-color-muted);
-  padding: 1.5px 6px;
+  padding: 1px 4px;
   border-radius: 4px;
-  margin: 0 3px;
-  display: inline-block;
+  margin: 0 2px;
+  display: inline;
   line-height: 1.35;
   vertical-align: baseline;
-  word-break: break-word;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
+  /* 行内代码跨行时保持每一行都有边框和底色，而不是只包住首行 */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .code-surface {

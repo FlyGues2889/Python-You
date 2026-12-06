@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import TutorialContent from './TutorialContent.vue';
+import QuizTaskPanel from './QuizTaskPanel.vue';
 import { getSeriesByTopicId, getTutorialSeries, type TutorialSeries, type TutorialTopic } from './tutorialData';
 import { safeStorage } from '../../utils/storage';
 import { useI18n } from '../../utils/i18n';
@@ -9,10 +10,24 @@ const props = defineProps<{
   topicId?: string;
   codeTheme?: string;
   collapsed?: boolean;
+  /** 当前代码题：只有 tutorial_demo.py 在前台时由 App 传入，直接替换教程正文显示 */
+  quizTask?: {
+    topicId: string;
+    topicTitle: string;
+    questionId: string;
+    questionNumber?: number;
+    question: string;
+    hint?: string;
+    starterCode?: string;
+    expectedOutput?: string;
+    passed?: boolean;
+  } | null;
 }>();
 
 const emit = defineEmits<{
   (e: 'collapse'): void;
+  (e: 'return-to-quiz'): void;
+  (e: 'check-answer'): void;
   (e: 'load-code-to-editor', payload: { code: string; topicId: string; topicTitle: string; isQuiz?: boolean; questionId?: string; expectedOutput?: string }): void;
   (e: 'open-quiz', topicId: string): void;
   (e: 'select-topic', topicId: string): void;
@@ -90,17 +105,23 @@ const pickTopic = (topicId: string) => {
 <template>
   <div class="tutorial-editor-pane" :class="{ 'is-collapsed': collapsed }">
     <div class="tutorial-editor-header">
-      <button ref="breadcrumbRef" class="tutorial-breadcrumb" type="button" @click.stop="openPicker">
+      <button v-if="!quizTask" ref="breadcrumbRef" class="tutorial-breadcrumb" type="button" @click.stop="openPicker">
+        <span class="material-symbols-rounded tutorial-breadcrumb-arrow">menu</span>
         <span class="tutorial-breadcrumb-series">{{ series?.title || t('tutorialEditorPaneEmptyTitle') }}</span>
         <template v-if="currentTopic">
           <span class="tutorial-breadcrumb-sep">/</span>
           <span class="tutorial-breadcrumb-topic">{{ currentTopic.title }}</span>
         </template>
-        <span class="material-symbols-rounded tutorial-breadcrumb-arrow">expand_more</span>
       </button>
+      <div v-else class="tutorial-task-heading">
+        <span class="material-symbols-rounded tutorial-task-icon">fact_check</span>
+        <span class="tutorial-breadcrumb-series">{{ t('quizTaskTitle') }}</span>
+        <span class="tutorial-breadcrumb-sep">/</span>
+        <span class="tutorial-breadcrumb-topic">{{ quizTask.topicTitle }}</span>
+      </div>
       <m3e-icon-button class="tutorial-collapse-btn" size="extra-small" :title="t('collapseTutorialPane')"
         @click="emit('collapse')">
-        <span class="material-symbols-rounded">right_panel_close</span>
+        <span class="material-symbols-rounded-fill">right_panel_close</span>
       </m3e-icon-button>
     </div>
 
@@ -120,8 +141,14 @@ const pickTopic = (topicId: string) => {
       </m3e-menu-item>
     </m3e-menu>
 
+    <QuizTaskPanel v-if="quizTask" :topic-id="quizTask.topicId" :topic-title="quizTask.topicTitle"
+      :question-id="quizTask.questionId" :question-number="quizTask.questionNumber" :question="quizTask.question"
+      :hint="quizTask.hint" :starter-code="quizTask.starterCode" :expected-output="quizTask.expectedOutput"
+      :passed="quizTask.passed" @return-to-quiz="emit('return-to-quiz')"
+      @check-answer="emit('check-answer')" />
+
     <TutorialContent
-      v-if="currentTopic"
+      v-else-if="currentTopic"
       :topic="currentTopic"
       :is-completed="isCompleted"
       :stages="series?.stages || []"
@@ -129,6 +156,8 @@ const pickTopic = (topicId: string) => {
       :code-theme="codeTheme"
       :search-target="null"
       :return-to-quiz-topic-id="''"
+      :show-toc-drawer="false"
+      embedded
       @select-topic="(topicId: string) => emit('select-topic', topicId)"
       @load-code-to-editor="(payload: any) => emit('load-code-to-editor', payload)"
       @toggle-completed="props.topicId && toggleCompleted(props.topicId)"
@@ -227,6 +256,22 @@ const pickTopic = (topicId: string) => {
 .tutorial-collapse-btn {
   flex: none;
   margin-left: 2px;
+}
+
+.tutorial-task-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 0.8125rem;
+}
+
+.tutorial-task-icon {
+  flex: none;
+  font-size: 16px;
+  color: var(--primary);
 }
 
 .tutorial-editor-pane.is-collapsed :deep(.tutorial-back-to-top) {
