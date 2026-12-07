@@ -6,7 +6,7 @@ import { safeStorage } from '../utils/storage';
 import { resolveCodeTheme } from '../utils/theme';
 import { uid } from '../utils/id';
 import { useI18n } from '../utils/i18n';
-import { closeWindow, maximizeWindow, minimizeWindow, setWindowTitle } from '../utils/tauriWindow';
+import { closeWindow, isWindowMaximized, maximizeWindow, minimizeWindow, onWindowMaximizedChange, setWindowTitle } from '../utils/tauriWindow';
 import { nativeApi } from '../utils/native';
 import { onEditorWindowMessage, postEditorWindowMessage } from '../utils/editorWindowBus';
 import { diagnosticsCounts } from '../utils/diagnostics';
@@ -52,6 +52,15 @@ const activeTab = computed(
   () => tabs.value.find((tab) => tab.id === activeTabId.value) || null,
 );
 const windowTitle = computed(() => activeTabName.value || 'Python You');
+const isWindowMaximizedState = ref(false);
+
+const refreshWindowMaximized = async () => {
+  isWindowMaximizedState.value = await isWindowMaximized();
+};
+const handleMaximizeToggle = async () => {
+  await maximizeWindow();
+  await refreshWindowMaximized();
+};
 
 watch(windowTitle, (value) => {
   document.title = value;
@@ -79,6 +88,7 @@ const loadConfig = () => {
 };
 
 let unlisten: (() => void) | null = null;
+let stopMaximizedWatch: (() => void) | null = null;
 let snapshotAttempts = 0;
 let snapshotTimer: number | undefined;
 
@@ -234,6 +244,10 @@ const onBeforeUnload = () => {
 onMounted(async () => {
   loadConfig();
   unlisten = await onEditorWindowMessage(handleMessage);
+  await refreshWindowMaximized();
+  stopMaximizedWatch = await onWindowMaximizedChange((value) => {
+    isWindowMaximizedState.value = value;
+  });
   window.addEventListener('beforeunload', onBeforeUnload);
   await requestSnapshot();
 });
@@ -241,6 +255,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   unlisten?.();
   unlisten = null;
+  stopMaximizedWatch?.();
+  stopMaximizedWatch = null;
   window.removeEventListener('beforeunload', onBeforeUnload);
   if (snapshotTimer) clearTimeout(snapshotTimer);
   if (contentTimer) clearTimeout(contentTimer);
@@ -264,8 +280,9 @@ onBeforeUnmount(() => {
         <m3e-icon-button size="extra-small" :title="t('minimize')" @click="minimizeWindow">
           <span class="material-symbols-rounded">minimize</span>
         </m3e-icon-button>
-        <m3e-icon-button size="extra-small" :title="t('maximize')" @click="maximizeWindow">
-          <span class="material-symbols-rounded">crop_7_5</span>
+        <m3e-icon-button size="extra-small"
+          :title="isWindowMaximizedState ? t('restoreWindow') : t('maximize')" @click="handleMaximizeToggle">
+          <span class="material-symbols-rounded">{{ isWindowMaximizedState ? 'select_window' : 'crop_7_5' }}</span>
         </m3e-icon-button>
         <m3e-icon-button size="extra-small" :title="t('close')" @click="handleWindowClose">
           <span class="material-symbols-rounded">close</span>
@@ -313,11 +330,11 @@ onBeforeUnmount(() => {
     <footer v-if="ready" class="detached-statusbar">
       <div class="detached-status-left">
         <span class="detached-check detached-check-error" :class="{ 'is-zero': diagnosticsCounts.errors === 0 }"
-          :title="`代码检查：${diagnosticsCounts.errors} 个错误`">
+          :title="tf('diagnosticsErrorsTitle', { count: diagnosticsCounts.errors })">
           <span class="material-symbols-rounded">error</span>{{ diagnosticsCounts.errors }}
         </span>
         <span class="detached-check detached-check-warning" :class="{ 'is-zero': diagnosticsCounts.warnings === 0 }"
-          :title="`代码检查：${diagnosticsCounts.warnings} 个警告`">
+          :title="tf('diagnosticsWarningsTitle', { count: diagnosticsCounts.warnings })">
           <span class="material-symbols-rounded">warning</span>{{ diagnosticsCounts.warnings }}
         </span>
       </div>

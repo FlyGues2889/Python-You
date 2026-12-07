@@ -225,9 +225,12 @@ export default defineComponent({
 
     // endMinPx / startMinPx 约束：容器变窄或恢复上次比例后，面板也不能停在最小宽度以下
     let sizeObserver: ResizeObserver | null = null;
+    let minGuardTimer: ReturnType<typeof setTimeout> | null = null;
 
     const enforceEndMin = () => {
       if (!props.endMinPx || isDragging.value || props.value >= 100) return;
+      // 容器尚未完成布局时没有有效宽度，先不判断，避免把面板误收起
+      if (orientationSize() <= 0) return;
       if (endPaneSize(props.value) >= props.endMinPx) return;
       const next = endMinValue();
       if (endPaneSize(next) >= props.endMinPx) {
@@ -241,24 +244,35 @@ export default defineComponent({
 
     const enforceStartMin = () => {
       if (!props.startMinPx || isDragging.value || props.value <= 0) return;
+      // 容器尚未完成布局时没有有效宽度，先不判断，避免把面板误收起
+      if (orientationSize() <= 0) return;
       if (startPaneSize(props.value) >= props.startMinPx) return;
       emit('update:value', 0);
       emit('collapse', 'start', startMinValue());
     };
 
+    // 启动或窗口布局过渡期间宽度会短暂偏小；等布局稳定后再判断最小宽度，
+    // 避免面板在侧栏动画结束前被误收起。
+    const scheduleMinEnforcement = () => {
+      if (minGuardTimer !== null) clearTimeout(minGuardTimer);
+      minGuardTimer = setTimeout(() => {
+        minGuardTimer = null;
+        enforceStartMin();
+        enforceEndMin();
+      }, 200);
+    };
+
     const startSizeObserver = () => {
       if (sizeObserver || (!props.endMinPx && !props.startMinPx) || !rootRef.value) return;
       sizeObserver = new ResizeObserver(() => {
-        enforceStartMin();
-        enforceEndMin();
+        scheduleMinEnforcement();
       });
       sizeObserver.observe(rootRef.value);
     };
 
     onMounted(() => {
       startSizeObserver();
-      enforceStartMin();
-      enforceEndMin();
+      scheduleMinEnforcement();
     });
 
     watch(() => props.endMinPx, (value) => {
@@ -268,7 +282,7 @@ export default defineComponent({
         return;
       }
       startSizeObserver();
-      enforceEndMin();
+      scheduleMinEnforcement();
     });
 
     watch(() => props.startMinPx, (value) => {
@@ -278,20 +292,22 @@ export default defineComponent({
         return;
       }
       startSizeObserver();
-      enforceStartMin();
+      scheduleMinEnforcement();
     });
 
     // 展开/恢复比例时也要过一遍最小宽度：避免上次的比例在当前容器里把面板挤到最小宽度以下
     watch(() => props.value, () => {
-      enforceStartMin();
-      if (props.value >= 100) return;
-      enforceEndMin();
+      scheduleMinEnforcement();
     });
 
     onBeforeUnmount(() => {
       stopDrag();
       sizeObserver?.disconnect();
       sizeObserver = null;
+      if (minGuardTimer !== null) {
+        clearTimeout(minGuardTimer);
+        minGuardTimer = null;
+      }
     });
 
     // 只接收两个默认子节点：第一个进起始面板，第二个进结束面板。

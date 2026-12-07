@@ -5,6 +5,7 @@ import type { PaletteCommand } from './types/palette';
 import { DEFAULT_WORKSPACE_ITEMS } from './utils/defaultWorkspace';
 import { pythonRunner } from './utils/pythonRunner';
 import { useI18n } from './utils/i18n';
+import type { MessageKey } from './utils/i18n';
 import FileTree from './components/FileTree.vue';
 import ResizablePane from './components/layout/ResizablePane.vue';
 import EditorLayoutNode from './components/editor/EditorLayoutNode.vue';
@@ -42,7 +43,7 @@ import {
 } from './utils/pluginHost';
 import { matchesKeybinding } from './utils/keybinding';
 import MD3LoadingModal from './components/selfComponents/loadingModal.vue';
-import { minimizeWindow, maximizeWindow, closeWindow } from './utils/tauriWindow';
+import { minimizeWindow, maximizeWindow, closeWindow, isWindowMaximized, onWindowMaximizedChange } from './utils/tauriWindow';
 import ContextMenu from './components/ContextMenu.vue';
 import { safeStorage } from './utils/storage';
 import { nativeApi, fsEntriesToFSItems, nativeFileId, absPath, type WorkspaceEntry } from './utils/native';
@@ -75,16 +76,28 @@ const { editorCommand, sendEditorCommand, editorUndoState, editorCursor, onEdito
 const fileTreeRef = ref<any>(null);
 const openFileInputRef = ref<HTMLInputElement | null>(null);
 const openFolderInputRef = ref<HTMLInputElement | null>(null);
+const isWindowMaximizedState = ref(false);
+let stopWindowMaximizedWatch: (() => void) | null = null;
+
+const refreshWindowMaximized = async () => {
+  isWindowMaximizedState.value = await isWindowMaximized();
+};
+const handleMaximizeToggle = async () => {
+  await maximizeWindow();
+  await refreshWindowMaximized();
+};
 
 // 工作区布局：文件树比例 + 编辑器/终端固定像素高度（阻尼、折叠等后续再补）
 const TREE_PANE_MIN_PX = 170;
-const TREE_PANE_DEFAULT_VALUE = 17;
+const TREE_PANE_DEFAULT_VALUE = 18;
 const TREE_PANE_RATIO_KEY = 'python_you_editor_tree_ratio';
 const readTreePaneValue = () => {
   const raw = safeStorage.getItem(TREE_PANE_RATIO_KEY);
+  // 首次启动没有记录时默认展开；之后按用户上次的拖动/收起状态恢复
   if (raw === null || raw === '') return TREE_PANE_DEFAULT_VALUE;
   const value = Number(raw);
-  return Number.isFinite(value) ? Math.min(55, Math.max(0, value)) : TREE_PANE_DEFAULT_VALUE;
+  if (!Number.isFinite(value)) return TREE_PANE_DEFAULT_VALUE;
+  return Math.min(55, Math.max(0, value));
 };
 const treePaneRef = ref<HTMLElement | null>(null);
 const treePaneValue = ref(readTreePaneValue());
@@ -431,7 +444,7 @@ const handleFileInputChange = (e: Event) => {
 
 // App Initialization State
 const isInitializing = ref(true);
-const loadingStatus = ref(t('loadingStart'));
+const loadingStatus = ref<MessageKey>('loadingStart');
 
 // Navigation State
 const activeNavTab = ref<string>('explorer');
@@ -843,7 +856,12 @@ const replLogs = ref<ConsoleOutput[]>([]);
 
 // 本地工作区根目录（Tauri 原生文件系统模式），null 表示纯虚拟工作区
 const workspaceRootPath = ref<string | null>(null);
-const engineLabel = computed(() => nativePython.statusLabel.value);
+const engineLabel = computed(() => {
+  const local = nativePython.statusLabel.value;
+  if (local && local !== 'Pyodide') return local;
+  const wasmVersion = pythonRunner.pyodideVersion.value;
+  return wasmVersion ? tf('enginePyodide', { version: wasmVersion }) : local;
+});
 
 // 网页端环境（非 Tauri）：显示环境提示条（FR-6.8：数据仅存本浏览器）
 const isWebEnv = computed(() => !nativeApi.available());
@@ -988,7 +1006,7 @@ const emitEditorEvent = (
 };
 
 const pluginWorkspaceRoot = () => {
-  if (!workspaceRootPath.value) throw new Error('当前没有打开本地工作区');
+  if (!workspaceRootPath.value) throw new Error(t('toastOpenWorkspaceFirst'));
   return workspaceRootPath.value;
 };
 const pluginRelativePath = (path: string) => (path.startsWith('/') ? path : `/${path}`);
@@ -1188,7 +1206,7 @@ const handleGlobalKeydown = (e: KeyboardEvent) => {
   for (const command of pluginRuntimeCommands.value) {
     if (!command.keybinding || !matchesKeybinding(e, command.keybinding)) continue;
     e.preventDefault();
-    void runPluginAction(command, `快捷键执行「${command.title}」`, command.run);
+    void runPluginAction(command, tf('pluginActivityShortcut', { name: command.title }), command.run);
     return;
   }
 };
@@ -1203,20 +1221,20 @@ const pluginContextItems = computed(() => pluginRuntimeContextItems.value
 
 const handlePluginNavClick = (id: string) => {
   const item = pluginRuntimeNavItems.value.find((entry) => entry.id === id);
-  if (item) void runPluginAction(item, `运行导航项「${item.title}」`, item.run);
+  if (item) void runPluginAction(item, tf('pluginActivityNav', { name: item.title }), item.run);
 };
 const handlePluginToolbarClick = (id: string) => {
   const item = pluginRuntimeToolbarButtons.value.find((entry) => entry.id === id);
-  if (item) void runPluginAction(item, `运行工具栏按钮「${item.title}」`, item.run);
+  if (item) void runPluginAction(item, tf('pluginActivityToolbar', { name: item.title }), item.run);
 };
 const handlePluginStatusClick = (id: string) => {
   const item = pluginRuntimeStatusItems.value.find((entry) => entry.id === id);
-  if (item?.run) void runPluginAction(item, `运行状态栏项「${id}」`, item.run);
+  if (item?.run) void runPluginAction(item, tf('pluginActivityStatusBar', { id }), item.run);
 };
 const handlePluginContextAction = (id: string) => {
   const item = pluginRuntimeContextItems.value.find((entry) => entry.id === id);
   if (item) {
-    void runPluginAction(item, `运行右键菜单项「${item.title}」`, () => item.run({
+    void runPluginAction(item, tf('pluginActivityContextMenu', { name: item.title }), () => item.run({
       type: contextMenuState.value.type,
       path: contextMenuState.value.targetItem?.path,
     }));
@@ -1430,9 +1448,9 @@ onMounted(async () => {
       try {
         // 先告知 Rust 工作区根目录：fs 命令将校验路径在根目录之内（NFR-5.2）
         await nativeApi.setWorkspaceRoot(savedRoot);
-        loadingStatus.value = t('loadingEnsuringPluginDir');
+        loadingStatus.value = 'loadingEnsuringPluginDir';
         await ensurePluginsDir();
-        loadingStatus.value = t('loadingScanningWorkspace');
+        loadingStatus.value = 'loadingScanningWorkspace';
         const entries = await nativeApi.readDirectory(savedRoot);
         workspaceRootPath.value = savedRoot;
         pythonRunner.workspaceRoot = savedRoot;
@@ -1447,13 +1465,13 @@ onMounted(async () => {
     if (!loadedFromDisk) {
       try {
         // 仅当文件夹不存在（或上次根目录失效）时才创建
-        loadingStatus.value = t('loadingCreatingWorkspace');
+        loadingStatus.value = 'loadingCreatingWorkspace';
         const defaultRoot = await nativeApi.ensureDefaultWorkspace();
         // 先告知 Rust 工作区根目录：fs 命令将校验路径在根目录之内（NFR-5.2）
         await nativeApi.setWorkspaceRoot(defaultRoot);
-        loadingStatus.value = t('loadingEnsuringPluginDir');
+        loadingStatus.value = 'loadingEnsuringPluginDir';
         await ensurePluginsDir();
-        loadingStatus.value = t('loadingScanningWorkspace');
+        loadingStatus.value = 'loadingScanningWorkspace';
         const entries = await nativeApi.readDirectory(defaultRoot);
         workspaceRootPath.value = defaultRoot;
         pythonRunner.workspaceRoot = defaultRoot;
@@ -1466,7 +1484,7 @@ onMounted(async () => {
       }
     }
   } else {
-    loadingStatus.value = t('loadingCreatingVirtualWorkspace');
+    loadingStatus.value = 'loadingCreatingVirtualWorkspace';
     loadVirtualWorkspace();
     // 让「创建虚拟工作区」至少完成一次绘制，再进入会话恢复
     await new Promise<void>((resolve) => setTimeout(resolve, 16));
@@ -1493,7 +1511,7 @@ onMounted(async () => {
   }
 
   // 恢复上次会话打开的标签页与光标位置
-  loadingStatus.value = t('loadingRestoringSession');
+  loadingStatus.value = 'loadingRestoringSession';
   await restoreSession();
 
   // Update theme mode
@@ -1912,7 +1930,7 @@ const handleRunFile = async (item: FSItem) => {
   consoleOutputs.value.push({
     id: uid(),
     type: 'system',
-    text: `[INFO] 提取文件树中的文件：${item.name}`,
+    text: tf('infoExtractingFile', { name: item.name }),
     timestamp: new Date().toLocaleTimeString()
   });
 
@@ -2393,12 +2411,18 @@ onMounted(async () => {
   document.addEventListener('mouseleave', clearScrollHover);
   document.addEventListener('keydown', handleGlobalKeydown);
   unlistenEditorWindow = await onEditorWindowMessage(handleEditorWindowMessage);
+  await refreshWindowMaximized();
+  stopWindowMaximizedWatch = await onWindowMaximizedChange((value) => {
+    isWindowMaximizedState.value = value;
+  });
   if (activeNavTab.value === 'explorer') nextTick(attachWorkbenchObserver);
 });
 
 onBeforeUnmount(() => {
   unlistenEditorWindow?.();
   unlistenEditorWindow = null;
+  stopWindowMaximizedWatch?.();
+  stopWindowMaximizedWatch = null;
   narrowViewportQuery.removeEventListener('change', syncNarrowViewport);
   document.removeEventListener('focusin', handleGlobalFocusIn, true);
   document.removeEventListener('keydown', handleGlobalKeydown);
@@ -2568,8 +2592,9 @@ onBeforeUnmount(() => {
           <m3e-icon-button v-if="!isWebEnv" id="titlebar-minimize" size="extra-small" :title="t('minimize')" @click="minimizeWindow">
             <span class="material-symbols-rounded">minimize</span>
           </m3e-icon-button>
-          <m3e-icon-button v-if="!isWebEnv" id="titlebar-maximize" size="extra-small" :title="t('maximize')" @click="maximizeWindow">
-            <span class="material-symbols-rounded">crop_7_5</span>
+          <m3e-icon-button v-if="!isWebEnv" id="titlebar-maximize" size="extra-small"
+            :title="isWindowMaximizedState ? t('restoreWindow') : t('maximize')" @click="handleMaximizeToggle">
+            <span class="material-symbols-rounded">{{ isWindowMaximizedState ? 'select_window' : 'crop_7_5' }}</span>
           </m3e-icon-button>
           <m3e-icon-button v-if="!isWebEnv" id="titlebar-close" size="extra-small" :title="t('close')" @click="closeWindow">
             <span class="material-symbols-rounded">close</span>
@@ -2760,7 +2785,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- App Initialization Loading Modal -->
-    <MD3LoadingModal :show="isInitializing" :status="loadingStatus" />
+    <MD3LoadingModal :show="isInitializing" :status="t(loadingStatus)" />
 
     <!-- Delete Confirmation Dialog -->
     <m3e-dialog :open="isDeleteDialogOpen" @cancel="isDeleteDialogOpen = false" @closed="isDeleteDialogOpen = false">
