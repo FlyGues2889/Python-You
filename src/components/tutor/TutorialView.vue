@@ -420,7 +420,7 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
         @click="isTreeCollapsed = !isTreeCollapsed">
         <span class="material-symbols-rounded">menu</span>
       </m3e-icon-button>
-      <div class="tutorial-mobile-brand">Python You <em>教程</em></div>
+      <div class="tutorial-mobile-brand">Python You <em>{{ t('tutorialBrand') }}</em></div>
       <m3e-icon-button size="small" variant="standard" :title="dark ? t('themeLight') : t('themeDark')"
         @click="emit('toggle-theme')">
         <span class="material-symbols-rounded">{{ dark ? 'light_mode' : 'dark_mode' }}</span>

@@ -951,7 +951,7 @@ const handleRunCode = async () => {
   emit('add-console-output', {
     id: uid(),
     type: 'system',
-    text: `[INFO] 提取文件树中的文件： ${activeTab.value.name}...`,
+    text: tf('infoExtractingFile', { name: `${activeTab.value.name}...` }),
     timestamp: new Date().toLocaleTimeString()
   });
 

@@ -34,6 +34,10 @@ const replWelcome = computed(() => {
   if (label && label !== 'Pyodide') {
     return tf('replWelcomeLocal', { label });
   }
+  const version = pythonRunner.pyodideVersion.value;
+  if (version) {
+    return tf('replWelcomePyodideVersioned', { version });
+  }
   return t('replWelcomePyodide');
 });
 

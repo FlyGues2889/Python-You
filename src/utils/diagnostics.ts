@@ -1,6 +1,7 @@
 // 统一的诊断模型：编辑器下划线、行号标记、状态栏和问题面板共用。
 // 诊断按标签页（tabId）存放：只保留当前打开的标签页，切分栏 / 切标签不会把其它文件的结果冲掉。
 import { computed, reactive } from 'vue';
+import { t } from './i18n';
 
 export type DiagnosticSeverity = 'error' | 'warning' | 'info';
 
@@ -41,7 +42,7 @@ export function parseSyntaxPayload(raw: string): CodeDiagnostic[] {
         col,
         endLine,
         endCol,
-        message: String(data.message || '语法错误'),
+        message: String(data.message || t('syntaxError')),
         severity: 'error',
         source: 'syntax',
       },

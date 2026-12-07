@@ -31,7 +31,7 @@ const emit = defineEmits<{
   (e: 'plugin-item-click', id: string): void;
 }>();
 
-const { t } = useI18n();
+const { t, tf } = useI18n();
 
 const rootEl = ref<HTMLElement | null>(null);
 const openPanel = ref<'tasks' | 'notifications' | null>(null);
@@ -41,8 +41,8 @@ const activeTask = computed(() => runningTasks.value[0] ?? null);
 const leftPluginItems = computed(() => (props.pluginItems || []).filter((item) => item.alignment === 'left'));
 const rightPluginItems = computed(() => (props.pluginItems || []).filter((item) => item.alignment !== 'left'));
 
-const errorsTitle = computed(() => `代码检查：${diagnosticsCounts.value.errors} 个错误，点击查看问题`);
-const warningsTitle = computed(() => `代码检查：${diagnosticsCounts.value.warnings} 个警告，点击查看问题`);
+const errorsTitle = computed(() => tf('diagnosticsErrorsHint', { count: diagnosticsCounts.value.errors }));
+const warningsTitle = computed(() => tf('diagnosticsWarningsHint', { count: diagnosticsCounts.value.warnings }));
 
 const taskStatusText = computed(() => {
   const task = activeTask.value;

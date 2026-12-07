@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue';
 import { safeStorage } from './storage';
 import { nativeApi, absPath } from './native';
+import { t, tf } from './i18n';
 import type { TutorialSeries, TutorialStage, TutorialTopic } from '../types/tutorial';
 import type {
   InstalledPlugin,
@@ -465,14 +466,14 @@ export async function scanPlugins(): Promise<PluginScanResult> {
       let manifest: PluginManifest | null = null;
       try {
         manifest = normalizeManifest(JSON.parse(content));
-        if (!manifest) throw new Error('清单缺少 id / name');
+        if (!manifest) throw new Error(t('pluginDiagnosticMissingId'));
       } catch (err) {
         skipped++;
         reportPluginDiagnostic({
           pluginId: stale?.manifest.id || `folder:${folderName}`,
           pluginName: stale?.manifest.name || folderName,
           phase: 'scan',
-          message: '插件清单无效，已跳过',
+          message: t('pluginDiagnosticInvalidManifest'),
         }, err);
         if (stale) next.push(stale);
         continue;
@@ -484,7 +485,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
           pluginName: manifest.name,
           level: 'warning',
           phase: 'scan',
-          message: `id「${manifest.id}」重复，已忽略 ${folderName}`,
+          message: tf('pluginDiagnosticDuplicateId', { id: manifest.id, folder: folderName }),
         });
         continue;
       }
@@ -498,7 +499,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
           pluginName: manifest.name,
           level: 'warning',
           phase: 'scan',
-          message: 'isolated 运行时尚不可用，本次按 trusted 加载',
+          message: t('pluginDiagnosticIsolatedFallback'),
         });
       }
       if (existing) {
@@ -510,7 +511,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
             pluginName: manifest.name,
             level: 'warning',
             phase: 'scan',
-            message: `清单新增权限 ${missing.join(', ')}，插件已停用，需要重新启用并确认`,
+            message: tf('pluginDiagnosticPermissionAdded', { permissions: missing.join(', ') }),
           });
         }
         existing.manifest = manifest;
@@ -540,7 +541,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
     notifyPluginChange();
     return { ok: true, count, skipped };
   } catch (err: any) {
-    reportPluginDiagnostic({ pluginId: '__scan__', pluginName: '插件扫描', phase: 'scan', message: '扫描插件失败' }, err);
+    reportPluginDiagnostic({ pluginId: '__scan__', pluginName: t('pluginDiagnosticScanName'), phase: 'scan', message: t('pluginDiagnosticScanFailed') }, err);
     notifyPluginChange();
     return { ok: false, count: 0, skipped: 0, error: String(err?.message || err) };
   }
@@ -762,7 +763,7 @@ export async function resolvePluginsCss(): Promise<string> {
           pluginName: plugin.manifest.name,
           level: 'warning',
           phase: 'css',
-          message: `样式文件读取失败：${contributes.cssFile}`,
+          message: tf('pluginDiagnosticCssReadFailed', { file: contributes.cssFile || '' }),
         }, err);
       }
     }
@@ -802,7 +803,7 @@ export async function activatePluginScripts(): Promise<void> {
             pluginName: plugin.manifest.name,
             level: 'warning',
             phase: 'activation',
-            message: `脚本路径不合法：${file}`,
+            message: tf('pluginDiagnosticScriptPathInvalid', { file }),
           });
           continue;
         }
@@ -814,7 +815,7 @@ export async function activatePluginScripts(): Promise<void> {
             pluginId: plugin.manifest.id,
             pluginName: plugin.manifest.name,
             phase: 'activation',
-            message: `脚本读取失败：${file}`,
+            message: tf('pluginDiagnosticScriptReadFailed', { file }),
           }, err);
           continue;
         }
@@ -828,7 +829,7 @@ export async function activatePluginScripts(): Promise<void> {
             pluginId: plugin.manifest.id,
             pluginName: plugin.manifest.name,
             phase: 'activation',
-            message: `脚本激活失败：${file}`,
+            message: tf('pluginDiagnosticScriptActivateFailed', { file }),
           }, err);
         } finally {
           URL.revokeObjectURL(url);
@@ -849,7 +850,7 @@ export async function activatePluginScripts(): Promise<void> {
         pluginId: plugin.manifest.id,
         pluginName: plugin.manifest.name,
         phase: 'activation',
-        message: '插件脚本初始化失败',
+        message: t('pluginDiagnosticScriptInitFailed'),
       }, err);
     }
   }

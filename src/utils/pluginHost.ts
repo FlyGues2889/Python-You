@@ -15,6 +15,7 @@ import type { TutorialSeries } from '../types/tutorial';
 import type { TopicQuiz } from '../types/quiz';
 import { reportPluginDiagnostic } from './pluginDiagnostics';
 import { safeStorage } from './storage';
+import { t, tf } from './i18n';
 
 export interface PluginEditorSnapshot {
   path: string;
@@ -71,7 +72,7 @@ export function getPluginHostBridge(): PluginHostBridge | null {
 }
 
 function requireBridge(): PluginHostBridge {
-  if (!bridge) throw new Error('插件宿主尚未就绪');
+  if (!bridge) throw new Error(t('pluginHostNotReady'));
   return bridge;
 }
 
@@ -220,7 +221,7 @@ export function runPluginAction(entry: { pluginId: string; pluginName: string },
 export function executeRuntimeCommand(id: string): boolean {
   const command = pluginRuntimeCommands.value.find((item) => item.id === id || `${item.pluginId}:${item.id}` === id);
   if (!command) return false;
-  void runPluginAction(command, `执行命令「${command.title}」`, command.run);
+  void runPluginAction(command, tf('pluginHostRunCommand', { name: command.title }), command.run);
   return true;
 }
 
@@ -303,9 +304,9 @@ function requirePermission(plugin: InstalledPlugin, permission: PluginPermission
       pluginId: plugin.manifest.id,
       pluginName: plugin.manifest.name,
       phase: 'permission',
-      message: `未声明权限 ${permission}，调用已被拒绝`,
+      message: tf('pluginHostPermissionUndeclared', { permission }),
     });
-    throw new Error(`插件「${plugin.manifest.name}」没有 ${permission} 权限`);
+    throw new Error(tf('pluginHostPermissionDenied', { name: plugin.manifest.name, permission }));
   }
 }
 

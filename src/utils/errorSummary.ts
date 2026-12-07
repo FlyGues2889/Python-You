@@ -4,7 +4,7 @@
 // 放在独立模块里：Pyodide 路径（pythonRunner）与本机引擎路径（nativePython）共用同一套行为，
 // 而 pythonRunner 依赖 nativePython，逻辑写在任一侧都会形成循环依赖。
 import type { ConsoleOutput } from '../types';
-import { t } from './i18n';
+import { t, tf } from './i18n';
 import { uid } from './id';
 
 // 异常名可以是 `json.decoder.JSONDecodeError` 这样的点分模块路径，也可能不以 Error 结尾
@@ -28,7 +28,7 @@ export function extractErrorSummary(text: string): string | null {
       const lm = lines[j].match(/File "([^"]+)".*line (\d+)/);
       if (lm) {
         const fname = lm[1].split(/[\\/]/).pop() || lm[1];
-        loc = `（${fname} 第 ${lm[2]} 行）`;
+        loc = tf('errorLocation', { file: fname, line: lm[2] });
         break;
       }
     }

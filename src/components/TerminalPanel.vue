@@ -23,7 +23,7 @@ const emit = defineEmits<{
   (e: 'add-log', output: ConsoleOutput): void;
 }>();
 
-const { t } = useI18n();
+const { t, tf } = useI18n();
 
 // 输出 / 问题 两个标签页；问题页由状态栏的计数按钮唤起
 const activeTab = ref<'output' | 'problems'>('output');
@@ -209,7 +209,7 @@ onUnmounted(() => {
         <button type="button" class="terminal-tab" :class="{ 'is-active': activeTab === 'problems' }" role="tab"
           :aria-selected="activeTab === 'problems'" @click="activeTab = 'problems'">
           <span class="material-symbols-rounded tab-icon">error</span>
-          <span>问题</span>
+          <span>{{ t('diagnosticsProblems') }}</span>
           <span v-if="diagnosticsCounts.total > 0" class="logs-count">{{ diagnosticsCounts.total }}</span>
         </button>
       </div>
@@ -239,7 +239,7 @@ onUnmounted(() => {
           </div>
           <div v-else class="log-line" :class="semanticClassOf(line.out)">
             <pre v-if="!isImage(line.out) || !canShowImages" class="log-text">{{ displayTextOf(line) }}</pre>
-            <img v-else class="terminal-img" :src="line.out.image" alt="matplotlib chart" title="点击查看大图"
+            <img v-else class="terminal-img" :src="line.out.image" alt="matplotlib chart" :title="t('chartPreviewOpen')"
               @click="previewImage = line.out.image" />
           </div>
         </template>
@@ -268,7 +268,7 @@ onUnmounted(() => {
       <m3e-action-list v-if="problemFiles.length === 0" class="problems-list problems-empty-list">
         <m3e-list-item class="problem-empty-item">
           <span slot="leading" class="material-symbols-rounded">check_circle</span>
-          <span>没有发现问题</span>
+          <span>{{ t('diagnosticsNoProblems') }}</span>
         </m3e-list-item>
       </m3e-action-list>
       <m3e-action-list v-else class="problems-list">
@@ -285,7 +285,7 @@ onUnmounted(() => {
                 {{ item.severity === 'error' ? 'error' : 'warning' }}
               </span>
               <span class="problem-msg">{{ item.message }}</span>
-              <span slot="trailing" class="problem-loc">行 {{ item.line }}:{{ item.col }}</span>
+              <span slot="trailing" class="problem-loc">{{ tf('diagnosticsLine', { line: item.line, col: item.col }) }}</span>
             </m3e-list-action>
           </div>
         </m3e-expandable-list-item>

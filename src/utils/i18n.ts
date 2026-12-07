@@ -1,5 +1,6 @@
-const translations = {
-  zh: {
+import { readonly, ref } from 'vue';
+
+const zh = {
     // Navigation Sidebar
     navTutorial: '学习',
     navConsole: '交互终端',
@@ -10,6 +11,7 @@ const translations = {
     // Title bar controls & menus
     minimize: '最小化',
     maximize: '最大化',
+    restoreWindow: '还原',
     close: '关闭',
     fileMenu: '文件',
     editMenu: '编辑',
@@ -72,19 +74,15 @@ const translations = {
     settingsGroupEditor: '字体与缩进',
     settingsGroupInterpreter: '解释器',
     settingsGroupRuntime: '运行模式',
-    settingsGroupPluginManage: '插件管理',
-    settingsGroupPluginTheme: '插件主题',
     settingsGroupAppInfo: '关于应用',
     settingsGroupUpdate: '更新',
     settingsGroupLocalData: '本地数据',
-    generalSettings: '通用设置',
     themeMode: '外观',
     themeModeSubtitle: '切换深色或浅色外观',
     themeSystem: '跟随系统',
     themeLight: '浅色',
     themeDark: '深色',
 
-    editorSettings: '编辑器配置',
     codeTheme: '代码颜色风格',
     codeThemeSubtitle: '选择配色主题',
     followSystemTheme: '跟随系统主题',
@@ -96,10 +94,7 @@ const translations = {
     detachedKeepLayoutSubtitle: '开启后编辑器组分离到新窗口时，主窗口仍保留该组的位置布局',
     tabSize: 'Tab 缩进空格数',
     tabSizeSubtitle: '按 Tab 键自动插入的空格数',
-    autoPairQuotes: '自动配对符号',
-    autoPairQuotesSubtitle: '对引号等字符提供自动补全',
 
-    pythonConfig: 'Python 配置',
     interpreter: 'Python 解释器',
     interpreterSubtitle: '选择用于运行代码的 Python 解释器',
     interpreterCurrent: '当前：',
@@ -125,7 +120,6 @@ const translations = {
     interpreterAddFailed: '添加解释器失败：',
     statusAddingInterpreter: '正在检测解释器…',
 
-    aboutTitle: '关于 Python You',
     aboutApp: 'Python You',
     aboutAppDesc: '基于浏览器 WASM 与 Pyodide 的本地 Python 集成开发环境',
     demoMode: '演示模式',
@@ -148,7 +142,6 @@ const translations = {
     updateLater: '稍后',
     updateConfirm: '确定',
     updateCancelDownload: '取消下载',
-    updateCancelled: '已取消下载',
     updateFailed: '检查更新失败，请检查网络',
     updateUnsupported: '当前环境不支持自动更新，请手动下载新版本',
     disableUpdateCheck: '不检查更新',
@@ -180,8 +173,6 @@ const translations = {
     openInExplorer: '在文件资源管理器中打开',
     delete: '删除',
     run: '运行',
-    runScriptTooltip: '运行',
-    downloadExport: '导出文件到本地',
 
     // REPL Console
     replTitle: '交互式 REPL 终端',
@@ -223,10 +214,20 @@ const translations = {
     pkgUninstallFailedMsg: '卸载 {name} 失败，详情见终端输出',
     pkgConfirmTitle: '确认安装扩展包',
     pkgConfirmTargetLocal: '即将通过本机 pip 安装“{name}”（来源:PyPI）。',
-    pkgConfirmTargetWasm: '即将通过 Pyodide 安装“{name}”（来源:Pyodide 官方仓库）。',
+    pkgConfirmTargetWasm: '即将通过 Pyodide（WASM）安装“{name}”：内置包来自 Pyodide 仓库，纯 Python 包来自 PyPI。',
+    pkgConfirmTargetPypi: '即将通过 Pyodide 的 micropip 从 PyPI 安装“{name}”（仅支持纯 Python 包）。',
+    pkgSourceBuiltin: '内置',
+    pkgSourcePypi: 'PyPI',
+    pkgSourceUnsupported: '不支持',
+    pkgUnsupportedHint: '该包依赖 WASM 无法提供的系统能力（C 扩展 / 原生库），请在本机 Python 下安装。',
+    pkgSearchHint: '在全量目录中搜索（含 Pyodide 内置 {count} 个包）',
+    pkgSearchTruncated: '只显示前 {count} 个匹配结果，请输入更具体的关键词。',
+    pkgBuiltinDescription: 'Pyodide 内置包，版本 {version}，可离线使用。',
+    pkgBuiltinDescriptionNoVersion: 'Pyodide 内置包，可离线使用。',
     pkgConfirmRisk: '安装会联网下载并执行该包提供的安装代码，请在下载前确认包名无误。',
     pkgConfirmInstall: '确认安装',
     importPkgTooltip: '从本地文件安装扩展包（.whl / .tar.gz）',
+    pythonInstallerFilter: 'Python 安装包',
     refreshPackagesTooltip: '扫描本机已安装的扩展包',
     statusScanningPackages: '正在扫描已安装的扩展包…',
     scanPackagesDone: '已扫描到 {count} 个已安装的扩展包',
@@ -255,16 +256,11 @@ const translations = {
     dontSave: '不保存',
     cancel: '取消',
     toastFileSaved: '已保存文件 {name}',
-    toastFileDeleted: '已删除 {name}',
-    toastFileCreated: '成功新建文件 {name}',
-    toastFolderCreated: '成功新建文件夹 {name}',
-    toastRenamed: '成功重命名',
     toastExportedPath: '{name} 已导出',
     toastExportedBrowser: '已导出到下载文件夹',
     toastExportFailed: '导出失败：',
     tempWorkspaceSaved: '运行用的临时工作区已保存到：{path}',
     toastImported: '已成功打开文件',
-    returnToTutorial: '返回教程',
 
     // Loading / Startup Status
     loadingStart: '正在启动应用程序',
@@ -336,10 +332,7 @@ const translations = {
     detachGroupFromLayout: '将标签组分离为窗口',
     openTutorialPane: '打开教程分栏',
     openQuizPane: '打开测验分栏',
-    closeTutorialPane: '关闭教程分栏',
     collapseTutorialPane: '折叠教程分栏',
-    openExplorerPane: '展开资源管理器',
-    collapseExplorerPane: '折叠资源管理器',
     tutorialEditorPaneEmptyTitle: '教程分栏',
     tutorialEditorPaneEmptyText: '在教程中选择一篇文章后，这里会显示正文。',
     groupDetachedTitle: '编辑器组已分离',
@@ -368,6 +361,17 @@ const translations = {
     fontSizeDecrease: '减小编辑器字体',
     tracebackExpand: '展开完整错误信息',
     tracebackCollapse: '收起完整错误信息',
+    diagnosticsProblems: '问题',
+    diagnosticsNoProblems: '没有发现问题',
+    diagnosticsLine: '行 {line}:{col}',
+    diagnosticsErrorsTitle: '代码检查：{count} 个错误',
+    diagnosticsWarningsTitle: '代码检查：{count} 个警告',
+    diagnosticsErrorsHint: '代码检查：{count} 个错误，点击查看问题',
+    diagnosticsWarningsHint: '代码检查：{count} 个警告，点击查看问题',
+    editorGroupUnavailable: '编辑器组不可用',
+    tutorialBrand: '教程',
+    chartPreviewOpen: '点击查看大图',
+    infoExtractingFile: '[INFO] 提取文件树中的文件：{name}',
 
     // 使用帮助弹窗
     helpTitle: '使用帮助',
@@ -428,7 +432,6 @@ const translations = {
     quizDirectorySubtitle: '每节课后完成测验，巩固所学知识',
     scoreNone: '暂无',
     quizDoneTitle: '测验已完成',
-    quizNotDoneTitle: '测验未完成',
     toggleQuizCatalog: '切换测验目录',
     quizShort: '测验',
     noTutorialMatch: '未找到匹配的教程内容',
@@ -474,10 +477,7 @@ const translations = {
     searchKindCommand: '命令',
     searchKindApi: 'API',
     tutorialClickToRun: '点击在编辑器中直接运行',
-    tutorialCopyCode: '复制源码',
-    tutorialCopied: '已复制到剪贴板',
     tutorialTipsTitle: '学习小贴士',
-    tutorialCatalog: '教程目录',
     viewArticles: '文章',
     learnWelcomeTitle: '开始学习',
     learnWelcomeText: '选择一个系列开始阅读，并通过测验检验掌握程度',
@@ -485,7 +485,6 @@ const translations = {
     learnResumeContinue: '继续',
     learnNextStepLabel: '建议文章',
     learnNextStepRead: '阅读',
-    learnNextStepQuiz: '做测验',
     learnNextStepDone: '所有系列都已完成，可以挑一篇做测验巩固，或重读感兴趣的内容。',
     learnSeriesStageCount: '{count} 个阶段',
     learnSeriesProgress: '{done}/{total} 篇已完成',
@@ -495,12 +494,6 @@ const translations = {
     learnSeriesPending: '内容整理中',
     tutorialExpandCatalog: '展开教程大纲',
     tutorialCollapseCatalog: '收起教程大纲',
-    tutorialLayoutTitle: '教程分栏布局',
-    tutorialLayoutShort: '分栏',
-    tutorialLayoutSplit: '左右分栏',
-    tutorialLayoutStacked: '上下分栏',
-    tutorialLayoutSingle: '单栏',
-    tutorialLayoutReset: '重置教程分栏',
     tutorialInteractiveExample: '交互式示例代码',
     tutorialCodeSnippet: '代码片段',
     tutorialImportAndRun: '导入运行',
@@ -510,6 +503,7 @@ const translations = {
 
     // Python Engine Status & Messages（面向用户的提示）
     engineLocal: 'Python {version}',
+    enginePyodide: 'Pyodide · Python {version}',
     runLocalPython: '调用本机解释器 {version} 执行...',
     processExited: '[INFO] 进程已结束，退出码 {code}，耗时 {duration}ms',
     replSessionEnded: '[INFO] REPL 会话已结束',
@@ -518,12 +512,14 @@ const translations = {
     pipInstallFailed: '[Pip] 安装 {name} 失败（退出码 {code}）',
     pipError: '[Pip] {err}',
     pyodideLoading: '[INFO] 尝试加载本地 Pyodide WASM 引擎...',
-    pyodideActive: '[INFO] Pyodide Python 3.11 WASM Engine Active!',
-    pyodideUnavailable: '[INFO] Pyodide WASM 引擎不可用（{err}），已切换到演示模式。',
     pyodideCdnUnavailable: 'Pyodide 引擎加载失败',
     pyodideInitTimeout: 'Pyodide WASM 引擎初始化超时，检查你的网络',
+    pyodideNotInitialized: 'Pyodide 未初始化',
+    pyodideImageCaptureFailed: '[ERROR] 图片采集失败：',
+    pyodideBackendPrepareFailed: '[ERROR] 绘图后端准备失败：',
+    pyodideHelpHint: '帮助：使用 help(对象) 查看对象的文档。',
+    missingCjkFontHint: '[提示] 系统里没有找到中文字体，图上的中文会显示成方框',
     pyodideStopped: '[INFO] 已停止 WASM 引擎执行，Python 会话已重置（变量与已加载的包需重新执行 / 加载）。',
-    pyodideInputPrompt: '程序请求输入：',
     pyodideInputCanceled: '[INFO] 已取消输入，本次执行中止。',
     pyodideInputTooMany: '输入次数超过上限，已自动中止执行。',
     pyodideReplInputUnsupported: '[INFO] WASM 引擎的交互终端暂不支持 input()，请把代码放入编辑器运行。',
@@ -532,11 +528,20 @@ const translations = {
     demoExecuted: '[演示模式] 演示引擎执行结束（非真实 Python 运行，结果仅供演示）。',
     demoUnsupportedWarning: '[演示模式] 警告：代码中有 {count} 处语句无法由演示引擎执行（第 {lines} 行），这些语句运行结果不完整。',
     replErrorMsg: '[REPL Error] {err}',
-    pyodideInstallingPkg: '[INFO] 正在通过 Pyodide micropip 安装包\'{name}\'',
+    pyodideInstallingPkg: '[INFO] 正在通过 Pyodide 安装包 \'{name}\'',
     pyodideInstalledPkg: '[INFO] 成功安装包 \'{name}\'',
+    pyodideInstalledVersion: '[INFO] {name} 当前版本 {version}',
     pyodideInstallFail: '[ERROR] 安装包 \'{name}\'失败。错误: {err}',
+    pyodideVersionPinned: '[INFO] {name} 使用 Pyodide 锁定版本 {version}，已忽略指定的其他版本。',
+    pyodideInstallNoWheel: '没有可用的安装包：该包可能不是纯 Python 包，或没有 wasm 版本。',
+    pyodideInstallNetwork: '下载失败：请检查网络，或稍后重试。',
+    pyodideInvalidPackage: '无法识别的包名或路径。',
+    pyodideInstallVerifyFail: '安装后自检失败：包没有真正进入当前运行环境。',
+    pyodideHttpPatched: '[INFO] 已启用 Pyodide 网络兼容层（pyodide-http），requests / urllib3 现在可以联网。',
     demoPkgRegistered: '[演示模式] 包 \'{name}\' 仅登记记录，未真实安装；代码中 import 该包仍会失败。',
     errorSummaryPrefix: '错误摘要：',
+    syntaxError: '语法错误',
+    errorLocation: '（{file} 第 {line} 行）',
     processFinishedCode: '[INFO] 进程已完成并退出，代码 0 ，完成时间 {duration}ms',
     invalidFileName: '文件名不能包含 \\ / : * ? " < > | 或 .. 等字符',
     moveNameConflict: '目标文件夹中已存在同名文件或文件夹',
@@ -544,7 +549,8 @@ const translations = {
 
     // REPL 欢迎语（按真实引擎动态生成）
     replWelcomeDemo: '[演示模式] Python 3.11 演示引擎\nType "help" for more information.',
-    replWelcomePyodide: 'Python 3.11.0 (Pyodide WASM Runtime)\nType "help", "copyright", "credits" or "license" for more information.',
+    replWelcomePyodide: 'Python (Pyodide WASM Runtime)\nType "help", "copyright", "credits" or "license" for more information.',
+    replWelcomePyodideVersioned: 'Python {version} (Pyodide WASM Runtime)\nType "help", "copyright", "credits" or "license" for more information.',
     replWelcomeLocal: '{label} — Type "help", "copyright", "credits" or "license" for more information.',
 
     // 测验输出对比弹窗
@@ -564,7 +570,6 @@ const translations = {
     detachUnsupportedWeb: '网页端不支持独立窗口。',
 
     // 设置页数据管理
-    dataSettings: '数据',
     clearData: '清除本地数据',
     clearDataSubtitle: '删除工作区、设置、会话与教程进度等所有本地数据，并重置为首次启动状态',
     clearDataConfirmTitle: '确认清除本地数据',
@@ -577,8 +582,6 @@ const translations = {
     statusLoadingPyodide: '加载 Pyodide 引擎…',
     statusApplyingInterpreter: '正在应用解释器设置…',
     statusInstallingPkg: '正在安装 {name}…',
-    statusWorkspaceSyncing: '正在同步工作区改动…',
-    statusWorkspaceSynced: '工作区已更新：新增 {added} · 修改 {modified} · 删除 {removed}',
     backendTasksTitle: '后台任务',
     backendTasksEmpty: '无任务',
     backendTaskRunning: '进行中',
@@ -595,50 +598,29 @@ const translations = {
     formatDocPythonOnly: '格式化仅支持 Python 文件（.py）',
 
     // 插件管理
-    pluginManagerTitle: '插件管理',
     pluginSearchPlaceholder: '搜索插件...',
-    pluginScan: '扫描插件',
-    pluginScanning: '正在扫描插件…',
     pluginScanned: '已扫描到 {count} 个插件',
     pluginScannedWithSkipped: '已扫描到 {count} 个插件，跳过 {skipped} 个无效插件',
     pluginScanFailed: '扫描插件失败：{error}',
-    pluginImportUnsupported: '网页端不支持扫描插件，请使用桌面版',
     pluginUninstalled: '已移除插件：{name}',
     pluginRemove: '移除',
     pluginRemoveTitle: '移除插件',
     pluginRemoveConfirm: '从列表中移除「{name}」？插件文件夹会保留，可再次扫描添加。',
-    pluginCountText: '{count} 个',
     pluginEmptyHint: '暂无已安装的插件，请将插件文件夹放入与 WorkSpace 同级的 plugins/ 目录后点击「扫描插件」',
     pluginSettings: '插件管理',
     pluginSettingsSubtitle: '管理已安装的插件，扩展应用功能',
-    pluginManage: '管理插件',
     pluginPanelSubtitle: '由插件提供的自定义面板',
-    pluginTheme: '插件主题',
-    pluginThemeSubtitle: '选择插件提供的自定义主题',
 
     // 插件设置页
-    pluginSectionOverview: '概览',
-    pluginSectionInstalled: '已安装',
-    pluginSectionExtensions: '扩展能力',
     pluginSectionThemes: '主题',
     pluginSectionSettings: '插件设置',
-    pluginSectionSecurity: '权限与安全',
-    pluginSectionDiagnostics: '诊断',
-    pluginStatInstalled: '已安装',
-    pluginStatEnabled: '已启用',
-    pluginStatErrors: '错误',
-    pluginStatThemes: '主题',
     pluginActionScan: '扫描插件',
-    pluginActionReload: '重载全部',
     pluginActionOpenFolder: '打开插件目录',
     pluginActionRemove: '移除',
-    pluginActionEnable: '启用',
-    pluginActionDisable: '禁用',
     pluginActionDetails: '详情',
     pluginActionCollapse: '收起',
     pluginActionReloadOne: '重载',
     pluginActionReveal: '打开目录',
-    pluginActionClearDiagnostics: '清空诊断',
     pluginActionRegrant: '重新授权',
     pluginStatusActive: '运行中',
     pluginStatusDisabled: '已禁用',
@@ -660,35 +642,29 @@ const translations = {
     pluginFilterActive: '已激活',
     pluginFilterInactive: '未激活',
     pluginFolderUnavailable: '当前没有打开本地工作区，无法定位插件目录',
-    pluginDiagnosticsEmpty: '没有插件诊断信息',
-    pluginDiagnosticsHint: '扫描、脚本激活、样式读取和权限调用失败都会记录在这里。',
-    pluginPhaseScan: '扫描',
-    pluginPhaseActivation: '激活',
-    pluginPhaseCss: '样式',
-    pluginPhaseRuntime: '运行',
-    pluginPhasePermission: '权限',
     pluginSourceDir: '目录',
-    pluginExtensionPanels: '导航面板',
-    pluginExtensionThemes: '主题',
-    pluginExtensionCommands: '命令',
-    pluginExtensionSnippets: '代码片段',
-    pluginExtensionSettings: '设置项',
-    pluginExtensionQuizzes: '测验题组',
-    pluginExtensionStatusBar: '状态栏项',
-    pluginExtensionToolbar: '工具栏按钮',
-    pluginExtensionNav: '导航项',
-    pluginExtensionContextMenu: '右键菜单项',
-    pluginExtensionEmpty: '暂无插件贡献此能力',
-    pluginSettingsEmpty: '启用的插件没有提供可配置项',
-    pluginSettingsProvider: '来自 {name}',
     pluginSettingReset: '恢复默认',
-    pluginThemeSystemHint: '选择「跟随系统」可退回应用默认配色。',
-    pluginSecurityHint: '插件权限在启用时确认；清单新增权限后插件会自动停用，需要重新启用并授权。',
-    pluginSecurityGranted: '已授权',
-    pluginSecurityMissing: '待授权',
-    pluginDiagnosticsClearOne: '清除此项',
-    pluginOpenQuickManager: '快速管理',
-    pluginQuickManagerHint: '只做启用/禁用、扫描和移除，详细能力见下方分类。',
+    pluginDiagnosticMissingId: '清单缺少 id / name',
+    pluginDiagnosticInvalidManifest: '插件清单无效，已跳过',
+    pluginDiagnosticDuplicateId: 'id「{id}」重复，已忽略 {folder}',
+    pluginDiagnosticIsolatedFallback: 'isolated 运行时尚不可用，本次按 trusted 加载',
+    pluginDiagnosticPermissionAdded: '清单新增权限 {permissions}，插件已停用，需要重新启用并确认',
+    pluginDiagnosticScanName: '插件扫描',
+    pluginDiagnosticScanFailed: '扫描插件失败',
+    pluginDiagnosticCssReadFailed: '样式文件读取失败：{file}',
+    pluginDiagnosticScriptPathInvalid: '脚本路径不合法：{file}',
+    pluginDiagnosticScriptReadFailed: '脚本读取失败：{file}',
+    pluginDiagnosticScriptActivateFailed: '脚本激活失败：{file}',
+    pluginDiagnosticScriptInitFailed: '插件脚本初始化失败',
+    pluginHostNotReady: '插件宿主尚未就绪',
+    pluginHostRunCommand: '执行命令「{name}」',
+    pluginHostPermissionUndeclared: '未声明权限 {permission}，调用已被拒绝',
+    pluginHostPermissionDenied: '插件「{name}」没有 {permission} 权限',
+    pluginActivityShortcut: '快捷键执行「{name}」',
+    pluginActivityNav: '运行导航项「{name}」',
+    pluginActivityToolbar: '运行工具栏按钮「{name}」',
+    pluginActivityStatusBar: '运行状态栏项「{id}」',
+    pluginActivityContextMenu: '运行右键菜单项「{name}」',
 
     pluginPerm_ui_toast: '显示通知与确认框',
     pluginPerm_ui_statusbar: '添加状态栏项',
@@ -719,16 +695,42 @@ const translations = {
     commandGroupRun: '运行',
     commandGroupPlugin: '插件',
     commandReloadPlugins: '重新扫描插件'
-  },
 };
 
-export function t(key: keyof typeof translations['zh']): string {
-  return translations['zh'][key] || key;
+export type MessageKey = keyof typeof zh;
+export type MessageDictionary = Record<MessageKey, string>;
+export type Locale = 'zh';
+
+// 新增语言：扩展 Locale 并在 dictionaries 中加入同键词典（MessageDictionary 会强制与 zh 对齐）
+const dictionaries: Record<Locale, MessageDictionary> = { zh };
+const defaultLocale: Locale = 'zh';
+const locale = ref<Locale>(defaultLocale);
+
+export const supportedLocales: readonly Locale[] = ['zh'];
+
+function dictionary(): MessageDictionary {
+  return dictionaries[locale.value] || dictionaries[defaultLocale];
+}
+
+export function getLocale(): Locale {
+  return locale.value;
+}
+
+export function setLocale(next: Locale): void {
+  if (!supportedLocales.includes(next)) return;
+  locale.value = next;
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = next === 'zh' ? 'zh-CN' : next;
+  }
+}
+
+export function t(key: MessageKey): string {
+  return dictionary()[key] || zh[key] || key;
 }
 
 // 带 {placeholder} 参数插值的翻译：tf('toastFileSaved', { name: 'main.py' })
-export function tf(key: keyof typeof translations['zh'], vars: Record<string, string | number>): string {
-  let s = translations['zh'][key] || key;
+export function tf(key: MessageKey, vars: Record<string, string | number>): string {
+  let s = dictionary()[key] || zh[key] || key;
   for (const [k, v] of Object.entries(vars)) {
     s = s.split(`{${k}}`).join(String(v));
   }
@@ -736,5 +738,5 @@ export function tf(key: keyof typeof translations['zh'], vars: Record<string, st
 }
 
 export function useI18n() {
-  return { t, tf };
+  return { t, tf, locale: readonly(locale), setLocale, getLocale };
 }

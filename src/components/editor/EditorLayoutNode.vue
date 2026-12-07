@@ -2,6 +2,7 @@
 import { computed, inject } from 'vue';
 import ResizablePane from '../layout/ResizablePane.vue';
 import EditorGroupPane from './EditorGroupPane.vue';
+import { useI18n } from '../../utils/i18n';
 import type { EditorLayoutNode } from '../../composables/useEditorTabs';
 
 defineOptions({ name: 'EditorLayoutNode' });
@@ -10,6 +11,7 @@ const props = defineProps<{
   node: EditorLayoutNode;
 }>();
 
+const { t } = useI18n();
 const ctx: any = inject('editorCtx');
 const group = computed(() =>
   props.node.type === 'leaf' ? ctx.groups.find((g: { id: string }) => g.id === props.node.groupId) : null,
@@ -26,7 +28,7 @@ const group = computed(() =>
   </ResizablePane>
   <div v-else class="editor-layout-leaf">
     <EditorGroupPane v-if="group" :group="group" />
-    <div v-else class="editor-layout-missing">编辑器组不可用</div>
+    <div v-else class="editor-layout-missing">{{ t('editorGroupUnavailable') }}</div>
   </div>
 </template>
 
