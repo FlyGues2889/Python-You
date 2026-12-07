@@ -45,6 +45,16 @@ export default defineConfig(({ command, isPreview }) => ({
           dest: "pyodide",
           rename: { stripBase: true },
         },
+        {
+          src: resolve(rootDir, "node_modules/pyodide/*.whl").replace(/\\/g, "/"),
+          dest: "pyodide",
+          rename: { stripBase: true },
+        },
+        {
+          src: resolve(rootDir, "src/assets/pyodide/*.whl").replace(/\\/g, "/"),
+          dest: "pyodide",
+          rename: { stripBase: true },
+        },
       ],
     }),
   ],

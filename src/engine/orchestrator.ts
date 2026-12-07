@@ -12,7 +12,13 @@ import { PyodideBackend } from './backends/pyodide';
 import { DemoBackend } from './backends/demo';
 import { t, tf } from '../utils/i18n';
 import { uid } from '../utils/id';
-import { extractImportsFromCode, collectLocalModules, getStoredInstalledPackages } from '../utils/packageUtils';
+import {
+  extractImportsFromCode,
+  collectLocalModules,
+  getStoredInstalledPackages,
+  addStoredInstalledPackage,
+  type PackageEngine
+} from '../utils/packageUtils';
 import { requestInstallConfirm } from '../utils/dependencyGate';
 import { addBackendTask, finishBackendTask } from '../utils/backendTasks';
 import type { CodeDiagnostic } from '../utils/diagnostics';
@@ -34,6 +40,9 @@ export class ExecutionOrchestrator {
 
   // 当前原生工作区根目录（由 App 在打开本地文件夹时设置），用于给本机 Python 指定 cwd
   public workspaceRoot: string | null = null;
+
+  // Pyodide 运行时自报的 Python 版本（worker ready 后才有值），状态栏与 REPL 欢迎语用
+  public pyodideVersion = ref('');
 
   // 引擎加载状态回调（标题栏状态指示器用）：Pyodide 开始加载时 true，完成/失败后 false
   public onEngineLoading?: (loading: boolean) => void;
@@ -193,7 +202,10 @@ export class ExecutionOrchestrator {
     this.onEngineLoading?.(true);
     try {
       const ok = await this.pyodide.init(onOutput);
-      if (ok) this.capabilities.value = this.pyodide.capabilities;
+      if (ok) {
+        this.capabilities.value = this.pyodide.capabilities;
+        this.pyodideVersion.value = this.pyodide.pythonVersion;
+      }
       return ok;
     } finally {
       this.onEngineLoading?.(false);
@@ -223,6 +235,7 @@ export class ExecutionOrchestrator {
     this.stdinPrompt.value = '';
     await this.native.stop();
     await this.pyodide.stop();
+    this.pyodideVersion.value = '';
   }
 
   // ---- 包管理 ----
@@ -241,9 +254,18 @@ export class ExecutionOrchestrator {
       await this.initPyodide(onOutput);
     }
 
-    if (!forceDemoMode && this.pyodide.ready) return this.pyodide.loadPackage(pkgName, onOutput);
+    if (!forceDemoMode && this.pyodide.ready) return this.pyodide.loadPackage(pkgName, onOutput, onProgress);
 
     return this.demo.loadPackage(pkgName, onOutput);
+  }
+
+  /**
+   * 安装记录归属哪个引擎：本机可用归本机；否则归 WASM（首次安装会顺带把 Pyodide 拉起来）。
+   * 包管理页用它决定读写哪一份已安装列表，避免两个引擎共用一份记录。
+   */
+  public async packageStorageEngine(): Promise<PackageEngine> {
+    if (await this.native.available()) return 'native';
+    return 'pyodide';
   }
 
   // 从本地文件安装扩展包（本地 wheel / sdist 只能交给本机 pip）
@@ -300,16 +322,19 @@ export class ExecutionOrchestrator {
     const missing = candidates.filter((name) => !installed.has(name.toLowerCase()));
     if (missing.length === 0) return;
 
-    // 本机 Python 才真的能装（pip）；Pyodide / 演示模式装不了第三方库，
-    // 对话框改用「装不了 + 引导安装本机 Python」的说明形态（canInstall=false）
-    const canInstall = await this.native.available();
-    const confirmed = await requestInstallConfirm(missing, canInstall);
-    if (!canInstall || !confirmed) return;
+    // 本机走 pip；Pyodide 也能装（内置包走锁定的 wheel，纯 Python 包走 PyPI），
+    // 所以统一提供安装动作，真正失败时由引擎给出具体原因
+    const storeEngine = await this.packageStorageEngine();
+    const confirmed = await requestInstallConfirm(missing, true);
+    if (!confirmed) return;
 
     addBackendTask('run-deps', tf('statusInstallingPkg', { name: missing.join(', ') }));
     try {
       for (const pkg of missing) {
-        await this.loadPackage(pkg, onOutput);
+        const ok = await this.loadPackage(pkg, onOutput);
+        if (ok && storeEngine !== 'native') {
+          addStoredInstalledPackage(pkg.trim().toLowerCase(), storeEngine);
+        }
       }
     } finally {
       finishBackendTask('run-deps');
@@ -319,7 +344,8 @@ export class ExecutionOrchestrator {
   // 当前引擎下已安装的包集合：本机走 pip list，WASM / 演示模式用应用自身的安装记录
   private async installedPackages(): Promise<Set<string> | null> {
     if (await this.native.available()) return this.native.listInstalled(false);
-    return new Set(getStoredInstalledPackages().map((name) => name.toLowerCase()));
+    const engine = await this.packageStorageEngine();
+    return new Set(getStoredInstalledPackages(engine).map((name) => name.toLowerCase()));
   }
 }
 

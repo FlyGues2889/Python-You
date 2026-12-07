@@ -1,16 +1,21 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { viteStaticCopy } from "vite-plugin-static-copy";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import packageJson from "./package.json";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
+const pyodideJson = JSON.parse(
+  readFileSync(new URL("./node_modules/pyodide/package.json", import.meta.url), "utf8"),
+);
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version),
+    __PYODIDE_VERSION__: JSON.stringify(pyodideJson.version),
   },
 
   resolve: {
@@ -38,6 +43,19 @@ export default defineConfig(async () => ({
         {
           // stripBase: 去掉 src 里的目录层级，直接复制到 /pyodide/ 根（indexURL 从那里加载）
           src: "node_modules/pyodide/{pyodide.js,pyodide.mjs,pyodide.asm.mjs,pyodide.asm.wasm,python_stdlib.zip,pyodide-lock.json}",
+          dest: "pyodide",
+          rename: { stripBase: true },
+        },
+        {
+          // npm 包自带 matplotlib 全家桶的 wheel：复制进产物后，这组常用库离线可用。
+          // 其余内置包由 Worker 在启动时探测 CDN 镜像；探测失败则回退本地目录。
+          src: "node_modules/pyodide/*.whl",
+          dest: "pyodide",
+          rename: { stripBase: true },
+        },
+        {
+          // 随应用携带的兜底 wheel：CDN 不可达时 micropip 与网络兼容层仍能加载
+          src: "src/assets/pyodide/*.whl",
           dest: "pyodide",
           rename: { stripBase: true },
         },

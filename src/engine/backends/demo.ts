@@ -214,7 +214,7 @@ export class DemoBackend implements ExecutionBackend {
   }
 
   listInstalled(): Promise<Set<string> | null> {
-    return Promise.resolve(new Set(getStoredInstalledPackages().map((name) => name.toLowerCase())));
+    return Promise.resolve(new Set(getStoredInstalledPackages('demo').map((name) => name.toLowerCase())));
   }
 
   stop(): Promise<void> {

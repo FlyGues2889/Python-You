@@ -10,6 +10,10 @@ import { emitError } from '../../utils/errorSummary';
 import { flattenWorkspace } from '../../utils/pyodideEngine';
 import type { WorkerRequest, WorkerResponse } from '../../utils/pyodideWorker';
 import { parseSyntaxPayload, type CodeDiagnostic } from '../../utils/diagnostics';
+import { safeStorage } from '../../utils/storage';
+
+// 内置包来源覆盖（高级用法）：填完整 URL，或 "local" 强制只用随包携带的 wheel
+const PACKAGE_BASE_KEY = 'python_you_pyodide_base';
 
 const now = () => new Date().toLocaleTimeString();
 
@@ -36,6 +40,7 @@ export class PyodideBackend implements ExecutionBackend {
   private initTimer: ReturnType<typeof setTimeout> | null = null;
   private lastInitError = '';
   private checkResolve: ((raw: string) => void) | null = null;
+  private runtimePythonVersion = '';
   private currentOp: {
     onOutput: (out: ConsoleOutput) => void;
     resolve: (result: { success: boolean; value?: string | null }) => void;
@@ -59,6 +64,11 @@ export class PyodideBackend implements ExecutionBackend {
 
   get lastError(): string {
     return this.lastInitError;
+  }
+
+  /** Worker 里 Pyodide 自报的 Python 版本；未就绪时为空串 */
+  get pythonVersion(): string {
+    return this.runtimePythonVersion;
   }
 
   available(): Promise<boolean> {
@@ -90,6 +100,7 @@ export class PyodideBackend implements ExecutionBackend {
     this.worker = null;
     this.workerReady = false;
     this.workerLoading = false;
+    this.runtimePythonVersion = '';
   }
 
   private clearInitTimer() {
@@ -113,6 +124,7 @@ export class PyodideBackend implements ExecutionBackend {
       case 'ready':
         this.workerReady = true;
         this.workerLoading = false;
+        this.runtimePythonVersion = msg.pythonVersion || '';
         this.clearInitTimer();
         this.initResolve?.(true);
         this.initResolve = null;
@@ -183,7 +195,13 @@ export class PyodideBackend implements ExecutionBackend {
         () => this.failInit(t('pyodideInitTimeout')),
         PyodideBackend.PYODIDE_TIMEOUT_MS
       );
-      worker.postMessage({ type: 'init' } as WorkerRequest);
+      let packageBaseUrl = '';
+      try {
+        packageBaseUrl = safeStorage.getItem(PACKAGE_BASE_KEY) || '';
+      } catch {
+        /* 存储不可用时走自动探测 */
+      }
+      worker.postMessage({ type: 'init', packageBaseUrl } as WorkerRequest);
     });
   }
 
@@ -265,8 +283,12 @@ export class PyodideBackend implements ExecutionBackend {
     this.worker?.postMessage({ type: 'input', value: line } as WorkerRequest);
   }
 
-  async loadPackage(pkgName: string, onOutput?: (out: ConsoleOutput) => void): Promise<boolean> {
-    // 安装消息由 Worker 内的引擎产出（无进度回调，指示器保持不确定态）
+  async loadPackage(
+    pkgName: string,
+    onOutput?: (out: ConsoleOutput) => void,
+    _onProgress?: (progress: number | null) => void
+  ): Promise<boolean> {
+    // 安装消息由 Worker 内的引擎产出（下载进度不可量化，指示器保持不确定态）
     const result = await this.runInWorker(
       { type: 'install', pkg: pkgName } as WorkerRequest,
       onOutput ?? (() => { })

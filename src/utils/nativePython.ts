@@ -44,7 +44,7 @@ const needsPlotHook = (code: string, files: FSItem[]): boolean => {
 //   1. plt.show() —— 被替换成「出图并关闭」，与平时调用习惯一致；
 //   2. 进程退出（正常结束或异常）—— 兜底把还开着的图都出掉。
 // 教程里大量示例只画图不 show（还有用 savefig 存文件的），只靠 show 会漏掉一大半。
-const MATPLOTLIB_HOOK = `
+const matplotlibHook = () => `
 import base64 as _py_b64, io as _py_io, atexit as _py_atexit
 try:
     import matplotlib
@@ -78,7 +78,7 @@ try:
             if _py_picked:
                 _py_plt.rcParams['font.sans-serif'] = _py_picked + list(_py_plt.rcParams['font.sans-serif'])
             else:
-                print('[提示] 系统里没有找到中文字体，图上的中文会显示成方框')
+                print(${JSON.stringify(t('missingCjkFontHint'))})
             # 负号跟着中文字体容易变方框，固定用 ASCII 负号
             _py_plt.rcParams['axes.unicode_minus'] = False
         except Exception:
@@ -309,7 +309,7 @@ class NativePythonRunner {
       try {
         const cwd = await this.resolveCwd(workspaceFiles, nativeRoot);
         // 不用 matplotlib 就不挂钩子：省掉每次运行约 670ms 的 import 开销
-        const hook = needsPlotHook(code, workspaceFiles) ? MATPLOTLIB_HOOK + '\n' : '';
+        const hook = needsPlotHook(code, workspaceFiles) ? matplotlibHook() + '\n' : '';
         await nativeApi.runPython(hook + code, cwd);
       } catch (err: any) {
         this.listeners[session] = null;
@@ -379,7 +379,7 @@ class NativePythonRunner {
     if (!this.replStarted) {
       try {
         // 传入同一个 matplotlib 钩子：REPL 里 plt.show() 也能出图
-        await nativeApi.replStart(nativeRoot, MATPLOTLIB_HOOK);
+        await nativeApi.replStart(nativeRoot, matplotlibHook());
         this.replStarted = true;
       } catch (err: any) {
         this.replStarted = false;

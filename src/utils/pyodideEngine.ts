@@ -11,8 +11,10 @@ export interface WorkspaceFile {
 }
 
 export interface EngineRuntime {
-  loadPyodide: (config: { indexURL: string }) => Promise<any>;
+  loadPyodide: (config: { indexURL: string; packageBaseUrl?: string }) => Promise<any>;
   indexURL: string;
+  /** 内置包（wheel）的来源：本地 / 官方 CDN / 镜像；由 Worker 在启动时探测决定 */
+  packageBaseUrl?: string;
 }
 
 export interface EngineHost {
@@ -25,10 +27,6 @@ export interface EngineHost {
 }
 
 const INPUT_MARKER = 'PYSTUDIO_INPUT_REQUEST';
-
-// 图片管线失败时上报给终端的诊断抬头（i18n.ts 不在本文件范围内，就近内联，与 t() 的中文文案风格一致）
-const IMAGE_CAPTURE_FAIL_PREFIX = '[ERROR] 图片采集失败：';
-const BACKEND_PREPARE_FAIL_PREFIX = '[ERROR] 绘图后端准备失败：';
 
 /** 取错误信息的最后一行（Pyodide 抛的 PythonError.message 是整段 traceback） */
 function errorTail(err: unknown): string {
@@ -107,7 +105,7 @@ _py_builtins.input = _py_input
 
 def _py_help(obj=None):
     if obj is None:
-        print('帮助：使用 help(对象) 查看对象的文档。')
+        print(__py_help_hint)
         return
     import pydoc
     # pydoc.plain 剥离 \\b 粗体/下划线格式（真实终端渲染成样式，
@@ -163,10 +161,49 @@ def __py_capture_figures():
         # 与既有行为一致：全部采集成功才 close('all')
         _plt.close('all')
     return _json.dumps({'images': _images, 'errors': _errors})
+
+async def __py_micropip_install(_spec):
+    # 纯 Python 包从 PyPI 安装；micropip 会把 Pyodide 内置包交给 loadPackage
+    import micropip
+    await micropip.install(_spec)
+
+def __py_dist_version(_name):
+    # 用发行版元数据自检：能查到版本号才算真的装进去了
+    import importlib.metadata as _meta
+    try:
+        return _meta.version(_name)
+    except Exception:
+        return ''
+
+def __py_check_any_import(_modules):
+    # lock 文件里有 imports 映射（scikit-learn → sklearn），按模块可导入性判断更可靠
+    import importlib.util as _util
+    for _mod in _modules:
+        try:
+            if _util.find_spec(_mod) is not None:
+                return True
+        except Exception:
+            pass
+    return False
+
+def __py_has_network_modules():
+    import sys as _sys
+    return any(_m in _sys.modules for _m in ('requests', 'urllib3'))
+
+def __py_patch_http():
+    # requests/httpx/aiohttp 在 WASM 里没有 socket，必须由 pyodide-http 接管
+    import pyodide_http
+    pyodide_http.patch_all()
+    return True
 `;
 
 export class PyodideEngine {
   private pyodide: any = null;
+  /** Pyodide 自报的 Python 版本（如 3.14.0），初始化完成后可读 */
+  public pythonVersion = '';
+  private httpPatched = false;
+  // loadPackage 下载失败时只打日志不抛错，这里留一份最近的错误文本用于报错分类
+  private lastPackageError = '';
   // 本次逻辑运行已捕获的输入（按序，跨尝试保留）与当前尝试待消费的输入
   private capturedInputs: string[] = [];
   private pendingInputs: string[] = [];
@@ -187,7 +224,10 @@ export class PyodideEngine {
 
   async init(): Promise<void> {
     const runtime = await this.host.loadRuntime();
-    const pyodide = await runtime.loadPyodide({ indexURL: runtime.indexURL });
+    const pyodide = await runtime.loadPyodide({
+      indexURL: runtime.indexURL,
+      packageBaseUrl: runtime.packageBaseUrl,
+    });
     // raw 逐字符回调 + 自己按行缓冲：batched 是「遇到换行才回调」，
     // input() 的提示串（print(..., end='') 后 flush）要等用户回车才会出现，交互顺序就反了
     pyodide.setStdout({ raw: (code: number) => this.pushRaw('stdout', code) });
@@ -195,8 +235,23 @@ export class PyodideEngine {
     pyodide.globals.set('__py_has_input', () => this.pendingInputs.length > 0);
     pyodide.globals.set('__py_next_input', () => String(this.pendingInputs.shift()));
     pyodide.globals.set('__py_set_prompt', (text: string) => { this.pendingPrompt = String(text || ''); });
+    pyodide.globals.set('__py_help_hint', t('pyodideHelpHint'));
     await pyodide.runPython(BOOTSTRAP);
+    // 预先取网络兼容层（10KB，本地已随包携带）：等用户装 requests 时只差一次 patch
+    try {
+      await pyodide.loadPackage('pyodide-http', {
+        messageCallback: () => undefined,
+        errorCallback: () => undefined,
+      });
+    } catch {
+      /* 拿不到就等安装联网库时再试 */
+    }
     await this.installCjkFont(pyodide);
+    try {
+      this.pythonVersion = String(pyodide.runPython("import sys; sys.version.split()[0]"));
+    } catch {
+      this.pythonVersion = String(pyodide.version || '');
+    }
     this.pyodide = pyodide;
   }
 
@@ -301,9 +356,10 @@ export class PyodideEngine {
 
   /** 执行脚本；input() 触发中断后重放，直到完成或用户取消 */
   async run(code: string, files: WorkspaceFile[]): Promise<boolean> {
-    if (!this.pyodide) throw new Error('Pyodide 未初始化');
+    if (!this.pyodide) throw new Error(t('pyodideNotInitialized'));
     this.syncFiles(files);
     this.prepareMatplotlib();
+    await this.prepareHttpSupport();
     this.capturedInputs = [];
     this.streamedChunks = 0;
 
@@ -348,7 +404,7 @@ export class PyodideEngine {
       this.pyodide.runPython('__py_prepare_matplotlib()');
     } catch (err) {
       // 这里失败不吞：后端没切过去的话用户代码的 plt.show() 会接着报错，先给出原因
-      this.host.onOutput('system', BACKEND_PREPARE_FAIL_PREFIX + errorTail(err));
+      this.host.onOutput('system', t('pyodideBackendPrepareFailed') + errorTail(err));
     }
   }
 
@@ -360,21 +416,22 @@ export class PyodideEngine {
       // 采集在 Python 侧完成（BytesIO / savefig 都走 Python 调用），只把结果带回来
       payload = JSON.parse(String(this.pyodide.runPython('__py_capture_figures()')));
     } catch (err) {
-      this.host.onOutput('system', IMAGE_CAPTURE_FAIL_PREFIX + errorTail(err));
+      this.host.onOutput('system', t('pyodideImageCaptureFailed') + errorTail(err));
       return;
     }
     for (const image of payload.images || []) {
       this.host.onImage?.('data:image/png;base64,' + image);
     }
     for (const reason of payload.errors || []) {
-      this.host.onOutput('system', IMAGE_CAPTURE_FAIL_PREFIX + reason);
+      this.host.onOutput('system', t('pyodideImageCaptureFailed') + reason);
     }
   }
 
   /** 执行 REPL 单条语句；不支持 input()（重放会重复执行已产生的副作用） */
   async repl(statement: string): Promise<string | null> {
-    if (!this.pyodide) throw new Error('Pyodide 未初始化');
+    if (!this.pyodide) throw new Error(t('pyodideNotInitialized'));
     this.prepareMatplotlib();
+    await this.prepareHttpSupport();
     this.pendingInputs = [];
     this.streamedChunks = 0;
     this.suppressRemaining = 0;
@@ -394,17 +451,203 @@ export class PyodideEngine {
     }
   }
 
+  /** 包名归一化：PEP 503（大小写、下划线/点都视为连字符） */
+  private static normalizeName(name: string): string {
+    return name.trim().toLowerCase().replace(/[_\s.]+/g, '-');
+  }
+
+  /** 从 `pandas>=2` / `scikit-learn[alldeps]` / `foo.whl` 里取出发行版名与固定版本 */
+  private static parseRequirement(spec: string): { name: string; pinned: string } {
+    const plain = spec.split(';')[0].trim();
+    const nameMatch = plain.match(/^([A-Za-z0-9_.-]+)/);
+    const pinMatch = plain.match(/==\s*([^\s,]+)/);
+    return { name: nameMatch ? nameMatch[1] : '', pinned: pinMatch ? pinMatch[1] : '' };
+  }
+
+  private static looksLikeUrl(spec: string): boolean {
+    return /^(https?:|emfs:)/i.test(spec) || /\.whl(\?|$)/i.test(spec);
+  }
+
+  /** 当前运行时锁定的内置包表（name → 版本），用于区分「官方 wheel」与「PyPI 纯 Python 包」 */
+  private lockPackages(): Record<string, { version?: string; file_name?: string; imports?: string[] }> {
+    const packages = this.pyodide?.lockfile?.packages;
+    return packages && typeof packages === 'object' ? packages : {};
+  }
+
+  private findLockPackage(name: string): { key: string; version?: string; imports: string[] } | null {
+    const normalized = PyodideEngine.normalizeName(name);
+    const packages = this.lockPackages();
+    for (const key of Object.keys(packages)) {
+      if (PyodideEngine.normalizeName(key) === normalized) {
+        return { key, version: packages[key]?.version, imports: packages[key]?.imports || [] };
+      }
+    }
+    return null;
+  }
+
+  private emitPackageMessage(text: string) {
+    const line = String(text || '').trim();
+    if (line) this.host.onOutput('system', `[Pyodide] ${line}`);
+  }
+
+  /** 安装：先在运行时内置包里查（版本锁定、可离线），找不到再走 micropip 从 PyPI 装纯 Python 包 */
   async install(pkg: string): Promise<boolean> {
-    if (!this.pyodide) throw new Error('Pyodide 未初始化');
-    this.host.onOutput('system', tf('pyodideInstallingPkg', { name: pkg }));
+    if (!this.pyodide) throw new Error(t('pyodideNotInitialized'));
+    const spec = pkg.trim();
+    if (!spec) return true;
+    this.host.onOutput('system', tf('pyodideInstallingPkg', { name: spec }));
+
+    const requirement = PyodideEngine.parseRequirement(spec);
+    const lockEntry = requirement.name ? this.findLockPackage(requirement.name) : null;
+
     try {
-      await this.pyodide.loadPackage(pkg);
-      this.host.onOutput('system', tf('pyodideInstalledPkg', { name: pkg }));
+      if (lockEntry) {
+        if (requirement.pinned && lockEntry.version && requirement.pinned !== lockEntry.version) {
+          this.host.onOutput(
+            'system',
+            tf('pyodideVersionPinned', { name: requirement.name, version: lockEntry.version })
+          );
+        }
+        await this.loadLockedPackage(lockEntry.key);
+        if (!(await this.verifyInstalled(lockEntry.imports, requirement.name))) {
+          const detail = this.lastPackageError ? ` ${this.lastPackageError}` : '';
+          throw new Error(t('pyodideInstallVerifyFail') + detail);
+        }
+      } else if (PyodideEngine.looksLikeUrl(spec)) {
+        await this.installFromMicropip(spec);
+      } else if (requirement.name) {
+        await this.installFromMicropip(spec);
+        if (!(await this.verifyInstalled(undefined, requirement.name))) {
+          throw new Error(t('pyodideInstallVerifyFail'));
+        }
+      } else {
+        throw new Error(t('pyodideInvalidPackage'));
+      }
+
+      const installedVersion = await this.readInstalledVersion(requirement.name);
+      this.host.onOutput('system', tf('pyodideInstalledPkg', { name: spec }));
+      if (installedVersion) {
+        this.host.onOutput('system', tf('pyodideInstalledVersion', { name: spec, version: installedVersion }));
+      }
+
+      if (lockEntry && this.isNetworkPackage(requirement.name)) {
+        await this.patchHttpSupport();
+      }
       return true;
     } catch (err: any) {
-      this.host.onOutput('system', tf('pyodideInstallFail', { name: pkg, err: err?.message || err }));
+      this.host.onOutput('system', tf('pyodideInstallFail', { name: spec, err: this.describeInstallError(err) }));
       return false;
     }
+  }
+
+  private async loadLockedPackage(name: string): Promise<void> {
+    this.lastPackageError = '';
+    await this.pyodide.loadPackage(name, {
+      messageCallback: (message: string) => this.emitPackageMessage(message),
+      errorCallback: (message: string) => {
+        this.lastPackageError = String(message);
+        this.emitPackageMessage(message);
+      },
+    });
+  }
+
+  private async installFromMicropip(spec: string): Promise<void> {
+    await this.loadLockedPackage('micropip');
+    this.pyodide.globals.set('__py_install_spec', spec);
+    try {
+      await this.pyodide.runPythonAsync('await __py_micropip_install(__py_install_spec)');
+    } finally {
+      try {
+        this.pyodide.globals.delete('__py_install_spec');
+      } catch {
+        /* noop */
+      }
+    }
+  }
+
+  /** 安装自检：优先按 lock 的 imports 判断模块可导入，其次查发行版元数据 */
+  private async verifyInstalled(imports: string[] | undefined, distName: string): Promise<boolean> {
+    if (imports && imports.length > 0) {
+      try {
+        this.pyodide.globals.set('__py_check_imports', this.pyodide.toPy(imports));
+        try {
+          return !!this.pyodide.runPython('__py_check_any_import(__py_check_imports)');
+        } finally {
+          try {
+            this.pyodide.globals.delete('__py_check_imports');
+          } catch {
+            /* noop */
+          }
+        }
+      } catch {
+        /* 退回到元数据检查 */
+      }
+    }
+    if (!distName) return true;
+    return !!(await this.readInstalledVersion(distName));
+  }
+
+  private async readInstalledVersion(name: string): Promise<string> {
+    if (!name) return '';
+    try {
+      this.pyodide.globals.set('__py_check_dist', name);
+      const version = this.pyodide.runPython('__py_dist_version(__py_check_dist)');
+      return typeof version === 'string' ? version : '';
+    } catch {
+      return '';
+    } finally {
+      try {
+        this.pyodide.globals.delete('__py_check_dist');
+      } catch {
+        /* noop */
+      }
+    }
+  }
+
+  private isNetworkPackage(name: string): boolean {
+    const normalized = PyodideEngine.normalizeName(name);
+    return ['requests', 'urllib3', 'requests-mock'].includes(normalized);
+  }
+
+  /** requests/httpx/aiohttp 在 WASM 里必须由 pyodide-http 接管 socket；失败不阻断安装结果 */
+  private async patchHttpSupport(): Promise<void> {
+    if (this.httpPatched) return;
+    try {
+      await this.loadLockedPackage('pyodide-http');
+      this.pyodide.runPython('__py_patch_http()');
+      this.httpPatched = true;
+      this.host.onOutput('system', t('pyodideHttpPatched'));
+    } catch {
+      /* 没有 pyodide-http 只是联网库用不了，安装本身已经成功 */
+    }
+  }
+
+  /** 用户代码里已经 import 过联网库时，补一次 patch（覆盖「先 import、后装包」之外的路径） */
+  private async prepareHttpSupport(): Promise<void> {
+    if (this.httpPatched) return;
+    try {
+      if (!this.pyodide.runPython('__py_has_network_modules()')) return;
+    } catch {
+      return;
+    }
+    await this.patchHttpSupport();
+  }
+
+  private isNetworkError(err: unknown): boolean {
+    return /Failed to fetch|NetworkError|fetch failed|Load failed|NetworkError when attempting|ERR_HTTP2|404|sha256|integrity/i.test(
+      String((err as any)?.message || err)
+    );
+  }
+
+  private describeInstallError(err: unknown): string {
+    const text = String((err as any)?.message || err);
+    if (/No matching distribution|Couldn't find a version|not be resolved|No solution found/i.test(text)) {
+      return `${t('pyodideInstallNoWheel')} ${errorTail(err)}`;
+    }
+    if (this.isNetworkError(err)) {
+      return `${t('pyodideInstallNetwork')} ${errorTail(err)}`;
+    }
+    return errorTail(err);
   }
 }
 

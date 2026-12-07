@@ -3,6 +3,13 @@ import { safeStorage } from './storage';
 
 const STORAGE_KEY = 'python_you_installed_packages';
 
+/** 安装记录按引擎分开：本机 pip 与 WASM 里装的东西不是同一份环境 */
+export type PackageEngine = 'native' | 'pyodide' | 'demo';
+
+function storageKey(engine: PackageEngine): string {
+  return `${STORAGE_KEY}:${engine}`;
+}
+
 const STDLIB_MODULES = new Set([
   'sys', 'os', 'math', 'random', 'time', 'datetime', 'json', 're', 'string',
   'collections', 'functools', 'itertools', 'typing', 'io', 'pathlib', 'copy',
@@ -74,21 +81,43 @@ function extractAllImportsFromWorkspace(items: FSItem[]): string[] {
   return Array.from(pkgs);
 }
 
-export function getStoredInstalledPackages(): string[] {
+export function getStoredInstalledPackages(engine: PackageEngine = 'native'): string[] {
   try {
-    const stored = safeStorage.getItem(STORAGE_KEY);
+    const stored = safeStorage.getItem(storageKey(engine));
     if (stored) {
       const parsed = JSON.parse(stored);
       if (Array.isArray(parsed)) return parsed;
     }
+    // 旧版本只有一份全局记录，按本机引擎迁移（WASM 环境里的包本来就装不进本机）
+    if (engine === 'native') {
+      const legacy = safeStorage.getItem(STORAGE_KEY);
+      if (legacy) {
+        const parsed = JSON.parse(legacy);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    }
   } catch (e) {}
-  return ['numpy'];
+  return [];
 }
 
-export function saveInstalledPackages(pkgs: string[]): void {
+export function saveInstalledPackages(pkgs: string[], engine: PackageEngine = 'native'): void {
   try {
-    safeStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(new Set(pkgs))));
+    safeStorage.setItem(storageKey(engine), JSON.stringify(Array.from(new Set(pkgs))));
   } catch (e) {}
+}
+
+/** 安装成功后登记一条记录（按引擎隔离），返回最新的列表 */
+export function addStoredInstalledPackage(pkg: string, engine: PackageEngine): string[] {
+  const list = Array.from(new Set([...getStoredInstalledPackages(engine), pkg]));
+  saveInstalledPackages(list, engine);
+  return list;
+}
+
+/** 卸载 / 移出列表时删除记录 */
+export function removeStoredInstalledPackage(pkg: string, engine: PackageEngine): string[] {
+  const list = getStoredInstalledPackages(engine).filter((name) => name !== pkg);
+  saveInstalledPackages(list, engine);
+  return list;
 }
 
 // 工作区内的本地模块名（不含 .py）：运行前依赖检查时要排除，避免把 import utils 当成第三方包自动安装
