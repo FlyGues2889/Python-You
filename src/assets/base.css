@@ -73,6 +73,9 @@ html, body, #root {
   margin: 0;
   padding: 0;
   overflow: hidden;
+  /* 触控：去掉双击缩放与点击延迟，单点即时生效；具体热点再用 touch-action: none 接管拖拽 */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {

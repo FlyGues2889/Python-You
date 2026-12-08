@@ -33,7 +33,7 @@ const listRef = ref<HTMLElement | null>(null);
 useScrollbarWidthVar(listRef, '--tree-scrollbar-width');
 
 // ---- 文件树拖拽移动：把文件/文件夹拖到目标文件夹（或根目录） ----
-type FsPress = { itemId: string; startX: number; startY: number; dragging: boolean };
+type FsPress = { itemId: string; startX: number; startY: number; dragging: boolean; threshold: number };
 
 const fsDrag = reactive({
   active: false,
@@ -136,7 +136,7 @@ const syncDropTarget = (x: number, y: number) => {
 const onDragPointerMove = (e: PointerEvent) => {
   if (!fsPress) return;
   if (!fsPress.dragging) {
-    if (Math.hypot(e.clientX - fsPress.startX, e.clientY - fsPress.startY) < 5) return;
+    if (Math.hypot(e.clientX - fsPress.startX, e.clientY - fsPress.startY) < fsPress.threshold) return;
     const item = itemMap.value.get(fsPress.itemId);
     if (!item) {
       resetFsDrag();
@@ -157,9 +157,12 @@ const onDragPointerUp = () => {
   const targetId = dropTargetId.value;
   const toRoot = fsDrag.overRoot;
   const wasDragging = !!press?.dragging;
+  const moved = wasDragging && !!(targetId || toRoot);
   resetFsDrag();
   if (!wasDragging || !item) return;
-  // 拖动结束后浏览器还会补一个 click；拦掉它，避免顺手切换选中/展开状态
+  // 只有真的落到了新位置才拦掉随后的 click；否则轻点被阈值误判成拖拽时，
+  // 点击会被吞掉，表现为“点一次没反应”
+  if (!moved) return;
   suppressClick.value = true;
   if (suppressClickTimer) clearTimeout(suppressClickTimer);
   suppressClickTimer = setTimeout(() => {
@@ -184,10 +187,19 @@ const onListPointerDown = (e: PointerEvent) => {
   const target = e.target as HTMLElement | null;
   if (!target) return;
   if (target.closest('.node-actions, input, button, .node-inline-input')) return;
+  // 触摸/手写笔只在图标上起手拖动：行的其余区域要留给列表滚动，
+  // 否则浏览器一判定为滚动就会 pointercancel，拖拽半路断掉
+  if (e.pointerType !== 'mouse' && !target.closest('.node-leading-icon')) return;
   const row = target.closest('[data-fs-item-id]') as HTMLElement | null;
   const itemId = row?.dataset.fsItemId || '';
   if (!itemId || !itemMap.value.has(itemId)) return;
-  fsPress = { itemId, startX: e.clientX, startY: e.clientY, dragging: false };
+  fsPress = {
+    itemId,
+    startX: e.clientX,
+    startY: e.clientY,
+    dragging: false,
+    threshold: e.pointerType === 'mouse' ? 5 : 12,
+  };
   window.addEventListener('pointermove', onDragPointerMove);
   window.addEventListener('pointerup', onDragPointerUp);
   window.addEventListener('pointercancel', onDragPointerCancel);

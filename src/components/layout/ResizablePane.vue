@@ -502,6 +502,9 @@ export default defineComponent({
 }
 
 .pane-handle {
+  position: relative;
+  /* 高于两侧内容（避免被面板内的定位元素压住而抓不到），仍低于状态栏(8)的浮层 */
+  z-index: 6;
   flex: none;
   width: 8px;
   height: 100%;
@@ -513,10 +516,22 @@ export default defineComponent({
   outline: none;
 }
 
+/* 可视宽度只有 8px，手指按上去很难抓稳；用透明扩展区把命中范围加到 24px */
+.pane-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 -8px;
+  touch-action: none;
+}
+
 .is-vertical > .pane-handle {
   width: 100%;
   height: 8px;
   cursor: row-resize;
+}
+
+.is-vertical > .pane-handle::after {
+  inset: -8px 0;
 }
 
 .handle-line {

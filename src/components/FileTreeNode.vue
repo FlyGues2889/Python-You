@@ -135,7 +135,7 @@ const cancelInline = () => {
     @closing="onFolderClosing"
     @contextmenu.prevent.stop="e => emit('contextmenu-item', e, item)"
   >
-    <span slot="leading" class="material-symbols-rounded-fill">{{ item.isOpen ? 'folder_open' : 'folder' }}</span>
+    <span slot="leading" class="material-symbols-rounded-fill node-leading-icon">{{ item.isOpen ? 'folder_open' : 'folder' }}</span>
 
     <input
       v-if="editingItemId === item.id"
@@ -206,7 +206,7 @@ const cancelInline = () => {
     @click="handleClick"
     @contextmenu.prevent.stop="e => emit('contextmenu-item', e, item)"
   >
-    <span slot="leading"
+    <span slot="leading" class="node-leading-icon"
       :class="activeFileId === item.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">{{ getFileIcon(item.name, false) }}</span>
 
     <input
@@ -227,6 +227,11 @@ const cancelInline = () => {
 </template>
 
 <style scoped>
+/* 触摸拖拽只能从图标起手：图标区域不参与列表滚动手势，行的其余部分照常上下滑动 */
+.node-leading-icon {
+  touch-action: none;
+}
+
 .tree-folder-item {
   --m3e-list-item-leading-color: var(--secondary);
   --m3e-expandable-list-item-toggle-icon-container-width: 28px;

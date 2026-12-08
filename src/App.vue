@@ -870,6 +870,25 @@ const isWebEnv = computed(() => !nativeApi.available());
 const narrowViewportQuery = window.matchMedia('(max-width: 900px)');
 const isNarrowViewport = ref(narrowViewportQuery.matches);
 const mobileTutorialOnly = computed(() => isWebEnv.value && isNarrowViewport.value);
+
+// 网页端全屏浏览：桌面端已有系统窗口按钮，手机端不提供
+const isDocumentFullscreen = ref(false);
+const canToggleFullscreen = computed(() => isWebEnv.value
+  && !mobileTutorialOnly.value
+  && !!document.documentElement.requestFullscreen);
+const syncFullscreenState = () => {
+  isDocumentFullscreen.value = document.fullscreenElement !== null;
+};
+const toggleFullscreen = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    // 浏览器拒绝（缺少用户手势或策略禁止）时保持原状态
+  }
+  syncFullscreenState();
+};
+
 const syncNarrowViewport = () => {
   isNarrowViewport.value = narrowViewportQuery.matches;
 };
@@ -2410,6 +2429,8 @@ onMounted(async () => {
   document.addEventListener('mouseover', handleScrollHover);
   document.addEventListener('mouseleave', clearScrollHover);
   document.addEventListener('keydown', handleGlobalKeydown);
+  document.addEventListener('fullscreenchange', syncFullscreenState);
+  syncFullscreenState();
   unlistenEditorWindow = await onEditorWindowMessage(handleEditorWindowMessage);
   await refreshWindowMaximized();
   stopWindowMaximizedWatch = await onWindowMaximizedChange((value) => {
@@ -2426,6 +2447,7 @@ onBeforeUnmount(() => {
   narrowViewportQuery.removeEventListener('change', syncNarrowViewport);
   document.removeEventListener('focusin', handleGlobalFocusIn, true);
   document.removeEventListener('keydown', handleGlobalKeydown);
+  document.removeEventListener('fullscreenchange', syncFullscreenState);
   workbenchObserver?.disconnect();
   workbenchObserver = null;
   setPluginHostBridge(null);
@@ -2589,6 +2611,10 @@ onBeforeUnmount(() => {
 
 
         <div class="windows-controls">
+          <m3e-icon-button v-if="canToggleFullscreen" id="titlebar-fullscreen" size="extra-small"
+            :title="isDocumentFullscreen ? t('exitFullscreen') : t('enterFullscreen')" @click="toggleFullscreen">
+            <span class="material-symbols-rounded">{{ isDocumentFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span>
+          </m3e-icon-button>
           <m3e-icon-button v-if="!isWebEnv" id="titlebar-minimize" size="extra-small" :title="t('minimize')" @click="minimizeWindow">
             <span class="material-symbols-rounded">minimize</span>
           </m3e-icon-button>
@@ -3209,7 +3235,8 @@ m3e-nav-rail {
 .terminal-focus-ring {
   position: absolute;
   inset: 36px 0 0 0;
-  z-index: 30;
+  /* 与编辑器焦点框同层：低于状态栏(8)，避免盖住通知中心与全局 toast */
+  z-index: 7;
   box-sizing: border-box;
   border: 2px solid var(--secondary);
   border-radius: 16px;

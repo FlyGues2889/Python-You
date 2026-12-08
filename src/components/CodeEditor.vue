@@ -250,10 +250,13 @@ const startScrollDrag = (e: PointerEvent, axis: 'vertical' | 'horizontal') => {
     track!.classList.remove('is-dragging');
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
   };
   track.classList.add('is-dragging');
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+  // 触摸被系统手势打断时 pointerup 不会到达，不同一份监听会留下卡住的拖拽态
+  window.addEventListener('pointercancel', up);
 };
 
 // Sync scrolling between textarea, line numbers, and highlight layer
@@ -1608,6 +1611,8 @@ let tabPress: {
   startX: number;
   startY: number;
   dragging: boolean;
+  /** 起拖判定阈值：触摸的手指抖动远大于鼠标，阈值过小会把“轻点”误判成拖拽 */
+  threshold: number;
 } | null = null;
 const suppressTabClick = ref(false);
 
@@ -1683,7 +1688,7 @@ const onTabPointerMove = (e: PointerEvent) => {
   const dx = e.clientX - tabPress.startX;
   const dy = e.clientY - tabPress.startY;
   if (!tabPress.dragging) {
-    if (Math.hypot(dx, dy) < 5) return;
+    if (Math.hypot(dx, dy) < tabPress.threshold) return;
     tabPress.dragging = true;
     tabDrag.active = true;
     tabDrag.tabId = tabPress.tabId;
@@ -1700,15 +1705,18 @@ const onTabPointerMove = (e: PointerEvent) => {
 const onTabPointerUp = () => finishTabDrag(false);
 
 const onTabPointerDown = (e: PointerEvent, tab: EditorTab) => {
-  if (props.tabDragEnabled === false) return;
   if (e.button !== 0) return;
   if ((e.target as HTMLElement).closest('.tab-close-btn')) return;
+  // 按下即选中：触摸没有 hover，且 click 可能被拖拽判定吞掉；pointerdown 保证单击一定切换
+  emit('select-tab', tab.id);
+  if (props.tabDragEnabled === false) return;
   tabPress = {
     tabId: tab.id,
     label: tab.name,
     startX: e.clientX,
     startY: e.clientY,
     dragging: false,
+    threshold: e.pointerType === 'mouse' ? 5 : 12,
   };
   window.addEventListener('pointermove', onTabPointerMove);
   window.addEventListener('pointerup', onTabPointerUp);
@@ -2169,6 +2177,9 @@ onBeforeUnmount(() => {
   color: var(--text-tertiary);
   font-size: 0.8125rem;
   cursor: pointer;
+  /* 触摸拖拽排序：浏览器不能把横向手势判成标签条滚动，否则中途 pointercancel；
+     代价是标签条在触摸下不能滑动，溢出时用两侧按钮滚动 */
+  touch-action: none;
   transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
   animation: tab-item-in var(--motion-effects-fast) both;
 }
@@ -2236,6 +2247,11 @@ onBeforeUnmount(() => {
   display: inline-flex;
 }
 
+/* 触摸没有 hover：活动标签在没有未保存标记时直接露出关闭按钮，否则触控下关不掉标签 */
+.editor-tab-item.is-active:not(:has(.dirty-dot)) .tab-close-btn {
+  display: inline-flex;
+}
+
 .editor-tab-item:hover .dirty-dot,
 .editor-tab-item:focus-visible .dirty-dot {
   display: none;
@@ -2299,7 +2315,9 @@ kbd {
 .editor-focus-ring {
   position: absolute;
   inset: 0;
-  z-index: 20;
+  /* 只压在本面板内容之上（textarea 2、滚动条 5）；必须低于状态栏(8)及其通知浮层，
+     否则焦点框会盖住状态栏弹出的面板与 toast */
+  z-index: 7;
   box-sizing: border-box;
   border: 2px solid var(--secondary);
   border-radius: 1rem;
@@ -2522,6 +2540,8 @@ kbd {
   z-index: 5;
   border-radius: 9999px;
   opacity: 0;
+  /* 触点拖动滚动条时不触发文本区的滚动手势 */
+  touch-action: none;
   transition: opacity var(--motion-effects);
   pointer-events: none;
 }
