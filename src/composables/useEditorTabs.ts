@@ -336,7 +336,11 @@ export function useEditorTabs(deps: EditorTabsDeps) {
   };
 
   // ---- 会话保存与恢复：上次关闭时打开的标签页 + 光标位置 + 编辑器组布局 ----
-  const saveSession = () => {
+  // 落盘是 JSON.stringify 整份会话，不能在打开文件/移动光标时同步做：
+  // 常规变更加 300ms 防抖，关窗前和显式调用走立即写（flushSession）。
+  let sessionTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushSession = () => {
     try {
       const pathOfTab = (tabId: string) => openTabs.value.find((t) => t.id === tabId)?.path || '';
       safeStorage.setItem(
@@ -358,10 +362,26 @@ export function useEditorTabs(deps: EditorTabsDeps) {
     } catch (e) { /* 存储不可用（隐私模式等）时静默跳过 */ }
   };
 
+  const saveSession = () => {
+    if (sessionTimer !== null) {
+      clearTimeout(sessionTimer);
+      sessionTimer = null;
+    }
+    flushSession();
+  };
+
+  const scheduleSessionSave = () => {
+    if (sessionTimer !== null) clearTimeout(sessionTimer);
+    sessionTimer = setTimeout(() => {
+      sessionTimer = null;
+      flushSession();
+    }, 300);
+  };
+
   const handleCursorChange = (payload: { path: string; line: number; col: number }) => {
     if (!payload?.path) return;
     sessionCursors.value[payload.path] = { line: payload.line, col: payload.col };
-    saveSession();
+    scheduleSessionSave();
   };
 
   const bumpGroupSeq = () => {
@@ -592,10 +612,15 @@ export function useEditorTabs(deps: EditorTabsDeps) {
 
   const handleContentChange = (tabId: string, newContent: string) => {
     const tab = openTabs.value.find((t) => t.id === tabId);
-    if (tab) {
-      tab.content = newContent;
-      tab.isDirty = tab.content !== tab.savedContent;
+    if (!tab) return;
+    tab.content = newContent;
+    // 只读标签页里的内容变化只来自「续读大文件剩余部分」，不是用户编辑，不能标脏
+    if (tab.readOnly) {
+      tab.savedContent = newContent;
+      tab.isDirty = false;
+      return;
     }
+    tab.isDirty = tab.content !== tab.savedContent;
   };
 
   const commitSave = async (tab: EditorTab) => {
@@ -878,12 +903,12 @@ export function useEditorTabs(deps: EditorTabsDeps) {
     if (group) activeEditorTabId.value = group.activeTabId;
   });
 
-  // 标签页、编辑器组与布局变化时保存会话
-  watch(openTabs, saveSession, { deep: true });
-  watch(groups, saveSession, { deep: true });
-  watch(layout, saveSession, { deep: true });
-  watch(activeGroupId, saveSession);
-  watch(activeEditorTabId, saveSession);
+  // 标签页、编辑器组与布局变化时保存会话（防抖：打开文件的链路里不再有序列化 + 写 localStorage）
+  watch(openTabs, scheduleSessionSave, { deep: true });
+  watch(groups, scheduleSessionSave, { deep: true });
+  watch(layout, scheduleSessionSave, { deep: true });
+  watch(activeGroupId, scheduleSessionSave);
+  watch(activeEditorTabId, scheduleSessionSave);
 
   return {
     openTabs,

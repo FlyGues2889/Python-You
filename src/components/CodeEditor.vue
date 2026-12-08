@@ -6,12 +6,22 @@ import { useI18n } from '../utils/i18n';
 import { copyToClipboard, readClipboard } from '../utils/clipboard';
 import { uid } from '../utils/id';
 import { getCompletions, getWordAt, getUsage, collectWorkspaceIdentifiers, type CompletionItem } from '../utils/pythonCompletions';
-import { hljs } from '../utils/highlightSetup';
 import { focusInlineInput, isOverlayCloseBlur } from '../utils/inlineEdit';
 import { formatCodeText } from '../utils/codeFormat';
-import { backspaceIndent, indentForNewLine, indentLines, isInsideStringAt, outdentLines, reindentText, stringAndCommentRanges } from '../utils/pythonIndent';
+import { backspaceIndent, indentForNewLine, indentLines, isInsideStringAt, outdentLines, reindentText } from '../utils/pythonIndent';
 import CodeUsageTooltip from './CodeUsageTooltip.vue';
-import { clearDiagnostics, diagnosticsState, publishDiagnostics, type CodeDiagnostic } from '../utils/diagnostics';
+import {
+  buildHighlightedBlocks,
+  buildPlainBlocks,
+  highlightBlockCache,
+  joinBlockHtml,
+  lineWindow,
+  VIEWPORT_THRESHOLD_LINES,
+  type LineBlocks,
+} from '../utils/lineHighlight';
+import { perfHighlightDone } from '../utils/perf';
+import { formatBytes, readRemainingFile } from '../utils/largeFile';
+import { clearDiagnostics, diagnosticsState, publishDiagnostics, type CodeDiagnostic, type LintLevel } from '../utils/diagnostics';
 import { resetTabDrag, tabDrag, type TabDropTarget } from '../utils/tabDrag';
 import 'highlight.js/styles/github-dark.css';
 
@@ -32,6 +42,8 @@ const props = withDefaults(defineProps<{
   splitVertical?: 'before' | 'after';
   config: AppConfig;
   workspaceFiles: FSItem[];
+  /** 原生工作区根：超大文件续读要用绝对路径读盘 */
+  workspaceRoot?: string | null;
   codeTheme?: string; // 已解析的代码主题（'system' 由 App.vue 映射为具体主题）
   initialCursors?: Record<string, { line: number; col: number }>;
   // App 侧命令通道（批次 4）：标题栏/工具栏/右键菜单经 command prop 触发编辑器内部动作
@@ -121,26 +133,129 @@ const getTabIcon = (fileName: string) => {
   return 'text_snippet';
 };
 
-// Offline syntax highlighting computed property
-const highlightedCode = computed(() => {
-  if (!activeTab.value) return '';
-  const lang = getLanguage(activeTab.value.name);
-  const code = activeTab.value.content || '';
-  try {
-    if (lang && hljs.getLanguage(lang)) {
-      return hljs.highlight(code, { language: lang }).value + '\n';
-    }
-    return hljs.highlightAuto(code).value + '\n';
-  } catch (e) {
-    return code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '\n';
-  }
+/* ==================== 高亮：两阶段 + 视口分块 ====================
+   第一相：纯文本（只做转义），打开文件后立刻可读；
+   第二相：整篇高亮一次并切成行块，DOM 只放视口 ±200 行。
+   行块高度按行数固定，滚动条比例与 textarea 完全一致，不会出现错位。 */
+const contentRev = ref(0);
+watch(() => activeTab.value?.content, () => { contentRev.value += 1; });
+
+const plainBlocks = computed<LineBlocks>(() => buildPlainBlocks(activeTab.value?.content || ''));
+
+const highlightKey = computed(() => {
+  const tab = activeTab.value;
+  if (!tab) return '';
+  return `${tab.id}|${tab.size ?? 0}|${contentRev.value}`;
 });
 
-// Line numbers generation
+const highlighted = ref<{ key: string; blocks: LineBlocks } | null>(null);
+const activeBlocks = computed<LineBlocks | null>(() => {
+  const hit = highlighted.value;
+  return hit && hit.key === highlightKey.value ? hit.blocks : null;
+});
+const renderedBlocks = computed<LineBlocks>(() => activeBlocks.value || plainBlocks.value);
+
+// Line numbers generation（按当前内容直接数行，避免再 split 一遍）
 const linesCount = computed(() => {
   if (!activeTab.value) return 1;
-  return activeTab.value.content.split('\n').length || 1;
+  return plainBlocks.value.lines.length || 1;
 });
+
+const lineHeightPx = computed(() => Math.max(1, (props.config?.fontSize || 15) * 1.5));
+const useViewportRender = computed(() => linesCount.value > VIEWPORT_THRESHOLD_LINES);
+const scrollTopPx = ref(0);
+const viewportHeightPx = ref(0);
+
+const overlayWindow = computed(() => {
+  const total = linesCount.value;
+  if (!useViewportRender.value) return { start: 0, end: total, topPad: 0, bottomPad: 0 };
+  return lineWindow(scrollTopPx.value, viewportHeightPx.value, lineHeightPx.value, total);
+});
+
+const overlayHtml = computed(() =>
+  joinBlockHtml(renderedBlocks.value.lines, overlayWindow.value.start, overlayWindow.value.end)
+);
+
+// 覆盖层整体拼成一段 HTML 再用 v-html 输出：<pre> 里 Vue 会保留空白节点，
+// 模板中 <code> 内外的换行会被当成真实文本行渲染，高亮层会整体下移（实测差 3 行，≈68px）。
+// 所以 spacer + 块 + spacer 全部在这里拼，模板里不留任何空白。
+const overlayMarkup = computed(() => {
+  const win = overlayWindow.value;
+  const height = useViewportRender.value
+    ? ` style="height:${Math.max(1, win.end - win.start) * lineHeightPx.value}px"`
+    : '';
+  const top = win.topPad > 0 ? `<div class="hl-spacer" style="height:${win.topPad}px"></div>` : '';
+  const bottom = win.bottomPad > 0 ? `<div class="hl-spacer" style="height:${win.bottomPad}px"></div>` : '';
+  return `${top}<div class="hl-block"${height}>${overlayHtml.value}</div>${bottom}`;
+});
+
+// 横向滚动宽度：视口渲染时屏幕外的长行不在 DOM 里，按最长行的字符宽补足
+const overlayCodeStyle = computed(() => {
+  if (!useViewportRender.value) return {};
+  const charWidth = (props.config?.fontSize || 15) * 0.66;
+  return { minWidth: `${Math.ceil(renderedBlocks.value.maxWidth * charWidth) + 240}px` };
+});
+
+const visibleLineNumbers = computed(() => {
+  const { start, end } = overlayWindow.value;
+  const out: number[] = [];
+  for (let n = start + 1; n <= end; n += 1) out.push(n);
+  return out;
+});
+
+let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+let highlightGeneration = 0;
+
+const commitHighlight = (key: string, blocks: LineBlocks) => {
+  highlightBlockCache.set(key, blocks);
+  highlighted.value = { key, blocks };
+  nextTick(() => perfHighlightDone());
+};
+
+const runHighlight = (immediate: boolean) => {
+  const tab = activeTab.value;
+  if (!tab) return;
+  const key = highlightKey.value;
+  const cached = highlightBlockCache.get(key);
+  if (cached) {
+    highlighted.value = { key, blocks: cached };
+    nextTick(() => perfHighlightDone());
+    return;
+  }
+  const generation = ++highlightGeneration;
+  if (highlightTimer !== null) clearTimeout(highlightTimer);
+
+  // 小文件同步算（和改造前一致，不引入颜色延迟）；大文件让这一帧先出纯文本
+  if (immediate && linesCount.value <= VIEWPORT_THRESHOLD_LINES) {
+    commitHighlight(key, buildHighlightedBlocks(tab.content, getLanguage(tab.name)));
+    return;
+  }
+  highlightTimer = setTimeout(() => {
+    highlightTimer = null;
+    const nextTickFrame = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame
+      : (cb: () => void) => setTimeout(cb, 0);
+    nextTickFrame(() => {
+      if (generation !== highlightGeneration) return;
+      const current = activeTab.value;
+      if (!current || highlightKey.value !== key) return;
+      commitHighlight(key, buildHighlightedBlocks(current.content, getLanguage(current.name)));
+    });
+    // 大文件改内容时哪怕只改一个字符也要重算整篇：这 40ms 防抖让连续输入只算一次，
+    // 代价是输入期间覆盖层退回纯文本（灰字），停手即恢复配色
+  }, immediate ? 0 : 40);
+};
+
+// 切标签/换文件立刻高亮；同一次输入里按键连续变化时用 60ms 防抖，颜色最多少刷一帧
+watch(
+  () => highlightKey.value,
+  (key, prev) => {
+    if (!key) return;
+    const prevTab = prev ? prev.split('|')[0] : '';
+    runHighlight(!prev || prevTab !== key.split('|')[0]);
+  },
+  { immediate: true }
+);
 
 // 行号列宽度随字号与最大行号位数自适应：
 // 等宽字体约 0.6em/字符，宽度向右扩张（行号文字保持右对齐贴列右缘），
@@ -259,6 +374,21 @@ const startScrollDrag = (e: PointerEvent, axis: 'vertical' | 'horizontal') => {
   window.addEventListener('pointercancel', up);
 };
 
+// 视口高度：虚拟渲染按它算能显示几行；split 拖拽/字号变化都要重算
+const measureCodeViewport = () => {
+  const el = textareaRef.value;
+  if (!el) return;
+  viewportHeightPx.value = el.clientHeight;
+  scrollTopPx.value = el.scrollTop;
+};
+
+// 切标签 / 换内容后，浏览器可能把 textarea 滚到光标处（设 value 会把光标放到末尾），
+// 这类滚动不一定触发 scroll 事件；这里补一次测量，保证首帧渲染的窗口就是真实位置
+watch(
+  () => [highlightKey.value, linesCount.value],
+  () => nextTick(() => measureCodeViewport())
+);
+
 // Sync scrolling between textarea, line numbers, and highlight layer
 const handleScroll = () => {
   hideHoverTooltip(); // 滚动时悬停提示位置失效，直接隐藏
@@ -267,6 +397,12 @@ const handleScroll = () => {
     completionPos.value = computePopupPosition(textareaRef.value.selectionStart);
   }
   if (textareaRef.value) {
+    // 视口窗口必须跟着真实滚动位置走：这里不能加 useViewportRender 条件——
+    // 文件从「小」变成「大」的那一次滚动事件往往发生在切换之前，漏掉就会一直渲染旧窗口（错位）
+    scrollTopPx.value = textareaRef.value.scrollTop;
+    if (viewportHeightPx.value !== textareaRef.value.clientHeight) {
+      viewportHeightPx.value = textareaRef.value.clientHeight;
+    }
     if (lineNumbersRef.value) {
       lineNumbersRef.value.scrollTop = textareaRef.value.scrollTop;
     }
@@ -471,11 +607,51 @@ const applyCursor = (line: number, col: number) => {
   updateCursorPosition();
 };
 
+// ---- 超大文件只读提示与续读 ----
+const formatSize = (bytes?: number) => formatBytes(bytes || 0);
+const largeFileNotice = computed(() => {
+  const tab = activeTab.value;
+  if (!tab || !tab.readOnly) return '';
+  return tf('largeFileReadOnly', {
+    size: formatSize(tab.truncatedBytes),
+    loaded: formatSize(new TextEncoder().encode(tab.content).length),
+  });
+});
+
+// 已加载的字节数追上真实大小时说明全文都在了，继续加载的按钮就该消失
+const canLoadRemaining = computed(() => {
+  const tab = activeTab.value;
+  if (!tab || !tab.readOnly || !tab.truncatedBytes) return false;
+  const loaded = new TextEncoder().encode(tab.content).length;
+  return loaded < tab.truncatedBytes;
+});
+
+const loadRemainingContent = async () => {
+  const tab = activeTab.value;
+  const root = props.workspaceRoot;
+  if (!tab || !root) return;
+  try {
+    const abs = `${root.replace(/[\\/]+$/, '')}${tab.path}`;
+    const result = await readRemainingFile(abs, tab.content, tab.truncatedBytes);
+    if (result.content.length !== tab.content.length) {
+      applyContentEdit(tab.id, result.content, 0, 0);
+      emit('show-toast', t('largeFileLoaded'));
+    }
+  } catch (e) {
+    emit('show-toast', t('largeFileLoadFailed'));
+  }
+};
+
 const restoreCursorForTab = (path: string) => {
   const mem = cursorMemory.value[path];
   // 没有记忆时也落回开头：新建的 textarea 默认把光标放在文末，窗口重挂载后
   // 聚焦会把视图横向滚到最长行末尾，看起来像代码被裁掉了
-  nextTick(() => applyCursor(mem?.line ?? 1, mem?.col ?? 1));
+  // 先让内容完成一帧绘制，再落光标：打开链路里不再有「等光标定位」这一步
+  nextTick(() => {
+    const place = () => applyCursor(mem?.line ?? 1, mem?.col ?? 1);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(place);
+    else setTimeout(place, 0);
+  });
 };
 
 // 切换标签页时恢复该文件的记忆光标位置
@@ -836,6 +1012,22 @@ const computeHoverTooltip = (e: MouseEvent) => {
     col = i + 1;
   }
   if (col >= line.length) { hideHoverTooltip(); return; }
+
+  // 诊断优先于用法提示：光标停在下划线上时，先说明这一处为什么被标红/标黄
+  const hit = diagnostics.value.find(
+    (item) => item.line === row + 1 && col + 1 >= item.col && (item.endLine > item.line || col + 1 <= item.endCol)
+  );
+  if (hit) {
+    const label = hit.severity === 'error' ? t('diagnosticsErrorLabel') : t('diagnosticsWarningLabel');
+    hoverTooltip.value = {
+      visible: true,
+      syntax: hit.code ? `${label} · ${hit.code}` : label,
+      description: hit.message,
+      x: e.clientX,
+      y: e.clientY
+    };
+    return;
+  }
 
   const { word } = getWordAt(line, col);
   const usage = word ? getUsage(word) : null;
@@ -1333,12 +1525,14 @@ const formatDocument = () => {
   emit('show-toast', t('formattedDoc'));
 };
 
-/* ==================== 任务8：非字符串内中文标点 / 多余括号红色细下划线 ==================== */
-const NON_ASCII_PUNCT = new Set(['“', '”', '‘', '’', '（', '）', '【', '】', '《', '》', '〈', '〉', '，', '。', '；', '：', '！', '？', '、', '…', '·']);
+/* ==================== B-22：编辑器叠加诊断（下划线 + 悬浮信息） ==================== */
 const diagnostics = computed<CodeDiagnostic[]>(() => {
   const tabId = props.activeTabId;
   return tabId ? (diagnosticsState.byTab[tabId]?.list ?? []) : [];
 });
+// 诊断开关与严格度来自设置：关掉后连词法规则也不出，严格度决定是否叠加 ruff / 未用导入
+const diagnosticsEnabled = computed(() => props.config.diagnosticsEnabled !== false);
+const diagnosticsLevel = computed<LintLevel>(() => (props.config.diagnosticsLevel === 'full' ? 'full' : 'syntax'));
 let analysisTimer: ReturnType<typeof setTimeout> | null = null;
 // 每个标签页分别记录“已分析内容 / 分析中的内容”，避免切换标签时重复跑同一份代码
 const analyzedContent = new Map<string, string>();
@@ -1347,7 +1541,7 @@ const tabAnalysisSeq = new Map<string, number>();
 
 const analyzeTab = async (tab: EditorTab) => {
   if (!tab.id) return;
-  if (!tab.name.endsWith('.py')) {
+  if (!tab.name.endsWith('.py') || !diagnosticsEnabled.value) {
     analyzedContent.delete(tab.id);
     clearDiagnostics(tab.id);
     return;
@@ -1356,10 +1550,10 @@ const analyzeTab = async (tab: EditorTab) => {
   const seq = (tabAnalysisSeq.get(tab.id) ?? 0) + 1;
   tabAnalysisSeq.set(tab.id, seq);
   inFlightContent.set(tab.id, tab.content);
-  const list = await pythonRunner.analyze(tab.content);
+  const list = await pythonRunner.analyze(tab.content, diagnosticsLevel.value);
   if (inFlightContent.get(tab.id) === tab.content) inFlightContent.delete(tab.id);
   if (tabAnalysisSeq.get(tab.id) !== seq) return;
-  if (!list) return; // 引擎暂不可用：保留上次结果，等下一次编辑或切换再试
+  if (!list) return; // 引擎正在运行：保留上次结果，等下一次编辑或切换再试
   analyzedContent.set(tab.id, tab.content);
   publishDiagnostics(tab.id, tab.name, list, tab.path);
 };
@@ -1375,7 +1569,7 @@ const scheduleAnalysis = () => {
   }
   const tab = activeTab.value;
   if (!tab) return;
-  if (!tab.name.endsWith('.py')) {
+  if (!tab.name.endsWith('.py') || !diagnosticsEnabled.value) {
     clearDiagnostics(tab.id);
     return;
   }
@@ -1405,7 +1599,7 @@ const severityByLine = computed(() => {
 
 const lineHint = (line: number): string => {
   const items = diagnostics.value.filter((item) => item.line === line);
-  return items.map((item) => item.message).join('\n');
+  return items.map((item) => (item.code ? `[${item.code}] ${item.message}` : item.message)).join('\n');
 };
 
 // 按字符标记诊断区间：0 无、1 警告、2 错误
@@ -1471,50 +1665,58 @@ watch(
   () => scheduleAnalysis(),
 );
 
+// 设置里改了开关或严格度：已分析的结论作废，按新口径重跑一遍（否则切到「完整」后要等下次编辑）
+watch([diagnosticsEnabled, diagnosticsLevel], () => {
+  analyzedContent.clear();
+  inFlightContent.clear();
+  if (!diagnosticsEnabled.value) {
+    for (const tab of props.tabs) clearDiagnostics(tab.id);
+    return;
+  }
+  analyzeOpenTabs();
+});
+
 const warningRef = ref<HTMLPreElement | null>(null);
 
-const warningOverlayHtml = computed(() => {
+// 诊断标记按内容缓存：中文标点 / 括号 / 未用导入的扫描已经挪到引擎侧（防抖后跑，Pyodide 在 Worker 里），
+// 这里只把已发布的诊断映射成字符标记，不再按每次按键重扫全文
+const warningState = computed(() => {
   const code = activeTab.value?.content || '';
-  const warned = new Set<number>();
-  // 只检查 .py：这些是 Python 的语法问题，字符串/注释区段也来自 Python 语法树，
-  // 用在 .md / .txt 正文里会把中文标点和英文撇号误判成错误
-  if (activeTab.value?.name.endsWith('.py')) {
-    // 字符串与注释由语法树整段标出并跳过：里面的中文标点、括号都不算错误
-    const skipped = stringAndCommentRanges(code, tabSize());
-    const stack: { ch: string; pos: number }[] = [];
-    let skip = 0;
-    let i = 0;
-    while (i < code.length) {
-      while (skip < skipped.length && skipped[skip].to <= i) skip++;
-      if (skip < skipped.length && skipped[skip].from <= i) { i = skipped[skip].to; continue; }
-      const ch = code[i];
-      if (ch === '(' || ch === '[' || ch === '{') { stack.push({ ch, pos: i }); i++; continue; }
-      if (ch === ')' || ch === ']' || ch === '}') {
-        const match = { ')': '(', ']': '[', '}': '{' }[ch] as string;
-        const top = stack.pop();
-        if (!top || top.ch !== match) warned.add(i);
-        i++;
-        continue;
-      }
-      if (NON_ASCII_PUNCT.has(ch)) { warned.add(i); i++; continue; }
-      i++;
-    }
-    for (const b of stack) warned.add(b.pos);
+  const starts: number[] = [0];
+  for (let i = 0; i < code.length; i += 1) {
+    if (code[i] === '\n') starts.push(i + 1);
   }
+  return { code, marks: diagnosticMarks.value, starts };
+});
 
-  const marks = diagnosticMarks.value;
+const warningOverlayHtml = computed(() => {
+  const { code, marks, starts } = warningState.value;
+  if (!code) return '';
+  const { start, end } = overlayWindow.value;
+  const from = starts[start] ?? code.length;
+  const to = Math.min(code.length, starts[end] ?? code.length);
   let html = '';
-  for (let j = 0; j < code.length; j++) {
+  for (let j = from; j < to; j += 1) {
     let c = code[j];
     if (c === '&') c = '&amp;';
     else if (c === '<') c = '&lt;';
     else if (c === '>') c = '&gt;';
     if (marks[j] === 2) html += `<span class="diag-mark diag-error">${c}</span>`;
     else if (marks[j] === 1) html += `<span class="diag-mark diag-warning">${c}</span>`;
-    else if (warned.has(j)) html += `<span class="warn-underline">${c}</span>`;
     else html += c;
   }
-  return html + '\n';
+  return html;
+});
+
+// 告警层与高亮层共用同一窗口与块结构，同样整段 HTML 输出，避免 <pre> 空白节点
+const warningMarkup = computed(() => {
+  const win = overlayWindow.value;
+  const height = useViewportRender.value
+    ? ` style="height:${Math.max(1, win.end - win.start) * lineHeightPx.value}px"`
+    : '';
+  const top = win.topPad > 0 ? `<div class="hl-spacer" style="height:${win.topPad}px"></div>` : '';
+  const bottom = win.bottomPad > 0 ? `<div class="hl-spacer" style="height:${win.bottomPad}px"></div>` : '';
+  return `${top}<div class="hl-block"${height}>${warningOverlayHtml.value}</div>${bottom}`;
 });
 
 // ---- 命令通道：App 标题栏 / 工具栏 / 右键菜单经 command prop 触发编辑器内部动作 ----
@@ -1789,9 +1991,13 @@ onMounted(() => {
   }
   nextTick(() => {
     updateScrollbarGeometry();
+    measureCodeViewport();
     if (textareaRef.value && !editorScrollbarObserver) {
-      // 窗口 / 面板尺寸变化（split-pane 拖拽等）时重算滚动条
-      editorScrollbarObserver = new ResizeObserver(updateScrollbarGeometry);
+      // 窗口 / 面板尺寸变化（split-pane 拖拽等）时重算滚动条与可视行数
+      editorScrollbarObserver = new ResizeObserver(() => {
+        updateScrollbarGeometry();
+        measureCodeViewport();
+      });
       editorScrollbarObserver.observe(textareaRef.value);
     }
   });
@@ -1885,6 +2091,13 @@ onBeforeUnmount(() => {
     <!-- Active Code Editor View -->
     <div v-else class="active-editor-view">
       <div class="editor-focus-ring" :class="{ 'is-visible': focused }" aria-hidden="true"></div>
+      <!-- 超大文件：只加载了前缀，按只读打开；剩余内容可以分块续读 -->
+      <div v-if="activeTab.readOnly" class="readonly-banner">
+        <span class="material-symbols-rounded">lock</span>
+        <span class="readonly-text">{{ largeFileNotice }}</span>
+        <m3e-button v-if="canLoadRemaining" variant="text" size="extra-small"
+          @click="loadRemainingContent">{{ t('largeFileLoadRest') }}</m3e-button>
+      </div>
       <!-- Floating Find & Replace Widget Bar -->
       <div v-if="showFindBar" class="find-replace-widget">
         <div class="find-row">
@@ -1939,7 +2152,9 @@ onBeforeUnmount(() => {
         <!-- Line Numbers Column（主题类同时挂在自身：背景/文字直接跟随代码主题，不依赖父级继承） -->
         <div ref="lineNumbersRef" class="line-numbers-column" :class="`theme-${codeTheme || config.codeTheme || 'github-dark'}`"
           :style="{ fontSize: `${config.fontSize || 15}px`, width: lineNumberColumnWidth }">
-          <div v-for="n in linesCount" :key="n" class="line-num" :class="{
+          <div v-if="overlayWindow.topPad" class="ln-spacer" :style="{ height: `${overlayWindow.topPad}px` }"
+            aria-hidden="true"></div>
+          <div v-for="n in visibleLineNumbers" :key="n" class="line-num" :class="{
             'active-line-num': n === cursorLine,
             'matched-line-num': matchedLineNumbers.has(n) && n !== currentMatchedLineNumber,
             'current-matched-line-num': n === currentMatchedLineNumber,
@@ -1948,17 +2163,16 @@ onBeforeUnmount(() => {
           }" :title="lineHint(n) || undefined" @mousedown="startLineSelect($event, n)">
             {{ n }}
           </div>
+          <div v-if="overlayWindow.bottomPad" class="ln-spacer" :style="{ height: `${overlayWindow.bottomPad}px` }"
+            aria-hidden="true"></div>
         </div>
 
         <!-- Textarea Code Area -->
         <div class="code-area-wrapper">
-          <pre ref="codeHighlightRef" class="code-highlight-overlay" aria-hidden="true"
-            :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }"><code class="hljs"
-          v-html="highlightedCode"></code></pre>
-          <pre ref="warningRef" class="warning-overlay" aria-hidden="true"
-            :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }"><code
-          v-html="warningOverlayHtml"></code></pre>
+          <pre ref="codeHighlightRef" class="code-highlight-overlay" aria-hidden="true" :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }"><code class="hljs" :style="overlayCodeStyle" v-html="overlayMarkup"></code></pre>
+          <pre ref="warningRef" class="warning-overlay" aria-hidden="true" :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }"><code :style="overlayCodeStyle" v-html="warningMarkup"></code></pre>
           <textarea ref="textareaRef" :value="activeTab.content" wrap="off" class="code-textarea"
+            :readonly="!!activeTab.readOnly"
             :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }" spellcheck="false"
             autocomplete="off" autocorrect="off" autocapitalize="off" @input="handleInput" @keydown="handleKeyDown"
             @scroll="handleScroll" @wheel="handleWheelZoom" @click="updateCursorPosition" @keyup="updateCursorPosition"
@@ -2734,16 +2948,6 @@ kbd {
   -webkit-text-fill-color: transparent;
 }
 
-:deep(.warn-underline) {
-  color: var(--text-color);
-  -webkit-text-fill-color: var(--text-color);
-  text-decoration-line: underline;
-  text-decoration-style: wavy;
-  text-decoration-color: #ef4444;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-}
-
 /* 诊断下划线：只画线，不覆盖高亮层文字 */
 :deep(.diag-mark) {
   color: transparent;
@@ -2814,5 +3018,42 @@ kbd {
   .tab-drop-edge {
     transition: none;
   }
+}
+/* 视口渲染用的行块：高度按行数固定，屏幕外的行不进 DOM */
+.hl-block {
+  white-space: pre;
+  overflow: hidden;
+}
+
+.hl-spacer,
+.ln-spacer {
+  flex: none;
+  pointer-events: none;
+}
+
+/* 超大文件只读横幅 */
+.readonly-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  margin: 0 0 2px 0;
+  border-radius: 12px;
+  background-color: var(--surface-container-high, var(--surface-variant));
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.readonly-banner .material-symbols-rounded {
+  font-size: 16px;
+  flex: none;
+}
+
+.readonly-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

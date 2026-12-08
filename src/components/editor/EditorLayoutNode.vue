@@ -13,16 +13,27 @@ const props = defineProps<{
 
 const { t } = useI18n();
 const ctx: any = inject('editorCtx');
-const group = computed(() =>
-  props.node.type === 'leaf' ? ctx.groups.find((g: { id: string }) => g.id === props.node.groupId) : null,
-);
+const group = computed(() => {
+  const node = props.node;
+  return node.type === 'leaf' ? ctx.groups.find((g: { id: string }) => g.id === node.groupId) : null;
+});
+
+// 模板里的内联箭头函数拿不到 v-if 的类型收窄，收窄放在这两处
+const onSetRatio = (value: number) => {
+  const node = props.node;
+  if (node.type === 'split') ctx.actions.setRatio(node.id, value);
+};
+const onCollapse = (side: 'start' | 'end') => {
+  const node = props.node;
+  if (node.type === 'split') ctx.actions.collapseSplit(node.id, side);
+};
 </script>
 
 <template>
   <ResizablePane v-if="node.type === 'split'" class="editor-layout-split"
     :orientation="node.orientation" :value="node.ratio" :min="0" :max="100"
-    @update:value="(value: number) => ctx.actions.setRatio(node.id, value)"
-    @collapse="(side: 'start' | 'end') => ctx.actions.collapseSplit(node.id, side)">
+    @update:value="onSetRatio"
+    @collapse="onCollapse">
     <EditorLayoutNode :node="node.first" />
     <EditorLayoutNode :node="node.second" />
   </ResizablePane>

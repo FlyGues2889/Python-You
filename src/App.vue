@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
 import { ref, reactive, onMounted, onBeforeUnmount, watch, computed, nextTick, provide } from 'vue';
-import { FSItem, ConsoleOutput, AppConfig } from './types';
+import { FSItem, ConsoleOutput, AppConfig, EditorTab } from './types';
 import type { PaletteCommand } from './types/palette';
 import { DEFAULT_WORKSPACE_ITEMS } from './utils/defaultWorkspace';
 import { pythonRunner } from './utils/pythonRunner';
@@ -8,6 +8,7 @@ import { useI18n } from './utils/i18n';
 import type { MessageKey } from './utils/i18n';
 import FileTree from './components/FileTree.vue';
 import ResizablePane from './components/layout/ResizablePane.vue';
+import { useWindowSizeClass } from './composables/useWindowSizeClass';
 import EditorLayoutNode from './components/editor/EditorLayoutNode.vue';
 import TerminalPanel from './components/TerminalPanel.vue';
 import REPLConsole from './components/REPLConsole.vue';
@@ -46,13 +47,14 @@ import MD3LoadingModal from './components/selfComponents/loadingModal.vue';
 import { minimizeWindow, maximizeWindow, closeWindow, isWindowMaximized, onWindowMaximizedChange } from './utils/tauriWindow';
 import ContextMenu from './components/ContextMenu.vue';
 import { safeStorage } from './utils/storage';
-import { nativeApi, fsEntriesToFSItems, nativeFileId, absPath, type WorkspaceEntry } from './utils/native';
+import { nativeApi, fsEntriesToFSItems, workspaceEntriesToFSItems, nativeFileId, absPath, type WorkspaceEntry } from './utils/native';
 import { WorkspaceWatcher, type WorkspaceChange } from './utils/workspaceWatcher';
+import { prefetchCache, schedulePrefetch } from './utils/filePrefetch';
+import { perfMarkAfterFrame, perfOpenDone, perfOpenStart } from './utils/perf';
 import { diagnosticsState } from './utils/diagnostics';
 import { pendingDependencies, resolveInstallConfirm } from './utils/dependencyGate';
 import { nativePython } from './utils/nativePython';
 import { copyToClipboard } from './utils/clipboard';
-import { revealItemInDir, openPath } from '@tauri-apps/plugin-opener';
 
 import { uid } from './utils/id';
 import { resolveCodeTheme } from './utils/theme';
@@ -87,24 +89,71 @@ const handleMaximizeToggle = async () => {
   await refreshWindowMaximized();
 };
 
+// 网页端环境（非 Tauri）：显示环境提示条（FR-6.8：数据仅存本浏览器）
+const isWebEnv = computed(() => !nativeApi.available());
+
+// 布局按 M3 窗口尺寸档分档（compact <600 / medium 600–839 / expanded 840–1199 / large 1200–1599 /
+// xlarge ≥1600）。桌面端最小窗口 1200（tauri.conf.json 的 minWidth），始终落在 large 及以上。
+const { sizeClass } = useWindowSizeClass();
+// 手机窄屏（compact）：网页端只开放教程阅读，隐藏编辑器、终端、扩展包与设置
+const mobileTutorialOnly = computed(() => isWebEnv.value && sizeClass.value === 'compact');
+// 网页端 600–1199：文件树与教程面板默认收起，主窗格留给编辑器；用户手动展开后仍以用户为准
+const isWebNarrowWorkbench = computed(() => isWebEnv.value
+  && (sizeClass.value === 'medium' || sizeClass.value === 'expanded'));
+const narrowPaneUserOpened = reactive({ tree: false, tutorial: false });
+watch(isWebNarrowWorkbench, (narrow) => {
+  if (!narrow) {
+    narrowPaneUserOpened.tree = false;
+    narrowPaneUserOpened.tutorial = false;
+  }
+});
+
 // 工作区布局：文件树比例 + 编辑器/终端固定像素高度（阻尼、折叠等后续再补）
 const TREE_PANE_MIN_PX = 170;
 const TREE_PANE_DEFAULT_VALUE = 18;
+// 布局记录：{ ratio: 上次宽度百分比, collapsed: 用户是否主动收起 }
+const TREE_PANE_LAYOUT_KEY = 'python_you_editor_tree_layout';
+// 旧键只存比例，且会被“窗口过窄自动收起”误写成 0，仅用于迁移宽度
 const TREE_PANE_RATIO_KEY = 'python_you_editor_tree_ratio';
-const readTreePaneValue = () => {
-  const raw = safeStorage.getItem(TREE_PANE_RATIO_KEY);
-  // 首次启动没有记录时默认展开；之后按用户上次的拖动/收起状态恢复
-  if (raw === null || raw === '') return TREE_PANE_DEFAULT_VALUE;
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return TREE_PANE_DEFAULT_VALUE;
-  return Math.min(55, Math.max(0, value));
+type TreePaneLayout = { ratio: number; collapsed: boolean; recorded: boolean };
+const clampTreePaneValue = (value: number) => Math.min(55, Math.max(0, value));
+const readTreePaneLayout = (): TreePaneLayout => {
+  const raw = safeStorage.getItem(TREE_PANE_LAYOUT_KEY);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<TreePaneLayout> | null;
+      if (parsed && typeof parsed.ratio === 'number' && Number.isFinite(parsed.ratio)) {
+        return { ratio: clampTreePaneValue(parsed.ratio), collapsed: parsed.collapsed === true, recorded: true };
+      }
+    } catch (e) {
+      // 记录损坏：按首次启动处理
+    }
+  }
+  // 没有新记录（首次启动或旧版本升级）一律展开；旧键里的 0 可能来自自动收起，不能当成用户意愿
+  const legacy = Number(safeStorage.getItem(TREE_PANE_RATIO_KEY));
+  if (Number.isFinite(legacy) && legacy > 0) {
+    return { ratio: clampTreePaneValue(legacy), collapsed: false, recorded: true };
+  }
+  return { ratio: TREE_PANE_DEFAULT_VALUE, collapsed: false, recorded: false };
 };
+const initialTreePaneLayout = readTreePaneLayout();
 const treePaneRef = ref<HTMLElement | null>(null);
-const treePaneValue = ref(readTreePaneValue());
-const lastTreePaneValue = ref(treePaneValue.value > 0 ? treePaneValue.value : TREE_PANE_DEFAULT_VALUE);
-const isTreePaneCollapsed = computed(() => treePaneValue.value <= 0);
-const persistTreePaneRatio = () => {
-  safeStorage.setItem(TREE_PANE_RATIO_KEY, String(treePaneValue.value));
+const treePaneValue = ref(initialTreePaneLayout.collapsed ? 0 : initialTreePaneLayout.ratio);
+const lastTreePaneValue = ref(initialTreePaneLayout.ratio > 0 ? initialTreePaneLayout.ratio : TREE_PANE_DEFAULT_VALUE);
+const treePaneUserCollapsed = ref(initialTreePaneLayout.collapsed);
+// 是否已有布局记录：没有记录表示首次启动，默认按展开处理
+const treePaneLayoutRecorded = ref(initialTreePaneLayout.recorded);
+const isTreePaneCollapsed = computed(() => (isWebNarrowWorkbench.value && !narrowPaneUserOpened.tree
+  ? true
+  : treePaneValue.value <= 0));
+// 分栏实际取值：窄档默认收起但保留用户记录，展开一次后按用户选择走
+const effectiveTreePaneValue = computed(() => (isTreePaneCollapsed.value ? 0 : treePaneValue.value));
+const persistTreePaneLayout = () => {
+  treePaneLayoutRecorded.value = true;
+  safeStorage.setItem(TREE_PANE_LAYOUT_KEY, JSON.stringify({
+    ratio: lastTreePaneValue.value > 0 ? lastTreePaneValue.value : TREE_PANE_DEFAULT_VALUE,
+    collapsed: treePaneUserCollapsed.value,
+  }));
 };
 const treePaneWidthForValue = (value: number) => {
   const host = treePaneRef.value?.closest('.resizable-pane') as HTMLElement | null;
@@ -113,23 +162,40 @@ const treePaneWidthForValue = (value: number) => {
 };
 const onTreePaneInput = (value: number) => {
   treePaneValue.value = value;
-  if (value > 0 && treePaneWidthForValue(value) >= TREE_PANE_MIN_PX) {
-    lastTreePaneValue.value = value;
+  // 只在展开状态记录宽度：被宽度约束挤到 0 时由 collapse 事件决定是否属于用户意愿
+  if (value > 0) {
+    treePaneUserCollapsed.value = false;
+    if (treePaneWidthForValue(value) >= TREE_PANE_MIN_PX) {
+      lastTreePaneValue.value = value;
+    }
+    persistTreePaneLayout();
   }
-  persistTreePaneRatio();
 };
-const onTreePaneCollapse = (side: 'start' | 'end', lastValue?: number) => {
+const onTreePaneCollapse = (side: 'start' | 'end', lastValue?: number, reason: 'user' | 'constraint' = 'user') => {
   if (side !== 'start') return;
+  // 窗口变窄导致的自动收起不是用户选择：保留原记录，窗口恢复后仍按上次的展开意愿显示
+  if (reason === 'constraint') {
+    // 首次启动还没记录过布局时按“默认展开”处理：宽度不够就退到最小宽度，而不是首屏直接收起
+    const minValue = treePaneMinValue();
+    if (!treePaneLayoutRecorded.value && treePaneWidthForValue(minValue) >= TREE_PANE_MIN_PX) {
+      treePaneValue.value = minValue;
+    }
+    return;
+  }
   if (lastValue && lastValue > 0 && lastValue <= 55) lastTreePaneValue.value = lastValue;
   treePaneValue.value = 0;
-  persistTreePaneRatio();
+  treePaneUserCollapsed.value = true;
+  narrowPaneUserOpened.tree = false;
+  persistTreePaneLayout();
 };
 const collapseTreePane = () => {
   if (treePaneValue.value > 0 && treePaneWidthForValue(treePaneValue.value) >= TREE_PANE_MIN_PX) {
     lastTreePaneValue.value = treePaneValue.value;
   }
   treePaneValue.value = 0;
-  persistTreePaneRatio();
+  treePaneUserCollapsed.value = true;
+  narrowPaneUserOpened.tree = false;
+  persistTreePaneLayout();
 };
 const treePaneMinValue = () => {
   const host = treePaneRef.value?.closest('.resizable-pane') as HTMLElement | null;
@@ -141,7 +207,9 @@ const treePaneMinValue = () => {
 const openTreePane = () => {
   const restore = lastTreePaneValue.value > 0 ? lastTreePaneValue.value : TREE_PANE_DEFAULT_VALUE;
   treePaneValue.value = treePaneWidthForValue(restore) >= TREE_PANE_MIN_PX ? restore : treePaneMinValue();
-  persistTreePaneRatio();
+  treePaneUserCollapsed.value = false;
+  narrowPaneUserOpened.tree = true;
+  persistTreePaneLayout();
 };
 const toggleTreePane = () => {
   if (isTreePaneCollapsed.value) openTreePane();
@@ -162,6 +230,7 @@ const editorPaneValue = ref(75);
 const workbenchSplitRef = ref<HTMLElement | null>(null);
 let terminalHeightPx: number | null = null;
 let workbenchObserver: ResizeObserver | null = null;
+let workbenchSplitObserver: ResizeObserver | null = null;
 
 const updateEditorPane = () => {
   const host = workbenchSplitRef.value;
@@ -190,6 +259,14 @@ const attachWorkbenchObserver = () => {
   if (!workbenchObserver) workbenchObserver = new ResizeObserver(updateEditorPane);
   workbenchObserver.disconnect();
   workbenchObserver.observe(host);
+  // 横向分栏宽度决定教程面板固定宽度换算出的比例，窗口或文件树变化时都要重算
+  const split = host.closest('.workbench-tutorial-split');
+  if (split) {
+    if (!workbenchSplitObserver) workbenchSplitObserver = new ResizeObserver(measureWorkbenchSplitWidth);
+    workbenchSplitObserver.disconnect();
+    workbenchSplitObserver.observe(split);
+  }
+  measureWorkbenchSplitWidth();
   updateEditorPane();
 };
 
@@ -309,9 +386,9 @@ const handleRevealInExplorer = async (item: FSItem) => {
   const fullPath = absPath(workspaceRootPath.value, item.path);
   try {
     if (item.isFolder) {
-      await openPath(fullPath);
+      await nativeApi.openPath(fullPath);
     } else {
-      await revealItemInDir(fullPath);
+      await nativeApi.revealItemInDir(fullPath);
     }
   } catch (err: any) {
     showToast(t('toastRevealFailed') + (err?.message || err));
@@ -479,7 +556,10 @@ const config = ref<AppConfig>({
   demoMode: false,
   disableUpdateCheck: false,
   detachedKeepLayout: false,
-  interpreter: 'auto'
+  interpreter: 'auto',
+  // B-22：诊断默认开启、只报语法错（静态规则要用户显式选「完整」才跑 ruff）
+  diagnosticsEnabled: true,
+  diagnosticsLevel: 'syntax'
 });
 
 // 已解析的代码主题：'system'（跟随系统主题）按外观主题映射为实际浅/深色主题
@@ -551,45 +631,86 @@ const focusTerminal = () => {
 };
 
 const TUTORIAL_PANE_RATIO_KEY = 'python_you_editor_tutorial_ratio';
-const TUTORIAL_PANE_MIN_PX = 400;
-const readTutorialPaneValue = () => {
-  const raw = safeStorage.getItem(TUTORIAL_PANE_RATIO_KEY);
-  if (raw === null || raw === '') return 68;
-  const value = Number(raw);
-  return Number.isFinite(value) ? Math.min(100, Math.max(45, value)) : 68;
+// 教程面板固定宽度按 M3 断点取值：expanded 360、large/xlarge 412
+const TUTORIAL_PANE_FIXED_PX: Record<string, number> = {
+  compact: 360,
+  medium: 360,
+  expanded: 360,
+  large: 412,
+  xlarge: 412,
 };
-const workbenchPaneValue = ref(readTutorialPaneValue());
-const lastTutorialPaneValue = ref(workbenchPaneValue.value >= 100 ? 68 : workbenchPaneValue.value);
-const isTutorialPaneCollapsed = computed(() => workbenchPaneValue.value >= 100);
+const tutorialPaneFixedWidth = computed(() => TUTORIAL_PANE_FIXED_PX[sizeClass.value] ?? 400);
+type TutorialPaneLayout = { ratio?: number; collapsed?: boolean };
+const readTutorialPaneLayout = (): TutorialPaneLayout => {
+  const raw = safeStorage.getItem(TUTORIAL_PANE_RATIO_KEY);
+  if (!raw) return {};
+  // 旧版本只存一个数字：100 表示用户主动收起，其余当成用户拖出来的比例
+  const legacy = Number(raw);
+  if (Number.isFinite(legacy)) {
+    return legacy >= 100 ? { collapsed: true } : { ratio: Math.max(45, legacy) };
+  }
+  try {
+    const parsed = JSON.parse(raw) as TutorialPaneLayout | null;
+    if (parsed && typeof parsed === 'object') {
+      const ratio = typeof parsed.ratio === 'number' && Number.isFinite(parsed.ratio)
+        ? Math.min(99, Math.max(45, parsed.ratio))
+        : undefined;
+      return { ratio, collapsed: parsed.collapsed === true };
+    }
+  } catch {
+    // 记录损坏：按首次启动处理
+  }
+  return {};
+};
+// ratio 只在用户拖过分隔条后存在；为 null 时按断点的固定宽度取值（M3 固定面板）
+const tutorialPaneUserRatio = ref<number | null>(readTutorialPaneLayout().ratio ?? null);
+const tutorialPaneCollapsed = ref(readTutorialPaneLayout().collapsed === true);
+// 横向分栏宽度：固定宽度换算成比例要用它，随窗口与文件树展开变化
+const workbenchSplitWidth = ref(0);
+const measureWorkbenchSplitWidth = () => {
+  const split = workbenchSplitRef.value?.closest('.workbench-tutorial-split') as HTMLElement | null;
+  workbenchSplitWidth.value = split?.clientWidth ?? 0;
+};
+const tutorialPaneFixedValue = computed(() => {
+  const width = workbenchSplitWidth.value;
+  if (width <= 0) return 68;
+  return Math.min(99, Math.max(45, ((width - tutorialPaneFixedWidth.value - 8 + 4.5) / width) * 100));
+});
+// 网页端默认收起：medium 只留一个主窗格；expanded 在编辑器放不下 420px 时也不强制并排
+const TUTORIAL_PANE_MIN_EDITOR_PX = 420;
+const isTutorialPaneDefaultCollapsed = computed(() => isWebNarrowWorkbench.value
+  && (sizeClass.value === 'medium'
+    || workbenchSplitWidth.value - tutorialPaneFixedWidth.value < TUTORIAL_PANE_MIN_EDITOR_PX));
+const isTutorialPaneCollapsed = computed(() => (isTutorialPaneDefaultCollapsed.value && !narrowPaneUserOpened.tutorial
+  ? true
+  : tutorialPaneCollapsed.value));// 分栏实际取值：收起为 100；否则优先用户比例，其次按固定宽度换算
+const effectiveWorkbenchValue = computed(() => (isTutorialPaneCollapsed.value
+  ? 100
+  : tutorialPaneUserRatio.value ?? tutorialPaneFixedValue.value));
 const persistWorkbenchRatio = () => {
-  safeStorage.setItem(TUTORIAL_PANE_RATIO_KEY, String(workbenchPaneValue.value));
+  safeStorage.setItem(TUTORIAL_PANE_RATIO_KEY, JSON.stringify({
+    ratio: tutorialPaneUserRatio.value ?? undefined,
+    collapsed: tutorialPaneCollapsed.value,
+  } satisfies TutorialPaneLayout));
 };
 const tutorialPaneWidthForValue = (value: number) => {
-  const split = workbenchSplitRef.value?.closest('.resizable-pane') as HTMLElement | null;
-  const width = split?.clientWidth ?? 0;
+  const width = workbenchSplitWidth.value;
   if (width <= 0) return Number.POSITIVE_INFINITY;
-  const start = Math.max(0, (value / 100) * width - 4);
-  return width - start - 8;
-};
-const tutorialPaneMinValue = () => {
-  const split = workbenchSplitRef.value?.closest('.resizable-pane') as HTMLElement | null;
-  const width = split?.clientWidth ?? 0;
-  return width > 0
-    ? Math.min(99, Math.max(45, ((width - TUTORIAL_PANE_MIN_PX - 8 + 4.5) / width) * 100))
-    : 68;
+  return width - Math.max(0, (value / 100) * width - 4) - 8;
 };
 const onWorkbenchPaneInput = (value: number) => {
-  workbenchPaneValue.value = value;
-  if (value < 100 && tutorialPaneWidthForValue(value) >= TUTORIAL_PANE_MIN_PX) {
-    lastTutorialPaneValue.value = value;
+  if (value >= 100) {
+    tutorialPaneCollapsed.value = true;
+  } else {
+    tutorialPaneCollapsed.value = false;
+    // 最小宽度兜底也会回传一个值：与固定宽度基本一致时不算用户拖拽，否则会被当成偏好保存下来
+    const isFixedWidth = Math.abs(tutorialPaneWidthForValue(value) - tutorialPaneFixedWidth.value) <= 12;
+    tutorialPaneUserRatio.value = isFixedWidth ? null : value;
   }
   persistWorkbenchRatio();
 };
 const collapseEditorTutorialPane = () => {
-  if (workbenchPaneValue.value < 100 && tutorialPaneWidthForValue(workbenchPaneValue.value) >= TUTORIAL_PANE_MIN_PX) {
-    lastTutorialPaneValue.value = workbenchPaneValue.value;
-  }
-  workbenchPaneValue.value = 100;
+  tutorialPaneCollapsed.value = true;
   persistWorkbenchRatio();
   nextTick(() => {
     attachWorkbenchObserver();
@@ -601,10 +722,8 @@ const openEditorTutorialPane = () => {
     showToast(t('mobileTutorialOnly'));
     return;
   }
-  const restore = lastTutorialPaneValue.value;
-  workbenchPaneValue.value = tutorialPaneWidthForValue(restore) >= TUTORIAL_PANE_MIN_PX
-    ? restore
-    : tutorialPaneMinValue();
+  narrowPaneUserOpened.tutorial = true;
+  tutorialPaneCollapsed.value = false;
   persistWorkbenchRatio();
   activeNavTab.value = 'explorer';
   nextTick(() => {
@@ -624,9 +743,15 @@ const openTutorialQuizFromPane = (topicId: string) => {
 const resetPaneSizes = () => {
   treePaneValue.value = TREE_PANE_DEFAULT_VALUE;
   lastTreePaneValue.value = TREE_PANE_DEFAULT_VALUE;
-  persistTreePaneRatio();
+  treePaneUserCollapsed.value = false;
+  narrowPaneUserOpened.tree = false;
+  narrowPaneUserOpened.tutorial = false;
+  persistTreePaneLayout();
   editorPaneValue.value = 75;
   terminalHeightPx = null;
+  tutorialPaneUserRatio.value = null;
+  tutorialPaneCollapsed.value = false;
+  persistWorkbenchRatio();
   nextTick(updateEditorPane);
 };
 const handleResetLayout = () => {
@@ -863,14 +988,6 @@ const engineLabel = computed(() => {
   return wasmVersion ? tf('enginePyodide', { version: wasmVersion }) : local;
 });
 
-// 网页端环境（非 Tauri）：显示环境提示条（FR-6.8：数据仅存本浏览器）
-const isWebEnv = computed(() => !nativeApi.available());
-
-// 手机窄屏：网页端只开放教程阅读，隐藏编辑器、终端、扩展包与设置
-const narrowViewportQuery = window.matchMedia('(max-width: 900px)');
-const isNarrowViewport = ref(narrowViewportQuery.matches);
-const mobileTutorialOnly = computed(() => isWebEnv.value && isNarrowViewport.value);
-
 // 网页端全屏浏览：桌面端已有系统窗口按钮，手机端不提供
 const isDocumentFullscreen = ref(false);
 const canToggleFullscreen = computed(() => isWebEnv.value
@@ -889,9 +1006,6 @@ const toggleFullscreen = async () => {
   syncFullscreenState();
 };
 
-const syncNarrowViewport = () => {
-  isNarrowViewport.value = narrowViewportQuery.matches;
-};
 watch(mobileTutorialOnly, (mobile) => {
   if (mobile) activeNavTab.value = 'tutorial';
 }, { immediate: true });
@@ -1094,7 +1208,7 @@ setPluginHostBridge({
       return nativeApi.deletePath(absPath(pluginWorkspaceRoot(), pluginRelativePath(path)));
     },
     renamePath(path, newName) {
-      return nativeApi.renamePath(absPath(pluginWorkspaceRoot(), pluginRelativePath(path)), newName);
+      return nativeApi.renamePath(absPath(pluginWorkspaceRoot(), pluginRelativePath(path)), newName).then(() => undefined);
     },
     getRoot: () => workspaceRootPath.value,
   },
@@ -1537,16 +1651,14 @@ onMounted(async () => {
   updateTheme();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateTheme);
 
-  // 网页端窄屏：随视口变化在「只能看教程」和完整工作区之间切换
-  syncNarrowViewport();
-  narrowViewportQuery.addEventListener('change', syncNarrowViewport);
-
   // 关闭/刷新前确保会话（标签页 + 光标）落盘
   window.addEventListener('beforeunload', saveSession);
 
   // 不再无条件输出 "Demo Mode Active" 横幅（FR-4.6 演示模式诚实性）：
   // 实际引擎状态由运行时真实输出（本机 Python / Pyodide / 演示模式各有独立提示）
   isInitializing.value = false;
+  // 首屏外壳绘制完成（等两帧，拿到的是已经排好版、画过一帧的时刻）
+  perfMarkAfterFrame('shell-paint');
   void postEditorWindowMessage({ type: 'main:ready', source: mainWindowId });
 
   // 首次启动引导（FR-1.4）：弹窗无论何种情况只展示一次，随后永不开启——
@@ -1645,26 +1757,47 @@ const writeDiskFile = async (item: FSItem, abs: string, content: string) => {
   try {
     await nativeApi.writeFile(abs, content);
     item.mtime = await nativeApi.statMtime(abs);
-    noteSelfChange();
+    noteSelfChange(abs);
     // 应用内保存会刷新 watcher 基线，插件目录的改动要在这里主动触发重扫
     if (isPluginPath(item.path)) schedulePluginRescan();
   } catch (e) { }
 };
 
+// 读盘结果落到树节点 + 已打开标签页（只读/截断标记同步过去，编辑器据此出横幅）
+const applyFileRead = (file: FSItem, read: { content: string; mtime: number; size: number; truncated: boolean }) => {
+  file.content = read.content;
+  file.mtime = read.mtime;
+  file.size = read.size;
+  file.readOnly = read.truncated;
+  // 同步已打开的标签页；有未保存修改时保留用户内容（写盘前仍会走冲突检测）
+  refreshTabContent(file, read.content);
+  const tab = openTabs.value.find((item) => item.fileId === file.id || item.path === file.path);
+  if (tab) {
+    tab.readOnly = read.truncated;
+    tab.truncatedBytes = read.truncated ? read.size : undefined;
+    tab.size = read.size;
+  }
+};
+
 // 按需加载文件内容（目录扫描时不预读，打开/运行/下载时才从磁盘读取）。
-// force = true 忽略内存缓存强制回读：文件可能已被其他程序修改，重新打开时应看到磁盘上的最新内容
+// force = true 忽略内存缓存强制回读：文件可能已被其他程序修改，重新打开时应看到磁盘上的最新内容。
+// 先看预取缓存：hover 停留 120ms 已经读过一遍的话，这里省掉一次 IPC 往返；
+// 命中要过 path+mtime(+size) 校验，校验不过按未命中处理。
 const ensureFileContent = async (file: FSItem, force = false): Promise<void> => {
   if (!workspaceRootPath.value || file.isFolder) return;
   if (!force && file.content && file.content.length > 0) return;
   try {
     const abs = absPath(workspaceRootPath.value, file.path);
-    const content = await nativeApi.readFile(abs);
-    file.content = content;
-    try {
-      file.mtime = await nativeApi.statMtime(abs);
-    } catch (e) { /* 拿不到 mtime 就不做事前比对 */ }
-    // 同步已打开的标签页；有未保存修改时保留用户内容（写盘前仍会走冲突检测）
-    refreshTabContent(file, content);
+    perfOpenStart();
+    const cached = prefetchCache.take(abs, { mtime: file.mtime, size: file.size });
+    if (cached) {
+      applyFileRead(file, cached);
+      perfOpenDone();
+      return;
+    }
+    const read = await nativeApi.readFileEx(abs);
+    applyFileRead(file, read);
+    perfOpenDone();
   } catch (e) { }
 };
 
@@ -1677,17 +1810,41 @@ const stopWorkspaceWatcher = () => {
   workspaceWatcher = null;
 };
 
+// 退化轮询的候选目录：已展开的文件夹 + 打开标签所在目录（最多 40 个，避免展开很深时反而变贵）
+const collectWatchCandidateDirs = (): string[] => {
+  const dirs = new Set<string>();
+  const walk = (items: FSItem[]) => {
+    for (const item of items) {
+      if (!item.isFolder) continue;
+      dirs.add(item.path);
+      if (item.isOpen && item.children) walk(item.children);
+      if (dirs.size >= 40) return;
+    }
+  };
+  walk(workspaceItems.value);
+  for (const tab of openTabs.value) {
+    const slash = tab.path.lastIndexOf('/');
+    dirs.add(slash <= 0 ? '/' : tab.path.slice(0, slash));
+  }
+  return Array.from(dirs);
+};
+
 const startWorkspaceWatcher = async () => {
   stopWorkspaceWatcher();
   if (!workspaceRootPath.value) return;
-  const watcher = new WorkspaceWatcher((change) => { void applyWorkspaceChange(change); });
+  const watcher = new WorkspaceWatcher(
+    (change) => { void applyWorkspaceChange(change); },
+    collectWatchCandidateDirs
+  );
   workspaceWatcher = watcher;
-  await watcher.prime();
-  watcher.start();
+  await watcher.start();
+  // 整树基线只给「手动刷新 / 退化对账」用，异步建立，不挡首屏
+  void watcher.prime();
 };
 
-// 应用自身写入文件后刷新基线：避免把自己的改动当成外部变更反复提示
-const noteSelfChange = () => { void workspaceWatcher?.prime(); };
+// 应用自身写入文件后：作废该路径的预取缓存（否则点开会命到旧内容）。
+// 文件树的增删改由 Rust 索引的 diff 回来，不再整树重扫。
+const noteSelfChange = (abs?: string) => { if (abs) prefetchCache.delete(abs); };
 
 // 文件区标题栏的刷新按钮：立即扫描一次工作区，应用外部增删改
 const refreshWorkspaceChanges = async () => {
@@ -1730,7 +1887,27 @@ const removeItemByPath = (items: FSItem[], path: string): boolean => {
 };
 
 // 把清单里的新条目挂到树上；父目录还没展开（children 未加载）时跳过，展开时会按需读盘
+const findItemByPath = (items: FSItem[], path: string): FSItem | null => {
+  for (const item of items) {
+    if (item.path === path) return item;
+    if (item.isFolder && item.children) {
+      const found = findItemByPath(item.children, path);
+      if (found) return found;
+    }
+  }
+  return null;
+};
+
 const addEntryToTree = (entry: WorkspaceEntry) => {
+  // 应用自己的写盘也会作为 diff 回来：已在树里的路径只更新元数据，不重复插入
+  const existing = findItemByPath(workspaceItems.value, entry.path);
+  if (existing) {
+    if (!entry.isFolder) {
+      existing.mtime = entry.mtime;
+      existing.size = entry.size;
+    }
+    return;
+  }
   const name = entry.path.split('/').filter(Boolean).pop() || entry.path;
   const parentPath = entry.path.slice(0, entry.path.lastIndexOf('/'));
   const node: FSItem = {
@@ -1742,7 +1919,10 @@ const addEntryToTree = (entry: WorkspaceEntry) => {
     isOpen: false
   };
   if (entry.isFolder) node.children = [];
-  else node.mtime = entry.mtime;
+  else {
+    node.mtime = entry.mtime;
+    node.size = entry.size;
+  }
 
   if (!parentPath || parentPath === '/') {
     workspaceItems.value.push(node);
@@ -1797,6 +1977,16 @@ const applyWorkspaceChange = async (change: WorkspaceChange) => {
 };
 
 
+// 文件树 hover / 键盘焦点停留 120ms：预读内容进 LRU（8MB），点开时直接命中
+const handlePrefetchFile = (file: FSItem) => {
+  if (!file || file.isFolder || !workspaceRootPath.value) return;
+  const abs = absPath(workspaceRootPath.value, file.path);
+  schedulePrefetch(abs, async () => {
+    const read = await nativeApi.readFileEx(abs);
+    return { content: read.content, mtime: read.mtime, size: read.size, truncated: read.truncated, readOnly: read.readOnly };
+  });
+};
+
 const handleSelectFile = async (file: FSItem) => {
   // 手动从文件树打开文件 = 离开教程流程：清除教程来源，
   // 否则教程分栏会一直保留上一次的代码题上下文
@@ -1806,13 +1996,19 @@ const handleSelectFile = async (file: FSItem) => {
 };
 
 const handleToggleFolder = async (item: FSItem) => {
-  // 原生工作区：展开文件夹时按需从磁盘读取子目录（懒加载，避免启动时全量递归扫描）
+  // 原生工作区：展开文件夹时按需取子目录（懒加载）。
+  // 优先切常驻索引（一次 BTreeMap 区间查询），索引没就绪才退回 read_dir。
   if (item.isFolder && !item.isOpen && workspaceRootPath.value && item.children === undefined) {
     try {
-      const entries = await nativeApi.readDirectory(absPath(workspaceRootPath.value, item.path));
-      item.children = fsEntriesToFSItems(entries, item.id, item.path);
+      const entries = await nativeApi.listDirFromIndex(item.path);
+      item.children = workspaceEntriesToFSItems(entries, item.id);
     } catch (e) {
-      item.children = [];
+      try {
+        const entries = await nativeApi.readDirectory(absPath(workspaceRootPath.value, item.path));
+        item.children = fsEntriesToFSItems(entries, item.id, item.path);
+      } catch (err) {
+        item.children = [];
+      }
     }
   }
   item.isOpen = !item.isOpen;
@@ -1960,8 +2156,9 @@ const handleRunFile = async (item: FSItem) => {
 };
 
 // Download File
-const handleDownloadFile = async (item: FSItem) => {
-  await ensureFileContent(item, true);
+const handleDownloadFile = async (item: FSItem | EditorTab) => {
+  // 文件树条目可能只有元信息，下载前补读内容；标签页在内存里就是内容的真相，不必回读磁盘
+  if ('isFolder' in item) await ensureFileContent(item, true);
   const content = item.content || '';
 
   // 桌面端：直接写到「下载」文件夹，并把实际保存路径告知用户
@@ -1969,7 +2166,7 @@ const handleDownloadFile = async (item: FSItem) => {
     try {
       const path = await nativeApi.exportFile(item.name, content);
       showToast(tf('toastExportedPath', { name: item.name, path }), t('openFolder'), () => {
-        revealItemInDir(path).catch(() => openPath(path.substring(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')))));
+        nativeApi.revealItemInDir(path).catch(() => nativeApi.openPath(path.substring(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')))));
       });
       return;
     } catch (err: any) {
@@ -2126,7 +2323,7 @@ const learning = useLearningSession({
   getActiveTab: () => activeTabObject.value,
   runCode: (code, files, onOut, demo) => pythonRunner.runCode(code, files, onOut, demo),
   getWorkspaceItems: () => workspaceItems.value,
-  getDemoMode: () => config.value.demoMode,
+  getDemoMode: () => !!config.value.demoMode,
   pushConsole: (out) => { consoleOutputs.value.push(out); },
   showToast,
   setActiveNavTab: (v: string) => { activeNavTab.value = v; },
@@ -2253,6 +2450,7 @@ const handleLoadTutorialCodeToEditor = (payload: { code: string; topicId: string
       name: 'tutorial_demo.py',
       path: '/tutorial_demo.py',
       isFolder: false,
+      parentId: null,
       content: contentToLoad
     };
     workspaceItems.value.push(demoFile);
@@ -2373,6 +2571,7 @@ const editorCtx = reactive({
   config,
   codeTheme: resolvedCodeTheme,
   workspaceItems,
+  workspaceRoot: workspaceRootPath,
   sessionCursors,
   editorCommand,
   actions: {
@@ -2444,18 +2643,19 @@ onBeforeUnmount(() => {
   unlistenEditorWindow = null;
   stopWindowMaximizedWatch?.();
   stopWindowMaximizedWatch = null;
-  narrowViewportQuery.removeEventListener('change', syncNarrowViewport);
   document.removeEventListener('focusin', handleGlobalFocusIn, true);
   document.removeEventListener('keydown', handleGlobalKeydown);
   document.removeEventListener('fullscreenchange', syncFullscreenState);
   workbenchObserver?.disconnect();
+  workbenchSplitObserver?.disconnect();
   workbenchObserver = null;
   setPluginHostBridge(null);
 });
 </script>
 
 <template>
-  <div class="app-container" :class="{ 'is-mobile-tutorial': mobileTutorialOnly }">
+  <div class="app-container" :class="{ 'is-mobile-tutorial': mobileTutorialOnly }"
+    :data-env="isWebEnv ? 'web' : 'desktop'" :data-size="sizeClass">
     <m3e-nav-rail v-if="!mobileTutorialOnly" id="nav-rail">
 
       <!-- Primary destinations -->
@@ -2506,7 +2706,7 @@ onBeforeUnmount(() => {
     <!-- 2. Right Main Column (Title Bar + Workspace Content) -->
     <div class="app-main-column" @click="closeMenus">
       <!-- Title Bar: Title on left, 3 window controls on right -->
-      <div v-if="!mobileTutorialOnly" class="windows-title-bar" data-tauri-drag-region>
+      <div v-if="!mobileTutorialOnly" class="windows-title-bar" :data-tauri-drag-region="isWebEnv ? null : ''">
         <div v-if="activeNavTab === 'explorer'" class="app-top-menu-bar" @click.stop>
           <m3e-menu id="fileMenu">
             <m3e-menu-item @click="handleCreateFile(null, 'untitled.py')">
@@ -2610,6 +2810,12 @@ onBeforeUnmount(() => {
         </div>
 
 
+        <!-- 网页端环境提示条（FR-6.8）：与非 Tauri 环境的标题栏同一行，不额外占用纵向空间 -->
+        <div v-if="isWebEnv && !mobileTutorialOnly" class="web-env-banner">
+          <span class="material-symbols-rounded web-env-icon">info</span>
+          <span class="web-env-text">{{ t('webEnvBanner') }}</span>
+        </div>
+
         <div class="windows-controls">
           <m3e-icon-button v-if="canToggleFullscreen" id="titlebar-fullscreen" size="extra-small"
             :title="isDocumentFullscreen ? t('exitFullscreen') : t('enterFullscreen')" @click="toggleFullscreen">
@@ -2630,14 +2836,14 @@ onBeforeUnmount(() => {
 
       <!-- Main Layout Workspace -->
       <div class="app-layout-wrapper">
-        <!-- 网页端环境提示条（FR-6.8）：非 Tauri 环境明示数据仅存本浏览器 -->
-        <div v-if="isWebEnv && !mobileTutorialOnly" class="web-env-banner">
-          <span class="material-symbols-rounded web-env-icon">info</span>
-          <span>{{ t('webEnvBanner') }}</span>
-        </div>
         <!-- Editor Action Toolbar：编辑器视图下始终可见；未打开文件时各按钮禁用 -->
         <div v-if="activeNavTab === 'explorer'" class="editor-toolbar">
           <div class="toolbar-group">
+            <!-- 网页端窄档（600–1199）文件树默认收起，这里给出明确的展开入口 -->
+            <m3e-icon-button v-if="isWebNarrowWorkbench" size="extra-small" :title="t('toggleFileTree')"
+              @click="toggleTreePane">
+              <span class="material-symbols-rounded">{{ isTreePaneCollapsed ? 'left_panel_open' : 'left_panel_close' }}</span>
+            </m3e-icon-button>
             <!-- 新建文件 / 新建文件夹（触发文件树顶部内联输入行；不依赖是否打开文件）/ 保存 / 撤销 / 重做 -->
             <m3e-icon-button variant="standard" size="extra-small" :title="t('newFileTooltip')"
               @click="startTreeCreateFile">
@@ -2663,7 +2869,7 @@ onBeforeUnmount(() => {
 
           </div>
 
-          <div class="toolbar-group">
+          <div class="toolbar-group is-secondary">
             <!-- 编辑器字号加减：直接更新 config.fontSize（deep watch 自动持久化），范围 10-24px -->
             <m3e-icon-button size="extra-small" :disabled="!activeTabObject" :title="t('fontSizeIncrease')"
               @click="changeFontSize(1)">
@@ -2728,13 +2934,14 @@ onBeforeUnmount(() => {
 
         <!-- Explorer View：自定义分栏（文件树 | 编辑器组 / 终端） -->
         <template v-if="activeNavTab === 'explorer'">
-          <ResizablePane class="workspace-split-pane" :value="treePaneValue" :min="0" :max="55"
+          <ResizablePane class="workspace-split-pane" :value="effectiveTreePaneValue" :min="0" :max="55"
             :start-min-px="TREE_PANE_MIN_PX" animated
             @update:value="onTreePaneInput" @collapse="onTreePaneCollapse" @expand="onTreePaneExpand">
             <div ref="treePaneRef" class="tree-pane" :class="{ 'is-collapsed': isTreePaneCollapsed }">
               <FileTree ref="fileTreeRef" :workspace-items="workspaceItems"
                 :active-file-id="activeTabObject?.fileId || null" :workspace-root="workspaceRootPath"
                 @select-file="handleSelectFile" @toggle-folder="handleToggleFolder" @create-file="handleCreateFile"
+                @prefetch-file="handlePrefetchFile"
                 @create-folder="handleCreateFolder" @rename-item="handleRenameItem" @delete-item="requestDeleteItem"
                 @move-item="handleMoveItem"
                 @refresh-workspace="refreshWorkspaceChanges"
@@ -2743,7 +2950,7 @@ onBeforeUnmount(() => {
             </div>
 
             <ResizablePane class="workbench-tutorial-split"
-              orientation="horizontal" :value="workbenchPaneValue" :min="45" :max="100" :end-min-px="TUTORIAL_PANE_MIN_PX" animated
+              orientation="horizontal" :value="effectiveWorkbenchValue" :min="45" :max="100" :end-min-px="tutorialPaneFixedWidth" animated
               @update:value="onWorkbenchPaneInput" @expand="onTutorialPaneExpand">
               <div ref="workbenchSplitRef" class="workbench-split-host">
                 <ResizablePane orientation="vertical" :value="editorPaneValue" :max="100"
@@ -3258,21 +3465,34 @@ m3e-nav-rail {
   overflow: hidden;
 }
 
-/* 网页端环境提示条：无底色/无边框的纯文字信息条，不遮挡操作 */
+/* 网页端环境提示条：并入标题栏右侧，只占标题栏高度，不再单独占一行 */
 .web-env-banner {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 0.4rem 0.4rem 0;
-  padding: 6px 12px;
+  margin-left: auto;
+  min-width: 0;
+  padding: 0 8px;
   font-size: 0.75rem;
   color: var(--text-color);
-  flex-shrink: 0;
+  flex-shrink: 1;
+}
+
+.web-env-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .web-env-icon {
   font-size: 1rem;
   color: var(--secondary);
+  flex: none;
+}
+
+/* 网页端标题栏右侧要留出全屏按钮（.windows-controls 为 fixed 定位）的空间 */
+.app-container[data-env="web"] .windows-title-bar {
+  padding-right: 2.5rem;
 }
 
 /* ---- 编辑器操作工具栏：位于三面栏 Split Pane 上方，横贯整个工作区宽度 ---- */
@@ -3521,5 +3741,56 @@ m3e-nav-rail {
 
 m3e-card {
   padding: 0;
+}
+
+/* ---- 网页端窄档（600–1199）：工具条改为单行横向滚动，避免换行后按钮散成多排 ---- */
+.app-container[data-env="web"][data-size="medium"] .editor-toolbar,
+.app-container[data-env="web"][data-size="expanded"] .editor-toolbar {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.app-container[data-env="web"][data-size="medium"] .editor-toolbar::-webkit-scrollbar,
+.app-container[data-env="web"][data-size="expanded"] .editor-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.app-container[data-env="web"][data-size="medium"] .editor-toolbar > *,
+.app-container[data-env="web"][data-size="expanded"] .editor-toolbar > * {
+  flex: none;
+}
+
+.app-container[data-env="web"][data-size="medium"] .toolbar-group,
+.app-container[data-env="web"][data-size="expanded"] .toolbar-group {
+  padding: 0.1rem 0.4rem;
+  margin-left: 0.25rem;
+}
+
+/* medium 档放不下全部动作：字号/查找/替换/格式化收进命令面板与快捷键，保留文件操作与执行 */
+.app-container[data-env="web"][data-size="medium"] .toolbar-group.is-secondary {
+  display: none;
+}
+
+/* 触屏：网页端把图标按钮补足到 M3 的 48dp 最小触控目标；鼠标环境保持桌面密度 */
+@media (pointer: coarse) {
+  .app-container[data-env="web"] m3e-icon-button:not(.tab-close-btn) {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  .app-container[data-env="web"] .editor-toolbar {
+    height: auto;
+    min-height: 48px;
+  }
+
+  .app-container[data-env="web"] :deep(.editor-tab-item) {
+    min-height: 40px;
+  }
+
+  .app-container[data-env="web"] :deep(.tab-close-btn) {
+    min-width: 28px;
+    min-height: 28px;
+  }
 }
 </style>

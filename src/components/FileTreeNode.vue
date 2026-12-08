@@ -1,20 +1,17 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { FSItem } from '../types';
-import { useI18n } from '../utils/i18n';
 import { vAutofocus, isOverlayCloseBlur, focusInlineInput } from '../utils/inlineEdit';
 
+// 单行渲染（虚拟列表的一行）：文件夹的展开/折叠状态由父级数据控制，
+// 子项不再由本组件递归渲染——父子行都由 FileTree 扁平化后逐行渲染。
 const props = defineProps<{
   item: FSItem;
   activeFileId: string | null;
   editingItemId?: string | null;
-  creatingParentId?: string | null;
-  creatingIsFolder?: boolean;
   dropTargetId?: string | null;
   draggingItemId?: string | null;
 }>();
-
-const { t } = useI18n();
 
 const emit = defineEmits<{
   (e: 'select-file', file: FSItem): void;
@@ -22,7 +19,6 @@ const emit = defineEmits<{
   (e: 'start-create-file', parentFolderId: string): void;
   (e: 'start-create-folder', parentFolderId: string): void;
   (e: 'start-rename', item: FSItem): void;
-  (e: 'confirm-create', parentFolderId: string | null, name: string, isFolder: boolean): void;
   (e: 'confirm-rename', item: FSItem, newName: string): void;
   (e: 'cancel-inline'): void;
   (e: 'delete-item', item: FSItem): void;
@@ -30,7 +26,6 @@ const emit = defineEmits<{
 }>();
 
 const editingName = ref(props.item.name);
-const newChildName = ref('');
 
 watch(() => props.item.name, (val) => {
   editingName.value = val;
@@ -67,13 +62,15 @@ const handleClick = () => {
   }
 };
 
-// 展开状态由父级数据控制；组件内部先切换了 open，事件回来时只有和 prop 不一致才同步，
-// 避免父级程序化展开（搜索/定位/新建）时被当成一次用户点击再翻回去。
+// 展开状态由父级数据控制：组件内部先切了 open，事件回来时只有和 prop 不一致才同步，
+// 避免父级程序化展开（搜索/定位/新建）被当成一次用户点击再翻回去。
 const onFolderOpening = () => {
+  if (props.editingItemId === props.item.id) return;
   if (props.item.isOpen !== true) emit('toggle-folder', props.item);
 };
 
 const onFolderClosing = () => {
+  if (props.editingItemId === props.item.id) return;
   if (props.item.isOpen !== false) emit('toggle-folder', props.item);
 };
 
@@ -97,43 +94,24 @@ const onRenameBlur = (e: FocusEvent) => {
   saveRename();
 };
 
-const saveCreateChild = () => {
-  const name = newChildName.value.trim();
-  if (name) {
-    emit('confirm-create', props.item.id, name, !!props.creatingIsFolder);
-    newChildName.value = '';
-  } else {
-    emit('cancel-inline');
-  }
-};
-
-const onCreateChildBlur = (e: FocusEvent) => {
-  const el = e.target as HTMLElement;
-  if (isOverlayCloseBlur(el)) {
-    focusInlineInput(el);
-    return;
-  }
-  saveCreateChild();
-};
-
 const cancelInline = () => {
   editingName.value = props.item.name;
-  newChildName.value = '';
   emit('cancel-inline');
 };
 </script>
 
 <template>
-  <!-- Folder：可展开列表项，子项放在 items 槽里 -->
+  <!-- Folder：可展开列表项；子项由 FileTree 扁平渲染，这里不递归 -->
   <m3e-expandable-list-item
     v-if="item.isFolder"
     class="tree-item tree-folder-item"
     :class="{ 'is-drop-target': dropTargetId === item.id, 'is-fs-dragging': draggingItemId === item.id }"
     :data-fs-item-id="item.id"
     :open="item.isOpen"
+    tabindex="0"
     @opening="onFolderOpening"
     @closing="onFolderClosing"
-    @contextmenu.prevent.stop="e => emit('contextmenu-item', e, item)"
+    @contextmenu.prevent.stop="(e: MouseEvent) => emit('contextmenu-item', e, item)"
   >
     <span slot="leading" class="material-symbols-rounded-fill node-leading-icon">{{ item.isOpen ? 'folder_open' : 'folder' }}</span>
 
@@ -151,50 +129,6 @@ const cancelInline = () => {
       @keydown.stop
     />
     <span v-else class="node-name" :title="item.path">{{ item.name }}</span>
-
-    <!-- Recursive Children for Folders -->
-    <div slot="items" class="tree-children">
-      <!-- Inline Create Row inside this folder -->
-      <m3e-list-item v-if="creatingParentId === item.id" class="tree-inline-create">
-        <span slot="leading" class="material-symbols-rounded"
-          :style="{ color: creatingIsFolder ? 'var(--accent-amber-text)' : 'var(--text-secondary)' }">{{ creatingIsFolder ? 'folder' : 'code_blocks' }}</span>
-        <input
-          v-autofocus
-          v-model="newChildName"
-          type="text"
-          class="node-inline-input"
-          :placeholder="creatingIsFolder ? t('folderNamePlaceholder') : t('fileNamePlaceholder')"
-          @keyup.enter="saveCreateChild"
-          @keyup.esc="cancelInline"
-          @blur="onCreateChildBlur"
-          @click.stop
-          @mousedown.stop
-          @keydown.stop
-        />
-      </m3e-list-item>
-
-      <FileTreeNode
-        v-for="child in item.children"
-        :key="child.id"
-        :item="child"
-        :active-file-id="activeFileId"
-        :editing-item-id="editingItemId"
-        :creating-parent-id="creatingParentId"
-        :creating-is-folder="creatingIsFolder"
-        :drop-target-id="dropTargetId"
-        :dragging-item-id="draggingItemId"
-        @select-file="f => emit('select-file', f)"
-        @toggle-folder="f => emit('toggle-folder', f)"
-        @start-create-file="p => emit('start-create-file', p)"
-        @start-create-folder="p => emit('start-create-folder', p)"
-        @start-rename="f => emit('start-rename', f)"
-        @confirm-create="(p, n, isF) => emit('confirm-create', p, n, isF)"
-        @confirm-rename="(f, n) => emit('confirm-rename', f, n)"
-        @cancel-inline="emit('cancel-inline')"
-        @delete-item="f => emit('delete-item', f)"
-        @contextmenu-item="(e, f) => emit('contextmenu-item', e, f)"
-      />
-    </div>
   </m3e-expandable-list-item>
 
   <!-- File：动作列表项 -->
@@ -203,8 +137,9 @@ const cancelInline = () => {
     class="tree-item tree-file-item"
     :class="{ 'is-active': activeFileId === item.id, 'is-fs-dragging': draggingItemId === item.id }"
     :data-fs-item-id="item.id"
+    tabindex="0"
     @click="handleClick"
-    @contextmenu.prevent.stop="e => emit('contextmenu-item', e, item)"
+    @contextmenu.prevent.stop="(e: MouseEvent) => emit('contextmenu-item', e, item)"
   >
     <span slot="leading" class="node-leading-icon"
       :class="activeFileId === item.id ? 'material-symbols-rounded-fill' : 'material-symbols-rounded'">{{ getFileIcon(item.name, false) }}</span>
@@ -255,13 +190,6 @@ const cancelInline = () => {
   --m3e-list-item-font-weight: 600;
 }
 
-.tree-children {
-  display: flex;
-  flex-direction: column;
-  /* 每层缩进 24px，与 18px 图标尺寸拉开明显层级差 */
-  padding-left: 24px;
-}
-
 .node-name {
   flex: 1 1 auto;
   width: 100%;
@@ -274,6 +202,8 @@ const cancelInline = () => {
 .tree-item {
   min-width: 0;
   overflow: hidden;
+  display: block;
+  height: 32px;
 }
 
 .tree-item.is-fs-dragging {
@@ -309,14 +239,6 @@ const cancelInline = () => {
   border: 2px solid var(--primary);
   padding: 0 7px;
   background-color: var(--surface-color);
-}
-
-.tree-inline-create {
-  --m3e-list-item-leading-color: var(--text-secondary);
-}
-
-.tree-inline-create [slot="leading"] {
-  font-size: 18px;
 }
 
 .tree-item [slot="leading"].material-symbols-rounded,

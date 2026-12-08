@@ -108,7 +108,7 @@ watch(() => ctx.layout, () => nextTick(updateSplitHints), { deep: true });
       :focused="isActive" @focusin="activate"
       :show-split="isLatestGroup"
       :split-horizontal="splitHints.horizontal" :split-vertical="splitHints.vertical"
-      :config="ctx.config" :workspace-files="ctx.workspaceItems" :code-theme="ctx.codeTheme"
+      :config="ctx.config" :workspace-files="ctx.workspaceItems" :workspace-root="ctx.workspaceRoot" :code-theme="ctx.codeTheme"
       :initial-cursors="ctx.sessionCursors"
       :command="ctx.editorCommand" :command-active="ctx.activeGroupId === group.id"
       @select-tab="(tabId: string) => ctx.actions.selectTab(group.id, tabId)"

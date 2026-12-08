@@ -69,7 +69,6 @@ const logLine = (type: ConsoleOutput['type'], text: string) => {
 const {
   input: inputLine,
   prompt,
-  submit,
   handleEnter,
   handleKeyDown,
   handleInput,
@@ -240,7 +239,7 @@ onUnmounted(() => {
           <div v-else class="log-line" :class="semanticClassOf(line.out)">
             <pre v-if="!isImage(line.out) || !canShowImages" class="log-text">{{ displayTextOf(line) }}</pre>
             <img v-else class="terminal-img" :src="line.out.image" alt="matplotlib chart" :title="t('chartPreviewOpen')"
-              @click="previewImage = line.out.image" />
+              @click="previewImage = line.out.image ?? null" />
           </div>
         </template>
 

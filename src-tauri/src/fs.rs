@@ -1,10 +1,14 @@
 // 本地真实文件系统命令：让 Python You 可以直接读写磁盘上的工作区
+use std::collections::VecDeque;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
+
+use crate::workspace::{self, WorkspaceEntry, MAX_INDEX_ENTRIES, PLUGIN_SKIP_DIRS, SKIP_DIRS};
 
 // 当前工作区根目录（前端打开文件夹/加载默认工作区时经 set_workspace_root 设置）。
 // 所有 fs_* 命令必须校验目标路径位于该根目录之内，防止路径穿越/符号链接逃逸
@@ -49,6 +53,9 @@ pub(crate) fn validate_cwd(cwd: &Path) -> Result<(), String> {
 #[tauri::command]
 pub fn set_workspace_root(path: String) {
     *workspace_root().lock().unwrap() = Some(PathBuf::from(&path));
+    // 换工作区：停掉旧监听并清空索引，等前端重新 workspace_watch_start
+    workspace::stop_watch();
+    workspace::reset_index();
 }
 
 // 应用级根目录：优先 exe 同级（便携布局），不可写时回退应用数据目录。
@@ -152,11 +159,7 @@ pub struct ImportItem {
     is_folder: bool,
 }
 
-// 打开文件夹时跳过与学习无关的目录，避免拖慢树构建
-const SKIP_DIRS: &[&str] = &[
-    ".git", "node_modules", "__pycache__", ".venv", "venv", "env", ".env",
-    ".idea", ".vscode", ".pnpm-store", "dist", "target", "build",
-];
+// 打开文件夹时跳过与学习无关的目录，避免拖慢树构建（列表在 workspace 模块，索引与树共用同一份）
 
 // 只读取当前目录的“一层”（懒加载）：文件夹的 children 返回 None，
 // 由前端在展开文件夹时再按需调用本命令读取子目录，避免启动时全量递归拖慢初始化。
@@ -228,18 +231,196 @@ pub fn fs_list_plugin_folders(path: String) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+// 单次 IPC 搬运的文本上限：超过它就不再整段读，只给只读的前缀（编辑器另有分块续读）
+const MAX_INLINE_READ: u64 = 2 * 1024 * 1024;
+// 大文件首屏读取量 / 续读块大小
+const LARGE_FILE_HEAD: u64 = 1024 * 1024;
+const LARGE_FILE_CHUNK: u64 = 1024 * 1024;
+// 读缓存预算：按 path+mtime+size 校验，命中就不再读盘（预取与重复打开都靠它）
+const READ_CACHE_BUDGET: usize = 24 * 1024 * 1024;
+
+#[derive(Clone)]
+struct CachedRead {
+    content: Arc<String>,
+    size: u64,
+    mtime: f64,
+    truncated: bool,
+}
+
+#[derive(Default)]
+struct ReadCache {
+    // VecDeque 当 LRU：命中就移到队尾，淘汰从队首取
+    entries: VecDeque<(PathBuf, CachedRead)>,
+    bytes: usize,
+}
+
+impl ReadCache {
+    fn get(&mut self, path: &Path, size: u64, mtime: f64) -> Option<CachedRead> {
+        let index = self.entries.iter().position(|(p, c)| p == path && c.size == size && c.mtime == mtime)?;
+        let entry = self.entries.remove(index)?;
+        let hit = entry.1.clone();
+        self.entries.push_back(entry);
+        Some(hit)
+    }
+
+    fn put(&mut self, path: PathBuf, item: CachedRead) {
+        if let Some(index) = self.entries.iter().position(|(p, _)| *p == path) {
+            let (_, old) = self.entries.remove(index).unwrap();
+            self.bytes = self.bytes.saturating_sub(old.content.len());
+        }
+        self.bytes += item.content.len();
+        self.entries.push_back((path, item));
+        while self.bytes > READ_CACHE_BUDGET && self.entries.len() > 1 {
+            if let Some((_, old)) = self.entries.pop_front() {
+                self.bytes = self.bytes.saturating_sub(old.content.len());
+            }
+        }
+    }
+
+    // 写盘/删除/重命名后按路径（含子路径）失效，避免读到旧内容
+    fn invalidate(&mut self, path: &Path) {
+        let mut freed = 0usize;
+        self.entries.retain(|(p, c)| {
+            let hit = p == path || p.starts_with(path);
+            if hit {
+                freed += c.content.len();
+            }
+            !hit
+        });
+        self.bytes = self.bytes.saturating_sub(freed);
+    }
+}
+
+static READ_CACHE: OnceLock<Mutex<ReadCache>> = OnceLock::new();
+
+fn read_cache() -> &'static Mutex<ReadCache> {
+    READ_CACHE.get_or_init(|| Mutex::new(ReadCache::default()))
+}
+
+fn invalidate_read_cache(path: &Path) {
+    read_cache().lock().unwrap().invalidate(path);
+}
+
+fn file_mtime(meta: &fs::Metadata) -> f64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as f64)
+        .unwrap_or(0.0)
+}
+
+// 按字节读一段并按 UTF-8 边界截断：截断处不产生替换字符，续读从合法边界继续
+fn read_bytes_at(path: &Path, offset: u64, length: u64) -> Result<(String, u64), String> {
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let total = file.metadata().map_err(|e| e.to_string())?.len();
+    if offset >= total {
+        return Ok((String::new(), total));
+    }
+    file.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+    let want = length.min(total - offset) as usize;
+    let mut buf = vec![0u8; want];
+    let mut filled = 0usize;
+    while filled < want {
+        let n = file.read(&mut buf[filled..]).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    buf.truncate(filled);
+    let valid = match std::str::from_utf8(&buf) {
+        Ok(_) => buf.len(),
+        Err(e) => e.valid_up_to(),
+    };
+    let next = offset + valid as u64;
+    let text = String::from_utf8(buf[..valid].to_vec()).unwrap_or_default();
+    Ok((text, next))
+}
+
+fn read_cached(path: &Path, allow_full: bool) -> Result<CachedRead, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    let size = meta.len();
+    let mtime = file_mtime(&meta);
+
+    // 全量读大文件不参与缓存：缓存里存的是「只读前缀」，混用会把截断内容当成全文返回
+    let bypass_cache = allow_full && size > MAX_INLINE_READ;
+    if !bypass_cache {
+        if let Some(hit) = read_cache().lock().unwrap().get(path, size, mtime) {
+            return Ok(hit);
+        }
+    }
+
+    // 超过 2MB：只读前缀，标记 truncated —— 整段塞进 JSON 会把 IPC 和编辑器一起拖死
+    let item = if size > MAX_INLINE_READ && !allow_full {
+        let (content, _) = read_bytes_at(path, 0, LARGE_FILE_HEAD)?;
+        CachedRead { content: Arc::new(content), size, mtime, truncated: true }
+    } else {
+        let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
+        CachedRead { content: Arc::new(content), size, mtime, truncated: false }
+    };
+
+    // 大文件（尤其全量读的）不进缓存，避免预算被单个文件吃掉
+    if !bypass_cache && item.content.len() <= READ_CACHE_BUDGET / 2 {
+        read_cache().lock().unwrap().put(path.to_path_buf(), item.clone());
+    }
+    Ok(item)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileReadResult {
+    content: String,
+    size: u64,
+    mtime: f64,
+    truncated: bool,
+    read_only: bool,
+}
+
 #[tauri::command]
 pub fn fs_read_file(path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
     ensure_within_root(&p)?;
-    fs::read_to_string(&p).map_err(|e| e.to_string())
+    // 插件清单等调用方要的是完整文本，这里允许全量读
+    read_cached(&p, true).map(|item| (*item.content).clone())
+}
+
+// 编辑器路径：带元信息，超大文件只给只读前缀（分块续读交给 fs_read_file_chunk）
+#[tauri::command]
+pub fn fs_read_file_ex(path: String) -> Result<FileReadResult, String> {
+    let p = PathBuf::from(&path);
+    ensure_within_root(&p)?;
+    let item = read_cached(&p, false)?;
+    Ok(FileReadResult {
+        content: (*item.content).clone(),
+        size: item.size,
+        mtime: item.mtime,
+        truncated: item.truncated,
+        read_only: item.truncated,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChunk {
+    content: String,
+    next_offset: u64,
+}
+
+#[tauri::command]
+pub fn fs_read_file_chunk(path: String, offset: u64) -> Result<FileChunk, String> {
+    let p = PathBuf::from(&path);
+    ensure_within_root(&p)?;
+    let (content, next_offset) = read_bytes_at(&p, offset, LARGE_FILE_CHUNK)?;
+    Ok(FileChunk { content, next_offset })
 }
 
 #[tauri::command]
 pub fn fs_write_file(path: String, content: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
     ensure_within_root(&p)?;
-    fs::write(&p, content).map_err(|e| e.to_string())
+    let result = fs::write(&p, content).map_err(|e| e.to_string());
+    invalidate_read_cache(&p);
+    result
 }
 
 // 文件最后修改时间（Unix 毫秒）：前端保存前比对，检测工作区文件是否被外部修改（NFR-5.4）
@@ -254,81 +435,20 @@ pub fn fs_stat_mtime(path: String) -> Result<f64, String> {
         .unwrap_or(0.0))
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceEntry {
-    path: String,
-    is_folder: bool,
-    mtime: f64,
-    size: u64,
-}
-
-// 整树清单条目上限：误把超大目录设为工作区时，避免每轮轮询搬运过大的清单
-const SCAN_LIMIT: usize = 5000;
-
-// 插件目录递归扫描时跳过与插件运行无关的重目录；不跳过 dist/build/target，
-// 因为插件本身或它的构建产物可能正好叫这些名字。
-const PLUGIN_SKIP_DIRS: &[&str] = &[
-    ".git", "node_modules", "__pycache__", ".venv", "venv", "env", ".env",
-    ".idea", ".vscode", ".pnpm-store",
-];
-
-// 广度优先扫描一棵目录树，把结果追加到 entries。
-// prefix 为空时路径以 / 开头（工作区），为 "@plugins" 时用于区分插件目录。
-fn scan_tree_into(
-    entries: &mut Vec<WorkspaceEntry>,
-    root: &Path,
-    prefix: &str,
-    skip_dirs: &[&str],
-    limit: usize,
-) {
-    use std::collections::VecDeque;
-
-    let start = entries.len();
-    let mut queue: VecDeque<(PathBuf, String)> = VecDeque::new();
-    queue.push_back((root.to_path_buf(), prefix.to_string()));
-    while let Some((dir, rel)) = queue.pop_front() {
-        if entries.len() - start >= limit {
-            break;
-        }
-        let rd = match fs::read_dir(&dir) {
-            Ok(rd) => rd,
-            Err(_) => continue,
-        };
-        for entry in rd.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if skip_dirs.contains(&name.as_str()) {
-                continue;
-            }
-            let file_type = match entry.file_type() {
-                Ok(ft) => ft,
-                Err(_) => continue,
-            };
-            let child_rel = format!("{rel}/{name}");
-            if file_type.is_dir() {
-                entries.push(WorkspaceEntry { path: child_rel.clone(), is_folder: true, mtime: 0.0, size: 0 });
-                queue.push_back((entry.path(), child_rel));
-            } else if file_type.is_file() {
-                let meta = entry.metadata().ok();
-                let mtime = meta
-                    .as_ref()
-                    .and_then(|m| m.modified().ok())
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_millis() as f64)
-                    .unwrap_or(0.0);
-                let size = meta.map(|m| m.len()).unwrap_or(0);
-                entries.push(WorkspaceEntry { path: child_rel, is_folder: false, mtime, size });
-            }
+// 工作区整树清单（相对路径 + mtime + 大小）。
+// 现在由常驻索引直接给出：不再每轮读盘重扫，也不再套 5000 条上限；
+// 索引未建立（冷启动早期 / 监听失败）时才回落到一次串行扫描。
+#[tauri::command]
+pub fn fs_scan_workspace(refresh: Option<bool>) -> Result<Vec<WorkspaceEntry>, String> {
+    // 手动刷新 / 重建基线必须重新读盘：索引可能已经过期（监听失效但没有报错）
+    if refresh == Some(true) {
+        if let Ok(entries) = workspace::rebuild_index() {
+            return Ok(entries);
         }
     }
-}
-
-// 工作区整树清单（相对路径 + mtime + 大小）：前端轮询与上一次清单比对，
-// 检测外部程序对工作区的增删改，并据此刷新文件树与已打开的文件。
-// 插件目录（与 WorkSpace 同级）也纳入清单，路径以 @plugins/ 前缀区分，
-// 这样文件树 watcher 仍能在插件文件变化时触发重扫。
-#[tauri::command]
-pub fn fs_scan_workspace() -> Result<Vec<WorkspaceEntry>, String> {
+    if workspace::index_ready() {
+        return Ok(workspace::index_snapshot());
+    }
     let root = {
         let guard = workspace_root().lock().unwrap();
         guard
@@ -340,12 +460,51 @@ pub fn fs_scan_workspace() -> Result<Vec<WorkspaceEntry>, String> {
     let mut entries = Vec::new();
     if let Some(plugin_root) = plugins {
         if plugin_root.is_dir() {
-            scan_tree_into(&mut entries, &plugin_root, "@plugins", PLUGIN_SKIP_DIRS, 2000);
+            entries.extend(workspace::scan_tree_serial(&plugin_root, "@plugins", PLUGIN_SKIP_DIRS, MAX_INDEX_ENTRIES));
         }
     }
-    scan_tree_into(&mut entries, &root, "", SKIP_DIRS, SCAN_LIMIT);
-    Ok(entries)
+    entries.extend(workspace::scan_tree_serial(&root, "", SKIP_DIRS, MAX_INDEX_ENTRIES));
+    Ok(entries
+        .into_iter()
+        .map(|(path, meta)| WorkspaceEntry { path, is_folder: meta.is_folder, mtime: meta.mtime, size: meta.size })
+        .collect())
 }
+
+// 退化路径用：只扫指定目录（相对路径，空串代表根），不碰整棵树。
+// notify 不可信时前端按「已展开目录 + 打开标签所在目录」每 30s 扫这些候选目录。
+#[tauri::command]
+pub fn fs_scan_dirs(dirs: Vec<String>) -> Result<Vec<WorkspaceEntry>, String> {
+    let root = {
+        let guard = workspace_root().lock().unwrap();
+        guard
+            .as_ref()
+            .ok_or_else(|| "工作区根目录未设置".to_string())?
+            .clone()
+    };
+    let mut out = Vec::new();
+    for dir in dirs {
+        let rel = if dir.is_empty() { "/".to_string() } else { dir };
+        let abs = if rel == "/" {
+            root.clone()
+        } else {
+            let trimmed = rel.trim_start_matches('/');
+            let target = root.join(trimmed);
+            if !target.starts_with(&root) {
+                continue;
+            }
+            target
+        };
+        if !abs.is_dir() {
+            continue;
+        }
+        let scanned = workspace::scan_tree_serial(&abs, rel.trim_end_matches('/'), SKIP_DIRS, 50_000);
+        for (path, meta) in scanned {
+            out.push(WorkspaceEntry { path, is_folder: meta.is_folder, mtime: meta.mtime, size: meta.size });
+        }
+    }
+    Ok(out)
+}
+
 
 #[tauri::command]
 pub fn fs_create_file(parent_path: String, name: String) -> Result<String, String> {
@@ -358,6 +517,7 @@ pub fn fs_create_file(parent_path: String, name: String) -> Result<String, Strin
     ensure_within_root(&dir)?;
     let path = dir.join(&name);
     fs::write(&path, format!("# {name}\n")).map_err(|e| e.to_string())?;
+    invalidate_read_cache(&path);
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -386,6 +546,8 @@ pub fn fs_rename(path: String, new_name: String) -> Result<String, String> {
         .unwrap_or_else(|| PathBuf::from(&new_name));
     ensure_within_root(&new_path)?;
     fs::rename(&old, &new_path).map_err(|e| e.to_string())?;
+    invalidate_read_cache(&old);
+    invalidate_read_cache(&new_path);
     Ok(new_path.to_string_lossy().to_string())
 }
 
@@ -417,6 +579,8 @@ pub fn fs_move(path: String, target_dir: String) -> Result<String, String> {
         }
     }
     fs::rename(&src, &dst).map_err(|e| e.to_string())?;
+    invalidate_read_cache(&src);
+    invalidate_read_cache(&dst);
     Ok(dst.to_string_lossy().to_string())
 }
 
@@ -424,11 +588,13 @@ pub fn fs_move(path: String, target_dir: String) -> Result<String, String> {
 pub fn fs_delete(path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
     ensure_within_root(&p)?;
-    if p.is_dir() {
+    let result = if p.is_dir() {
         fs::remove_dir_all(&p).map_err(|e| e.to_string())
     } else {
         fs::remove_file(&p).map_err(|e| e.to_string())
-    }
+    };
+    invalidate_read_cache(&p);
+    result
 }
 
 // 首次启动时由本命令创建空的 WorkSpace/ 工作区文件夹（不写入任何示例文件）。

@@ -24,6 +24,8 @@ const emit = defineEmits<{
   (e: 'refresh-workspace'): void;
   (e: 'contextmenu-filetree', event: MouseEvent, item: FSItem | null): void;
   (e: 'show-toast', msg: string): void;
+  /** hover / 键盘焦点停留：交给上层预读文件内容（120ms 防抖在 filePrefetch 里） */
+  (e: 'prefetch-file', file: FSItem): void;
 }>();
 
 const { t } = useI18n();
@@ -31,6 +33,10 @@ const searchQuery = ref('');
 const listRef = ref<HTMLElement | null>(null);
 
 useScrollbarWidthVar(listRef, '--tree-scrollbar-width');
+
+// 行高与 m3e 列表项的单行高保持一致：虚拟列表靠它算偏移，不能随内容变
+const ROW_HEIGHT = 32;
+const OVERSCAN = 12;
 
 // ---- 文件树拖拽移动：把文件/文件夹拖到目标文件夹（或根目录） ----
 type FsPress = { itemId: string; startX: number; startY: number; dragging: boolean; threshold: number };
@@ -212,6 +218,12 @@ const onListClickCapture = (e: MouseEvent) => {
   suppressClick.value = false;
 };
 
+// hover / 键盘焦点停留：交给上层预读（同一行只发一次，换行由上层重新计时）
+const prefetchFor = (item: FSItem) => {
+  if (item.isFolder) return;
+  emit('prefetch-file', item);
+};
+
 // 原生本地工作区时，标题显示根目录名
 const rootName = computed(() => {
   if (!props.workspaceRoot) return null;
@@ -222,7 +234,7 @@ const rootName = computed(() => {
 // Inline creation and rename state
 const creatingState = ref<{ parentId: string | null; isFolder: boolean } | null>(null);
 const editingItemId = ref<string | null>(null);
-const rootNewName = ref('');
+const newChildName = ref('');
 
 const ensureFolderOpen = (folderId: string) => {
   const findAndOpen = (items: FSItem[]): boolean => {
@@ -243,7 +255,7 @@ const ensureFolderOpen = (folderId: string) => {
 const startCreateFile = (parentId: string | null = null) => {
   editingItemId.value = null;
   creatingState.value = { parentId, isFolder: false };
-  rootNewName.value = '';
+  newChildName.value = '';
   if (parentId) {
     ensureFolderOpen(parentId);
   }
@@ -252,7 +264,7 @@ const startCreateFile = (parentId: string | null = null) => {
 const startCreateFolder = (parentId: string | null = null) => {
   editingItemId.value = null;
   creatingState.value = { parentId, isFolder: true };
-  rootNewName.value = '';
+  newChildName.value = '';
   if (parentId) {
     ensureFolderOpen(parentId);
   }
@@ -301,19 +313,19 @@ const handleConfirmCreate = (parentId: string | null, name: string, isFolder: bo
   cancelInline();
 };
 
-const handleConfirmCreateRoot = () => {
-  if (!creatingState.value) return;
-  handleConfirmCreate(creatingState.value.parentId, rootNewName.value, creatingState.value.isFolder);
-};
-
 // 失焦提交前先排除「浮层关闭抢焦」（右键菜单里点新建时会先被抢一次焦点，见 utils/inlineEdit.ts）
-const onRootCreateBlur = (e: FocusEvent) => {
+const onCreateBlur = (e: FocusEvent) => {
   const el = e.target as HTMLElement;
   if (isOverlayCloseBlur(el)) {
     focusInlineInput(el);
     return;
   }
-  handleConfirmCreateRoot();
+  if (creatingState.value) handleConfirmCreate(creatingState.value.parentId, newChildName.value, creatingState.value.isFolder);
+};
+
+const cancelCreate = () => {
+  newChildName.value = '';
+  cancelInline();
 };
 
 const handleConfirmRename = (item: FSItem, newName: string) => {
@@ -338,7 +350,7 @@ const handleConfirmRename = (item: FSItem, newName: string) => {
 const cancelInline = () => {
   creatingState.value = null;
   editingItemId.value = null;
-  rootNewName.value = '';
+  newChildName.value = '';
 };
 
 // 内联新建行在输入框没拿到焦点时不会触发 blur，点击别处会一直留着；这里兜底关闭。
@@ -362,10 +374,13 @@ const onDocumentPointerDown = (e: PointerEvent) => {
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true);
   window.addEventListener('keydown', onDragKeyDown);
+  measureViewport();
+  window.addEventListener('resize', measureViewport);
 });
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown, true);
   window.removeEventListener('keydown', onDragKeyDown);
+  window.removeEventListener('resize', measureViewport);
   resetFsDrag();
   if (suppressClickTimer) clearTimeout(suppressClickTimer);
   document.body.classList.remove('is-fs-dragging');
@@ -395,6 +410,84 @@ const filteredItems = computed(() => {
 
   return filterNodes(props.workspaceItems);
 });
+
+// ---- 虚拟列表：只渲染视口内的行 ----
+// 展开状态在数据上（item.isOpen），扁平化只是「把当前可见的行排成一列」，
+// 20k 文件的树展开后也不会产生 20k 个 DOM 节点。
+type TreeRow =
+  | { kind: 'item'; key: string; item: FSItem; depth: number }
+  | { kind: 'create'; key: string; parentId: string | null; depth: number; isFolder: boolean };
+
+const flatRows = computed<TreeRow[]>(() => {
+  const rows: TreeRow[] = [];
+  if (creatingState.value && creatingState.value.parentId === null) {
+    rows.push({
+      kind: 'create',
+      key: 'create:root',
+      parentId: null,
+      depth: 0,
+      isFolder: creatingState.value.isFolder,
+    });
+  }
+  const walk = (items: FSItem[], depth: number) => {
+    for (const item of items) {
+      rows.push({ kind: 'item', key: item.id, item, depth });
+      if (creatingState.value && creatingState.value.parentId === item.id) {
+        rows.push({
+          kind: 'create',
+          key: `create:${item.id}`,
+          parentId: item.id,
+          depth: depth + 1,
+          isFolder: creatingState.value.isFolder,
+        });
+      }
+      if (item.isFolder && item.isOpen && item.children) walk(item.children, depth + 1);
+    }
+  };
+  walk(filteredItems.value, 0);
+  return rows;
+});
+
+const scrollTop = ref(0);
+const viewportHeight = ref(0);
+let scrollFrame = 0;
+
+function measureViewport() {
+  viewportHeight.value = listRef.value?.clientHeight || 0;
+}
+
+const onListScroll = () => {
+  const el = listRef.value;
+  if (!el) return;
+  // 滚动里只更新一个数字，DOM 由 Vue 在下一帧差量更新，避免每帧同步重排
+  if (scrollFrame) return;
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0;
+    scrollTop.value = el.scrollTop;
+    if (viewportHeight.value !== el.clientHeight) viewportHeight.value = el.clientHeight;
+  });
+};
+
+const visibleRange = computed(() => {
+  const total = flatRows.value.length;
+  const first = Math.floor(Math.max(0, scrollTop.value) / ROW_HEIGHT);
+  const visible = Math.ceil(Math.max(0, viewportHeight.value) / ROW_HEIGHT) + 1;
+  const start = Math.max(0, first - OVERSCAN);
+  const end = Math.min(total, first + visible + OVERSCAN);
+  return { start, end, topPad: start * ROW_HEIGHT, bottomPad: Math.max(0, (total - end) * ROW_HEIGHT) };
+});
+
+const visibleRows = computed(() => flatRows.value.slice(visibleRange.value.start, visibleRange.value.end));
+
+// 树被整体替换（重新加载工作区）时把滚动位置归零，避免停在越界的偏移上
+const onListScrollReset = () => {
+  if (listRef.value) listRef.value.scrollTop = 0;
+  scrollTop.value = 0;
+};
+onBeforeUnmount(() => {
+  if (scrollFrame) cancelAnimationFrame(scrollFrame);
+  onListScrollReset();
+});
 </script>
 
 <template>
@@ -418,40 +511,48 @@ const filteredItems = computed(() => {
         </m3e-search-bar>
       </div>
 
-      <!-- File Tree Node List -->
+      <!-- File Tree Node List（虚拟列表：spacer + 视口内的行） -->
       <div ref="listRef" class="tree-node-list" :class="{ 'is-drop-root': fsDrag.overRoot }"
+        @scroll.passive="onListScroll"
         @pointerdown="onListPointerDown" @click.capture="onListClickCapture"
         @contextmenu.prevent="(e: MouseEvent) => emit('contextmenu-filetree', e, null)">
+        <div v-if="visibleRange.topPad > 0" class="tree-spacer" :style="{ height: `${visibleRange.topPad}px` }"
+          aria-hidden="true"></div>
         <m3e-action-list class="tree-action-list">
-          <!-- Inline Create Row at Root Level -->
-          <m3e-list-item v-if="creatingState && creatingState.parentId === null" class="tree-inline-create">
-            <span slot="leading" class="material-symbols-rounded-fill"
-              :style="{ color: creatingState.isFolder ? 'var(--accent-amber-text)' : 'var(--text-secondary)' }">{{ creatingState.isFolder ? 'folder' : 'code_blocks' }}</span>
-            <input v-autofocus v-model="rootNewName" type="text" class="node-inline-input"
-              :placeholder="creatingState.isFolder ? t('folderNamePlaceholder') : t('fileNamePlaceholder')"
-              @keyup.enter="handleConfirmCreateRoot" @keyup.esc="cancelInline" @blur="onRootCreateBlur"
-              @click.stop @mousedown.stop @keydown.stop />
-          </m3e-list-item>
+          <div v-for="row in visibleRows" :key="row.key" class="tree-row"
+            :style="{ paddingLeft: `${row.depth * 24}px` }"
+            @mouseenter="row.kind === 'item' && prefetchFor(row.item)"
+            @focusin="row.kind === 'item' && prefetchFor(row.item)">
+            <!-- Inline Create Row -->
+            <m3e-list-item v-if="row.kind === 'create'" class="tree-inline-create">
+              <span slot="leading" class="material-symbols-rounded-fill"
+                :style="{ color: row.isFolder ? 'var(--accent-amber-text)' : 'var(--text-secondary)' }">{{ row.isFolder ? 'folder' : 'code_blocks' }}</span>
+              <input v-autofocus v-model="newChildName" type="text" class="node-inline-input"
+                :placeholder="row.isFolder ? t('folderNamePlaceholder') : t('fileNamePlaceholder')"
+                @keyup.enter="handleConfirmCreate(row.parentId, newChildName, row.isFolder)"
+                @keyup.esc="cancelCreate" @blur="onCreateBlur"
+                @click.stop @mousedown.stop @keydown.stop />
+            </m3e-list-item>
 
-          <div v-if="filteredItems.length === 0 && (!creatingState || creatingState.parentId !== null)"
-            class="empty-tree-state">
+            <FileTreeNode v-else :item="row.item" :active-file-id="activeFileId"
+              :editing-item-id="editingItemId"
+              :drop-target-id="dropTargetId"
+              :dragging-item-id="fsDrag.active ? fsDrag.item?.id || null : null"
+              @select-file="f => emit('select-file', f)" @toggle-folder="f => emit('toggle-folder', f)"
+              @start-create-file="p => startCreateFile(p)" @start-create-folder="p => startCreateFolder(p)"
+              @start-rename="f => startRename(f)" @confirm-rename="(f, n) => handleConfirmRename(f, n)"
+              @cancel-inline="cancelInline"
+              @delete-item="f => emit('delete-item', f)"
+              @contextmenu-item="(e, f) => emit('contextmenu-filetree', e, f)" />
+          </div>
+
+          <div v-if="flatRows.length === 0" class="empty-tree-state">
             <span class="material-symbols-rounded empty-icon">folder_off</span>
             <p>{{ t('noMatchingFiles') }}</p>
           </div>
-
-          <FileTreeNode v-for="item in filteredItems" :key="item.id" :item="item" :active-file-id="activeFileId"
-            :editing-item-id="editingItemId"
-            :creating-parent-id="creatingState ? creatingState.parentId : null"
-            :creating-is-folder="creatingState ? creatingState.isFolder : false"
-            :drop-target-id="dropTargetId"
-            :dragging-item-id="fsDrag.active ? fsDrag.item?.id || null : null"
-            @select-file="f => emit('select-file', f)" @toggle-folder="f => emit('toggle-folder', f)"
-            @start-create-file="p => startCreateFile(p)" @start-create-folder="p => startCreateFolder(p)"
-            @start-rename="f => startRename(f)" @confirm-create="(p, n, isF) => handleConfirmCreate(p, n, isF)"
-            @confirm-rename="(f, n) => handleConfirmRename(f, n)" @cancel-inline="cancelInline"
-            @delete-item="f => emit('delete-item', f)"
-            @contextmenu-item="(e, f) => emit('contextmenu-filetree', e, f)" />
         </m3e-action-list>
+        <div v-if="visibleRange.bottomPad > 0" class="tree-spacer" :style="{ height: `${visibleRange.bottomPad}px` }"
+          aria-hidden="true"></div>
 
         <div v-if="dropLine" class="tree-drop-line" aria-hidden="true"
           :style="{ left: `${dropLine.left}px`, top: `${dropLine.top}px`, width: `${dropLine.width}px` }"></div>
@@ -515,6 +616,22 @@ const filteredItems = computed(() => {
   scrollbar-color: color-mix(in srgb, var(--outline) 40%, transparent) transparent;
   padding: 4px 12px;
   padding-right: max(0px, calc(12px - var(--tree-scrollbar-width, 0px)));
+}
+
+/* 虚拟列表上下留白：高度就是未渲染行占的位，保证滚动条比例与真实内容一致 */
+.tree-spacer {
+  flex: none;
+  pointer-events: none;
+}
+
+/* 每行固定 32px：虚拟列表的偏移计算依赖它，行内不要加会改变高度的内容 */
+.tree-row {
+  height: 32px;
+  display: block;
+}
+
+.tree-row > * {
+  height: 32px;
 }
 
 /* 拖拽落点指示线：左端缩进到目标文件夹的子级，和 tab 区的插入线同风格 */

@@ -4,6 +4,9 @@ version = "0.4.11"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
+# 加 [[bin]] wsbench 之后包里有多个 bin，cargo run 必须知道默认跑哪个；
+# 不写这一行 `tauri dev` 会报 "could not determine which binary to run"（桌面端起不来）
+default-run = "python-you"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -13,6 +16,15 @@ edition = "2021"
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "python_you_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+# 扫盘基准程序：只在 --features bench 时编译，不参与 tauri build / cargo test
+[[bin]]
+name = "wsbench"
+path = "src/bin/wsbench.rs"
+required-features = ["bench"]
+
+[features]
+bench = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -31,4 +43,6 @@ hex = "0.4"
 regex = "1"
 # 只用来把 release 的 RFC3339 发布时间转成 epoch 秒
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+notify = "9.0.0"
+rayon = "1.12.0"
 
