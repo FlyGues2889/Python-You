@@ -83,13 +83,14 @@ export class PyodideBackend implements ExecutionBackend {
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => this.handleWorkerMessage(event.data);
     worker.onerror = (event) => {
       const text = event.message || t('pyodideCdnUnavailable');
-      if (this.currentOp) {
-        emitError(this.currentOp.onOutput, text);
-        this.currentOp.resolve({ success: false });
-        this.currentOp = null;
+      const op = this.currentOp;
+      this.currentOp = null;
+      if (op) {
+        emitError(op.onOutput, text);
+        op.resolve({ success: false });
       }
-      this.lastInitError = text;
-      this.terminateWorker();
+      // 初始化阶段出错也要结束 init Promise，否则调用方会一直等下去
+      this.failInit(text);
     };
     this.worker = worker;
     return worker;
@@ -169,6 +170,11 @@ export class PyodideBackend implements ExecutionBackend {
         resolve({ success: false });
         return;
       }
+      // 单槽：已有操作在飞时不覆盖（否则前一个 Promise 永远不 resolve）
+      if (this.currentOp) {
+        resolve({ success: false });
+        return;
+      }
       this.currentOp = { onOutput, resolve };
       this.worker.postMessage(message);
     });
@@ -215,6 +221,8 @@ export class PyodideBackend implements ExecutionBackend {
   /** 语法检查：交给 Worker 里的 Pyodide 编译，超时或未就绪时返回空列表 */
   check(code: string): Promise<CodeDiagnostic[]> {
     if (!this.workerReady || !this.worker) return Promise.resolve([]);
+    // 运行/安装占用 Worker 时不做语法检查，避免 check-result 与运行消息交错
+    if (this.currentOp) return Promise.resolve([]);
     const worker = this.worker;
     return new Promise<CodeDiagnostic[]>((resolve) => {
       const timer = setTimeout(() => {
@@ -288,6 +296,10 @@ export class PyodideBackend implements ExecutionBackend {
     onOutput?: (out: ConsoleOutput) => void,
     _onProgress?: (progress: number | null) => void
   ): Promise<boolean> {
+    if (this.currentOp) {
+      onOutput?.({ id: uid(), type: 'system', text: t('pkgInstallBusy'), timestamp: now() });
+      return false;
+    }
     // 安装消息由 Worker 内的引擎产出（下载进度不可量化，指示器保持不确定态）
     const result = await this.runInWorker(
       { type: 'install', pkg: pkgName } as WorkerRequest,
@@ -312,6 +324,17 @@ export class PyodideBackend implements ExecutionBackend {
   }
 
   async stop(): Promise<void> {
+    // 初始化进行中：终止 Worker 并结束 init Promise（否则调用方会一直等到超时）
+    if (this.initResolve) {
+      const resolve = this.initResolve;
+      this.initResolve = null;
+      this.clearInitTimer();
+      this.workerLoading = false;
+      this.lastInitError = t('pyodideStopped');
+      this.terminateWorker();
+      resolve(false);
+      return;
+    }
     if (this.worker && this.currentOp) {
       const op = this.currentOp;
       this.currentOp = null;

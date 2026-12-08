@@ -56,13 +56,40 @@ export class ExecutionOrchestrator {
   }
 
   /**
-   * 选引擎（注册表查询，一处收敛）：本机可用 > Pyodide 就绪 > 演示。
-   * 只做选择、无副作用（不触发 Pyodide 初始化）；运行路径如需初始化自行先调 initPyodide。
+   * 选引擎（注册表查询，一处收敛）：本机可用 > Pyodide 就绪 > 无（返回 null）。
+   * 只做选择、无副作用（不触发 Pyodide 初始化）；运行路径如需初始化先调 resolveBackend。
+   * 演示引擎只接受显式开启（forceDemo），绝不作为自动回退。
    */
-  async pick(forceDemo = false): Promise<ExecutionBackend> {
-    if (!forceDemo && (await this.native.available())) return this.native;
-    if (!forceDemo && this.pyodide.ready) return this.pyodide;
-    return this.demo;
+  async pick(forceDemo = false): Promise<ExecutionBackend | null> {
+    if (forceDemo) return this.demo;
+    if (await this.native.available()) return this.native;
+    if (this.pyodide.ready) return this.pyodide;
+    return null;
+  }
+
+  /**
+   * 解析本次执行真正要用的引擎：显式演示 > 本机 > Pyodide（未就绪时先初始化）。
+   * 都不可用时返回 null，由调用方如实报告，不再落到演示引擎。
+   */
+  private async resolveBackend(
+    forceDemo: boolean,
+    onOutput?: (out: ConsoleOutput) => void
+  ): Promise<ExecutionBackend | null> {
+    if (forceDemo) return this.demo;
+    const ready = await this.pick(false);
+    if (ready) return ready;
+    if (this.pyodide.loading) await this.waitForPyodide();
+    else await this.initPyodide(onOutput);
+    return this.pick(false);
+  }
+
+  // 引擎不可用时的统一出口：说明原因与出路，不静默降级
+  private reportUnavailable(onOutput: ((out: ConsoleOutput) => void) | undefined, message: string): void {
+    if (!onOutput) return;
+    const detail = this.pyodide.lastError
+      ? tf('engineUnavailableDetail', { err: this.pyodide.lastError })
+      : '';
+    onOutput({ id: uid(), type: 'error', text: message + detail, timestamp: now() });
   }
 
   // ---- 运行会话 ----
@@ -131,11 +158,11 @@ export class ExecutionOrchestrator {
       // 运行前依赖检查：代码引用的第三方包缺失时（经用户确认）先自动安装，再执行
       if (!forceDemoMode) await this.ensureImports(code, workspaceFiles, onOutput);
 
-      // 渐进增强：本机 Python 可用则真实子进程；否则尝试初始化 Pyodide（失败退回演示）
-      let backend = await this.pick(forceDemoMode);
-      if (!forceDemoMode && backend.id === 'demo') {
-        if (!this.pyodide.ready && !this.pyodide.loading) await this.initPyodide(onOutput);
-        backend = await this.pick(false);
+      // 本机 Python > Pyodide（按需初始化）；都不可用时如实报错，不退回演示引擎
+      const backend = await this.resolveBackend(forceDemoMode, onOutput);
+      if (!backend) {
+        this.reportUnavailable(onOutput, t('engineUnavailable'));
+        return { success: false, durationMs: 0, failureKind: 'engineUnavailable' };
       }
       this.capabilities.value = backend.capabilities;
       const result = await backend.runScript(code, workspaceFiles, onOutput);
@@ -173,10 +200,10 @@ export class ExecutionOrchestrator {
     }
     this.isRunning.value = true;
     try {
-      let backend = await this.pick(forceDemoMode);
-      if (!forceDemoMode && backend.id === 'demo') {
-        if (!this.pyodide.ready && !this.pyodide.loading) await this.initPyodide(onOutput);
-        backend = await this.pick(false);
+      const backend = await this.resolveBackend(forceDemoMode, onOutput);
+      if (!backend) {
+        this.reportUnavailable(onOutput, t('engineUnavailable'));
+        return undefined;
       }
       this.capabilities.value = backend.capabilities;
       return await backend.runStatement(statement, onOutput);
@@ -246,17 +273,17 @@ export class ExecutionOrchestrator {
     onProgress?: (progress: number | null) => void,
     forceDemoMode = false
   ): Promise<boolean> {
-    if (!forceDemoMode && onOutput) {
-      if (await this.native.available()) return this.native.loadPackage(pkgName, onOutput, onProgress);
+    // 仅显式演示模式允许把安装降级为“只登记记录”
+    if (forceDemoMode) return this.demo.loadPackage(pkgName, onOutput);
+
+    if (await this.native.available()) return this.native.loadPackage(pkgName, onOutput, onProgress);
+
+    const backend = await this.resolveBackend(false, onOutput);
+    if (!backend || backend.id !== 'pyodide') {
+      onOutput?.({ id: uid(), type: 'error', text: t('pkgInstallNoEngine'), timestamp: now() });
+      return false;
     }
-
-    if (!forceDemoMode && !this.pyodide.ready && !this.pyodide.loading) {
-      await this.initPyodide(onOutput);
-    }
-
-    if (!forceDemoMode && this.pyodide.ready) return this.pyodide.loadPackage(pkgName, onOutput, onProgress);
-
-    return this.demo.loadPackage(pkgName, onOutput);
+    return this.pyodide.loadPackage(pkgName, onOutput, onProgress);
   }
 
   /**

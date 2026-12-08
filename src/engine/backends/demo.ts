@@ -1,12 +1,20 @@
-// src/engine/backends/demo.ts —— 演示后端（从 pythonRunner.ts 搬出）：
-// 只在浏览器里求值少量表达式，不真实执行 Python。对不支持语句必须明示「未真实执行」
-// 并返回 failureKind='unsupportedSyntax'，不伪造成功（FR-4.6 演示模式诚实性）。
+// src/engine/backends/demo.ts —— 演示后端：只在用户于设置中显式开启「演示模式」时使用，
+// 不会作为引擎不可用时的自动回退。求值不依赖 eval / new Function（生产 CSP 禁止），
+// 只执行明确支持的表达式子集；不支持或出错都如实报告，不伪造成功（FR-4.6）。
 import type { ConsoleOutput, FSItem, RunResult } from '../../types';
 import type { BackendCapabilities, ExecutionBackend } from '../types';
 import { t, tf } from '../../utils/i18n';
 import { uid } from '../../utils/id';
-import { emitError } from '../../utils/errorSummary';
 import { getStoredInstalledPackages } from '../../utils/packageUtils';
+import {
+  DemoEvaluator,
+  DemoRuntimeError,
+  DemoUnsupportedError,
+  createDemoBuiltins,
+  pyStr,
+  pyToNative,
+  type DemoScope
+} from './demoExpr';
 
 const now = () => new Date().toLocaleTimeString();
 
@@ -19,11 +27,64 @@ const DEMO_CAPABILITIES: BackendCapabilities = {
   valueEcho: 'string',
 };
 
+// 块语句/导入等结构性语句：演示引擎不执行，按行如实标记
+const BLOCK_STATEMENT =
+  /^(?:import|from|def|class|for|while|if|elif|else|try|except|finally|with|return|yield|break|continue|pass|del|global|nonlocal|assert|lambda|raise|async|await)\b/;
+const ASSIGNMENT = /^([\p{L}_][\p{L}\p{N}_]*)\s*=(?!=)(.*)$/u;
+const UNSUPPORTED_DETAIL_LIMIT = 3;
+
+interface UnsupportedLine {
+  line: number;
+  reason: string;
+}
+
+const seedScope = (): DemoScope => ({
+  math: {
+    pi: Math.PI,
+    e: Math.E,
+    sqrt: Math.sqrt,
+    sin: Math.sin,
+    cos: Math.cos,
+    floor: Math.floor,
+    ceil: Math.ceil,
+    pow: Math.pow,
+    factorial: (n: unknown) => {
+      const value = Number(n);
+      let result = 1;
+      for (let i = 2; i <= value; i++) result *= i;
+      return result;
+    },
+    gcd: (a: unknown, b: unknown): number => {
+      let left = Math.abs(Number(a));
+      let right = Math.abs(Number(b));
+      while (right !== 0) [left, right] = [right, left % right];
+      return left;
+    }
+  },
+  sys: { version: '3.11.0 (Demo Mode)', platform: 'browser' },
+  json: {
+    dumps: (value: unknown, ..._args: unknown[]) => JSON.stringify(pyToNative(value), null, 2),
+    loads: (text: unknown) => JSON.parse(String(text))
+  },
+  random: {
+    randint: (low: unknown, high: unknown) => {
+      const min = Math.ceil(Number(low));
+      const max = Math.floor(Number(high));
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+  }
+});
+
+const emitStdout = (onOutput: (out: ConsoleOutput) => void, text: string) => {
+  onOutput({ id: uid(), type: 'stdout', text, timestamp: now() });
+};
+
 export class DemoBackend implements ExecutionBackend {
   readonly id = 'demo' as const;
   readonly capabilities: BackendCapabilities = DEMO_CAPABILITIES;
 
-  private demoScope: Record<string, any> = {};
+  // 交互终端跨语句保留变量；脚本运行每次使用全新的作用域（与本机 / Pyodide 一致）
+  private demoScope: DemoScope = seedScope();
 
   available(): Promise<boolean> {
     return Promise.resolve(true);
@@ -31,165 +92,140 @@ export class DemoBackend implements ExecutionBackend {
 
   async runScript(code: string, _workspaceFiles: FSItem[], onOutput: (out: ConsoleOutput) => void): Promise<RunResult> {
     const startTime = performance.now();
-    onOutput({
-      id: uid(),
-      type: 'info',
-      text: t('demoModeRunning'),
-      timestamp: now()
-    });
+    onOutput({ id: uid(), type: 'info', text: t('demoModeRunning'), timestamp: now() });
 
-    const logs: string[] = [];
-    // 演示引擎不支持的语句行号（循环/条件/函数定义等）：不再静默跳过，
-    // 必须向用户明示「未真实执行」，且不伪造 exit code 0 / 成功（FR-4.6 演示模式诚实性）
-    const unsupportedLines: number[] = [];
-    const scope: Record<string, any> = {
-      math: { pi: Math.PI, e: Math.E, sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, factorial: (n: number) => { let r=1; for(let i=2;i<=n;i++) r*=i; return r; }, gcd: (a: number, b: number) => { return b === 0 ? a : scope.math.gcd(b, a % b); } },
-      sys: { version: '3.11.0 (Demo Mode)', platform: 'browser' },
-      json: { dumps: (v: any) => JSON.stringify(v, null, 2), loads: (s: string) => JSON.parse(s) },
-      random: { randint: (a: number, b: number) => Math.floor(Math.random() * (b - a + 1)) + a },
-      len: (obj: any) => obj ? (obj.length ?? Object.keys(obj).length) : 0,
-      sum: (arr: number[]) => Array.isArray(arr) ? arr.reduce((a, b) => a + b, 0) : 0,
-      max: (...args: any[]) => Math.max(...(Array.isArray(args[0]) ? args[0] : args)),
-      min: (...args: any[]) => Math.min(...(Array.isArray(args[0]) ? args[0] : args)),
-      abs: (x: number) => Math.abs(x),
-      range: (a: number, b?: number, step = 1) => {
-        const start = b === undefined ? 0 : a;
-        const stop = b === undefined ? a : b;
-        const res = [];
-        for (let i = start; i < stop; i += step) res.push(i);
-        return res;
-      }
-    };
+    const scope = seedScope();
+    const evaluator = new DemoEvaluator(
+      scope,
+      createDemoBuiltins({ write: (text) => emitStdout(onOutput, text) })
+    );
+    const unsupported: UnsupportedLine[] = [];
 
-    try {
-      const lines = code.split('\n');
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line || line.startsWith('#')) continue;
+    for (const [index, raw] of code.split('\n').entries()) {
+      const statement = raw.trim();
+      if (!statement || statement.startsWith('#')) continue;
+      try {
+        const keyword = BLOCK_STATEMENT.exec(statement);
+        if (keyword) throw new DemoUnsupportedError(`暂不支持 ${keyword[0]} 语句`);
+        if (statement.endsWith(':')) throw new DemoUnsupportedError('暂不支持代码块');
 
-        // Simple print(...) handling
-        if (line.startsWith('print(') && line.endsWith(')')) {
-          const content = line.substring(6, line.length - 1).trim();
-          const evaluated = this.evaluatePythonExpression(content, scope);
-          logs.push(String(evaluated));
+        const assignment = ASSIGNMENT.exec(statement);
+        if (assignment) {
+          scope[assignment[1]] = evaluator.evaluate(assignment[2]);
           continue;
         }
-
-        // Variable assignment
-        if (line.includes('=') && !line.startsWith('if') && !line.startsWith('while') && !line.includes('==')) {
-          const eqIdx = line.indexOf('=');
-          const varName = line.substring(0, eqIdx).trim();
-          const valExpr = line.substring(eqIdx + 1).trim();
-          if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(varName)) {
-            scope[varName] = this.evaluatePythonExpression(valExpr, scope);
-            continue;
-          }
+        evaluator.evaluate(statement);
+      } catch (error) {
+        if (error instanceof DemoUnsupportedError) {
+          unsupported.push({ line: index + 1, reason: error.message });
+          continue;
         }
-
-        // 未支持的语句：记录行号，稍后以警告形式明示，不再静默跳过
-        unsupportedLines.push(i + 1);
-      }
-
-      onOutput({
-        id: uid(),
-        type: 'stdout',
-        text: '\n',
-        timestamp: now()
-      });
-
-      if (logs.length > 0) {
-        logs.forEach((log) => {
+        if (error instanceof DemoRuntimeError) {
+          const durationMs = Math.round(performance.now() - startTime);
           onOutput({
             id: uid(),
-            type: 'stdout',
-            text: log,
+            type: 'error',
+            text: tf('demoRuntimeError', { line: index + 1, err: error.message }),
             timestamp: now()
           });
-        });
+          return { success: false, durationMs, failureKind: 'exception' };
+        }
+        // 宿主 JS 自身抛出的错误（如字符串重复过长）同样按执行错误报告，不中断调用方
+        if (error instanceof Error) {
+          const durationMs = Math.round(performance.now() - startTime);
+          onOutput({
+            id: uid(),
+            type: 'error',
+            text: tf('demoRuntimeError', { line: index + 1, err: error.message }),
+            timestamp: now()
+          });
+          return { success: false, durationMs, failureKind: 'exception' };
+        }
+        throw error;
       }
-
-      const durationMs = Math.round(performance.now() - startTime);
-
-      // 有未支持的语句：明示未真实执行，并返回失败（不伪造成功/exit code 0，
-      // 测验判分等依赖 success 的门不会因此误判通过）
-      if (unsupportedLines.length > 0) {
-        onOutput({
-          id: uid(),
-          type: 'warning',
-          text: tf('demoUnsupportedWarning', {
-            count: unsupportedLines.length,
-            lines: unsupportedLines.join(', ')
-          }),
-          timestamp: now()
-        });
-        return { success: false, durationMs, failureKind: 'unsupportedSyntax' };
-      }
-
-      onOutput({
-        id: uid(),
-        type: 'stdout',
-        text: '\n',
-        timestamp: now()
-      });
-
-      onOutput({
-        id: uid(),
-        type: 'system',
-        text: t('demoExecuted'),
-        timestamp: now()
-      });
-
-      return { success: true, durationMs };
-    } catch (err: any) {
-      const durationMs = Math.round(performance.now() - startTime);
-      emitError(onOutput, err?.message || String(err));
-      return { success: false, durationMs, failureKind: 'exception' };
     }
+
+    const durationMs = Math.round(performance.now() - startTime);
+    if (unsupported.length > 0) {
+      onOutput({
+        id: uid(),
+        type: 'warning',
+        text: tf('demoUnsupportedWarning', {
+          count: unsupported.length,
+          lines: unsupported.map((item) => item.line).join(', ')
+        }),
+        timestamp: now()
+      });
+      const details = unsupported
+        .slice(0, UNSUPPORTED_DETAIL_LIMIT)
+        .map((item) => tf('demoLineReason', { line: item.line, reason: item.reason }))
+        .join('；');
+      onOutput({
+        id: uid(),
+        type: 'warning',
+        text: tf('demoUnsupportedDetail', { details }),
+        timestamp: now()
+      });
+      return { success: false, durationMs, failureKind: 'unsupportedSyntax' };
+    }
+
+    onOutput({ id: uid(), type: 'system', text: t('demoExecuted'), timestamp: now() });
+    return { success: true, durationMs };
   }
 
   async runStatement(statement: string, onOutput: (out: ConsoleOutput) => void): Promise<unknown> {
+    const text = statement.trim();
+    if (!text) return undefined;
+
+    const evaluator = new DemoEvaluator(
+      this.demoScope,
+      createDemoBuiltins({ write: (line) => emitStdout(onOutput, line) })
+    );
     try {
-      const trimmed = statement.trim();
-      if (trimmed.startsWith('print(') && trimmed.endsWith(')')) {
-        const content = trimmed.substring(6, trimmed.length - 1).trim();
-        const res = this.evaluatePythonExpression(content, this.demoScope);
-        onOutput({
-          id: uid(),
-          type: 'stdout',
-          text: String(res),
-          timestamp: now()
-        });
-        return res;
+      const keyword = BLOCK_STATEMENT.exec(text);
+      if (keyword) throw new DemoUnsupportedError(`暂不支持 ${keyword[0]} 语句`);
+      if (text.endsWith(':')) throw new DemoUnsupportedError('交互终端不支持代码块');
+
+      const assignment = ASSIGNMENT.exec(text);
+      if (assignment) {
+        const value = evaluator.evaluate(assignment[2]);
+        this.demoScope[assignment[1]] = value;
+        return value;
       }
 
-      if (trimmed.includes('=') && !trimmed.includes('==')) {
-        const eqIdx = trimmed.indexOf('=');
-        const varName = trimmed.substring(0, eqIdx).trim();
-        const valExpr = trimmed.substring(eqIdx + 1).trim();
-        if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(varName)) {
-          const val = this.evaluatePythonExpression(valExpr, this.demoScope);
-          this.demoScope[varName] = val;
-          return val;
-        }
-      }
-
-      const res = this.evaluatePythonExpression(trimmed, this.demoScope);
-      if (res !== undefined) {
+      const value = evaluator.evaluate(text);
+      // Python 的交互终端不显示 None；其余值以 str() 形式回显（能力声明 valueEcho: 'string'）
+      if (value !== null && value !== undefined) emitStdout(onOutput, pyStr(value));
+      return value;
+    } catch (error) {
+      if (error instanceof DemoUnsupportedError) {
         onOutput({
           id: uid(),
-          type: 'stdout',
-          text: typeof res === 'object' ? JSON.stringify(res) : String(res),
+          type: 'error',
+          text: tf('demoReplUnsupported', { reason: error.message }),
           timestamp: now()
         });
+        return undefined;
       }
-      return res;
-    } catch (err: any) {
-      onOutput({
-        id: uid(),
-        type: 'error',
-        text: tf('replErrorMsg', { err: err?.message || err }),
-        timestamp: now()
-      });
+      if (error instanceof DemoRuntimeError) {
+        onOutput({
+          id: uid(),
+          type: 'error',
+          text: tf('replErrorMsg', { err: error.message }),
+          timestamp: now()
+        });
+        return undefined;
+      }
+      if (error instanceof Error) {
+        onOutput({
+          id: uid(),
+          type: 'error',
+          text: tf('replErrorMsg', { err: error.message }),
+          timestamp: now()
+        });
+        return undefined;
+      }
+      throw error;
     }
   }
 
@@ -219,60 +255,5 @@ export class DemoBackend implements ExecutionBackend {
 
   stop(): Promise<void> {
     return Promise.resolve();
-  }
-
-  private evaluatePythonExpression(expr: string, scope: Record<string, any>): any {
-    expr = expr.trim();
-    if (!expr) return '';
-
-    // Handle string literal (unescape \n \t \\ \' \" so demo output matches Pyodide)
-    if ((expr.startsWith('"') && expr.endsWith('"')) || (expr.startsWith("'") && expr.endsWith("'"))) {
-      return expr.substring(1, expr.length - 1).replace(/\\(['"\\\\nrt])/g, (_, ch) => {
-        switch (ch) { case 'n': return '\n'; case 't': return '\t'; case 'r': return '\r'; default: return ch; }
-      });
-    }
-
-    // Handle f-string
-    if ((expr.startsWith('f"') && expr.endsWith('"')) || (expr.startsWith("f'") && expr.endsWith("'"))) {
-      let raw = expr.substring(2, expr.length - 1);
-      let out = raw.replace(/\{([^}]+)\}/g, (_, sub) => {
-        return String(this.evaluatePythonExpression(sub, scope));
-      });
-      return out.replace(/\\(['"\\\\nrt])/g, (_, ch) => {
-        switch (ch) { case 'n': return '\n'; case 't': return '\t'; case 'r': return '\r'; default: return ch; }
-      });
-    }
-
-    // Numbers
-    if (!isNaN(Number(expr))) {
-      return Number(expr);
-    }
-
-    // Booleans / None
-    if (expr === 'True') return true;
-    if (expr === 'False') return false;
-    if (expr === 'None') return null;
-
-    // Direct scope variable lookup
-    if (scope[expr] !== undefined) {
-      return scope[expr];
-    }
-
-    // Basic arithmetic evaluation safety
-    try {
-      // Replace python operators // for JS math evaluation
-      let jsExpr = expr
-        .replace(/\/\//g, 'Math.floor/')
-        .replace(/and/g, '&&')
-        .replace(/or/g, '||')
-        .replace(/not/g, '!');
-
-      const keys = Object.keys(scope);
-      const values = keys.map(k => scope[k]);
-      const func = new Function(...keys, `return ${jsExpr};`);
-      return func(...values);
-    } catch (e) {
-      return expr;
-    }
   }
 }

@@ -37,7 +37,7 @@ export interface ConsoleOutput {
 }
 
 /** 一次执行失败的语义类别（阶段 3 执行契约）：判分与 UI 按它分流，不再只看 success */
-export type FailureKind = 'exitCode' | 'exception' | 'unsupportedSyntax' | 'canceled' | 'interrupted';
+export type FailureKind = 'exitCode' | 'exception' | 'unsupportedSyntax' | 'canceled' | 'interrupted' | 'engineUnavailable';
 
 /** 运行结果（门面与各后端统一形状；success 保留兼容旧调用方） */
 export interface RunResult {

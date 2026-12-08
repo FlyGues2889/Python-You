@@ -2,7 +2,7 @@
 // input() 走「中断 → 主线程弹窗 → 携带已捕获输入重放」，重放时丢弃已显示过的输出前缀。
 import { t, tf } from './i18n';
 import type { FSItem } from '../types';
-// 绘图用中文字体：桌面端完整字体，网页端由 vite.config.web.ts 的别名换成按字符集裁剪的子集
+// 绘图用中文字体：桌面端完整字体，网页端由 vite.config.site.ts 的别名换成按字符集裁剪的子集
 import cjkFontUrl from '@pyodide-cjk-font';
 
 export interface WorkspaceFile {
