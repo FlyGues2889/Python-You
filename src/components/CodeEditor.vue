@@ -13,6 +13,7 @@ import CodeUsageTooltip from './CodeUsageTooltip.vue';
 import {
   buildHighlightedBlocks,
   buildPlainBlocks,
+  escapeHtml,
   highlightBlockCache,
   joinBlockHtml,
   lineWindow,
@@ -153,7 +154,28 @@ const activeBlocks = computed<LineBlocks | null>(() => {
   const hit = highlighted.value;
   return hit && hit.key === highlightKey.value ? hit.blocks : null;
 });
-const renderedBlocks = computed<LineBlocks>(() => activeBlocks.value || plainBlocks.value);
+// 等待整篇重算期间的过渡块：内容没变的行沿用上一次高亮结果，只把改动的行换成纯文本。
+// 目的是避免输入时整屏退回无色文本再恢复（用户看到的高亮闪烁）。
+const lastGoodHighlight = ref<{ tabId: string; escaped: string[]; blocks: LineBlocks } | null>(null);
+const provisionalBlocks = computed<LineBlocks | null>(() => {
+  const tab = activeTab.value;
+  const last = lastGoodHighlight.value;
+  if (!tab || !last || last.tabId !== tab.id) return null;
+  const plain = plainBlocks.value.lines;
+  const lines = new Array<string>(plain.length);
+  let reused = 0;
+  for (let i = 0; i < plain.length; i += 1) {
+    const prevHtml = last.blocks.lines[i];
+    if (prevHtml !== undefined && last.escaped[i] === plain[i]) {
+      lines[i] = prevHtml;
+      reused += 1;
+    } else {
+      lines[i] = plain[i];
+    }
+  }
+  return reused > 0 ? { lines, maxWidth: plainBlocks.value.maxWidth } : null;
+});
+const renderedBlocks = computed<LineBlocks>(() => activeBlocks.value || provisionalBlocks.value || plainBlocks.value);
 
 // Line numbers generation（按当前内容直接数行，避免再 split 一遍）
 const linesCount = computed(() => {
@@ -205,10 +227,19 @@ const visibleLineNumbers = computed(() => {
 
 let highlightTimer: ReturnType<typeof setTimeout> | null = null;
 let highlightGeneration = 0;
+// 同步高亮的实测耗时：超过预算说明这台机器上逐键同步会拖慢输入回显，退回异步
+let syncHighlightCost = 0;
+const SYNC_HIGHLIGHT_BUDGET_MS = 12;
 
-const commitHighlight = (key: string, blocks: LineBlocks) => {
+const commitHighlight = (key: string, content: string) => {
+  const tab = activeTab.value;
+  const blocks = buildHighlightedBlocks(content, getLanguage(tab?.name || ''));
   highlightBlockCache.set(key, blocks);
   highlighted.value = { key, blocks };
+  // 记住这一版的行文本，供下一次输入的过渡块逐行复用
+  lastGoodHighlight.value = tab
+    ? { tabId: tab.id, escaped: content.split('\n').map(escapeHtml), blocks }
+    : null;
   nextTick(() => perfHighlightDone());
 };
 
@@ -219,17 +250,22 @@ const runHighlight = (immediate: boolean) => {
   const cached = highlightBlockCache.get(key);
   if (cached) {
     highlighted.value = { key, blocks: cached };
+    lastGoodHighlight.value = { tabId: tab.id, escaped: tab.content.split('\n').map(escapeHtml), blocks: cached };
     nextTick(() => perfHighlightDone());
     return;
   }
   const generation = ++highlightGeneration;
   if (highlightTimer !== null) clearTimeout(highlightTimer);
 
-  // 小文件同步算（和改造前一致，不引入颜色延迟）；大文件让这一帧先出纯文本
-  if (immediate && linesCount.value <= VIEWPORT_THRESHOLD_LINES) {
-    commitHighlight(key, buildHighlightedBlocks(tab.content, getLanguage(tab.name)));
+  // 小文件逐键同步重算，避免输入时退回纯文本造成闪色；内容超阈值或同步超预算时走异步，
+  // 期间由 provisionalBlocks 保住未改动行的配色，视觉上不会整屏掉色
+  if (linesCount.value <= VIEWPORT_THRESHOLD_LINES && syncHighlightCost <= SYNC_HIGHLIGHT_BUDGET_MS) {
+    const started = performance.now();
+    commitHighlight(key, tab.content);
+    syncHighlightCost = performance.now() - started;
     return;
   }
+  syncHighlightCost *= 0.5;
   highlightTimer = setTimeout(() => {
     highlightTimer = null;
     const nextTickFrame = typeof requestAnimationFrame === 'function'
@@ -239,14 +275,13 @@ const runHighlight = (immediate: boolean) => {
       if (generation !== highlightGeneration) return;
       const current = activeTab.value;
       if (!current || highlightKey.value !== key) return;
-      commitHighlight(key, buildHighlightedBlocks(current.content, getLanguage(current.name)));
+      commitHighlight(key, current.content);
     });
-    // 大文件改内容时哪怕只改一个字符也要重算整篇：这 40ms 防抖让连续输入只算一次，
-    // 代价是输入期间覆盖层退回纯文本（灰字），停手即恢复配色
+    // 大文件改内容时哪怕只改一个字符也要重算整篇：这 40ms 防抖让连续输入只算一次
   }, immediate ? 0 : 40);
 };
 
-// 切标签/换文件立刻高亮；同一次输入里按键连续变化时用 60ms 防抖，颜色最多少刷一帧
+// 切标签/换文件立刻高亮；同一篇内容连续输入时走 runHighlight 内的同步/防抖分支
 watch(
   () => highlightKey.value,
   (key, prev) => {
