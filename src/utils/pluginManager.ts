@@ -519,15 +519,6 @@ export async function scanPlugins(): Promise<PluginScanResult> {
       // 旧记录没有 runtime 字段时按当时默认的 trusted 处理，避免升级后把已启用插件全停掉
       const recordedRuntime = runtimeBefore.get(manifest.id);
       const trustedBefore = recordedRuntime === undefined || recordedRuntime === 'trusted';
-      if (manifest.runtime === 'trusted') {
-        reportPluginDiagnostic({
-          pluginId: manifest.id,
-          pluginName: manifest.name,
-          level: 'warning',
-          phase: 'scan',
-          message: t('pluginTrustedWarning'),
-        });
-      }
       if (existing) {
         const missing = declared.filter((permission) => !existing.grantedPermissions.includes(permission));
         const escalated = manifest.runtime === 'trusted' && !trustedBefore;
@@ -817,6 +808,8 @@ export function deactivatePluginScripts(): void {
   }
   runtimes = [];
   resetPluginRuntime();
+  // 激活期诊断描述的是「脚本正在跑」的现场：插件停用或重载后应随之清掉
+  clearPluginDiagnosticsPhase('activation');
 }
 
 export async function activatePluginScripts(): Promise<void> {
@@ -830,6 +823,16 @@ export async function activatePluginScripts(): Promise<void> {
     const cleanups: (() => void)[] = [];
     const host = createPluginHost(plugin, cleanups);
     const sandboxed = plugin.manifest.runtime !== 'trusted';
+    // 只有脚本真的要跑进主窗口时才提示：扫描阶段对未启用插件报警会让人以为插件已被执行
+    if (!sandboxed) {
+      reportPluginDiagnostic({
+        pluginId: plugin.manifest.id,
+        pluginName: plugin.manifest.name,
+        level: 'warning',
+        phase: 'activation',
+        message: t('pluginTrustedWarning'),
+      });
+    }
 
     try {
       for (const file of scripts) {
