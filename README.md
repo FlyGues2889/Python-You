@@ -4,7 +4,7 @@
 
 </center>
 
-![屏幕截图1](/docs/screenshoot1.png "屏幕截图")
+![屏幕截图1](/web/public/screenshoot1.png "屏幕截图")
 
 - 基于 WebAssembly (Pyodide) ，下载安装就可拥有完整的 Python 运行环境。
 - 也可以直接调用本机已安装的 Python，省去在 IDE 与终端之间来回切换。
@@ -13,13 +13,15 @@
 
 
 ### 在网页端尝试教程
-在这里快速访问 **网页端（在线教程）**：[GitHub Pages](https://flygues2889.github.io/Python-You/)<br>
+在这里快速访问 **网页端（在线教程）**：[GitHub Pages](https://flygues2889.github.io/Python-You/web/)<br>
+
+官网与使用文档在同站根目录：https://flygues2889.github.io/Python-You/
 
 网页版与桌面端共用同一套 Vue 前端：教程、测验、问题面板、编辑器与输出终端保持一致；Pyodide 运行时随站点本地部署，不依赖 CDN。窄屏设备自动进入教程阅读模式。<br>
 
 <center>
 
-![网页端](/docs/screenshoot2.png "网页端")
+![网页端](/web/public/screenshoot2.png "网页端")
 
 </center>
 
@@ -39,7 +41,7 @@
 
 <center>
 
-![教程](/docs/screenshoot3.png "教程")
+![教程](/web/public/screenshoot3.png "教程")
 
 </center>
 
@@ -490,6 +492,8 @@ pnpm install
 pnpm run dev
 
 pnpm run build
+
+pnpm run build:site   # 官网/文档 + 网页端，输出到 docs/
 ```
 
 ### 使用 Tauri 启动

@@ -6,9 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "dev:web": "vite --config vite.config.web.ts",
-    "build:web": "vite build --config vite.config.web.ts",
-    "preview:web": "vite preview --config vite.config.web.ts",
+    "dev:site": "vite --config vite.config.site.ts",
+    "build:site": "vite build --config vite.config.site.ts",
+    "preview:site": "node doc/preview.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri"

@@ -40,8 +40,9 @@ src-tauri/gen/schemas
 *.mjs
 promo/
 
-# 例外：网页版的生成脚本
+# 例外：网页端与文档站的生成脚本
 !docs/*.mjs
+!doc/*.mjs
 
 # Docs
 REQUIREMENTS.md
