@@ -30,7 +30,7 @@
 - **📦 下载即用**：免于安装，点开软件既可马上开始使用。
 - **⚙️ 无需下载 Python 和配置环境**：内置 Pyodide（CPython 编译为 WebAssembly），下载第三方包即可在本地运行，无需安装 CPython、pip 或配置系统环境变量。
 - **🗂️ 版本与包管理器**：自动检测并选择本机 Python 解释器（支持手动添加解释器），扩展包页面可搜索、安装、卸载 pip 包，也能从本地 `.whl` / sdist 安装。
-- **🧯 三级引擎降级**：本机 Python → Pyodide → 演示模式，任何环境下都能跑通课程代码。
+- **🧯 引擎自动选择**：本机 Python → Pyodide，都不可用时明确提示；演示模式需在设置中手动开启。
 - **😎 快速入门**：打开即是学习首页，选一个系列就能开始读文章、做测验。
 
 ## 教程和 IDE 深度绑定
@@ -486,14 +486,27 @@ export function activate(host) {
 pnpm install
 ```
 
-### 启动vite服务器并构建生产产物
+### 启动 vite 服务器并构建生产产物
 
 ```bash
-pnpm run dev
+pnpm run dev          # 桌面端前端调试（完整桌面壳用 pnpm tauri dev）
 
-pnpm run build
+pnpm run build        # 桌面端产物，输出到 dist/
 
-pnpm run build:site   # 官网/文档 + 网页端，输出到 docs/
+pnpm run build:site   # 文档站 + 网页端：docs/site + web → .site-build → 同步进 docs/
+pnpm run dev:site     # 站点开发服务器（http://localhost:1422/docs/site/）
+pnpm run preview:site # 按 /Python-You/ 子路径预览 docs/
+```
+
+文档站源码在 `docs/site/`（正文见 `content.ts`），网页端源码在 `web/`；`docs/` 同时是 GitHub Pages 发布目录，其中 `assets/`、`web/`、`index.html`、`pyodide/` 由构建生成，不要手改。
+
+### 验证
+
+```bash
+pnpm typecheck                                           # TS 类型检查（不含 .vue）
+node tests/run.mjs                                       # 前端用例（19 文件 / 184 断言）
+node tests/invariants.mjs                                # 架构不变量
+cargo test --manifest-path src-tauri/Cargo.toml           # Rust 单元测试
 ```
 
 ### 使用 Tauri 启动

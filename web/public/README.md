@@ -6,7 +6,7 @@
 
 ```bash
 pnpm build:site    # 官网/文档 + 网页端，一次构建到 docs/
-pnpm dev:site      # 站点开发服务器，http://localhost:1422/doc/ 与 /web/
+pnpm dev:site      # 站点开发服务器，http://localhost:1422/docs/site/ 与 /web/
 pnpm preview:site  # 按 /<repo>/ 子路径预览 docs/，http://localhost:4174/
 ```
 
@@ -20,7 +20,7 @@ VITE_BASE=/ pnpm build:site
 
 ## 与桌面端、文档站共用资源
 
-- 页面与交互来自 `src/`（`App.vue`、`CodeEditor.vue`、教程与测验组件等）；网页端入口是 `web/main.ts`，文档站入口是 `doc/main.ts`，两者由 `vite.config.site.ts` 一次构建。
+- 页面与交互来自 `src/`（`App.vue`、`CodeEditor.vue`、教程与测验组件等）；网页端入口是 `web/main.ts`，文档站入口是 `docs/site/main.ts`，两者由 `vite.config.site.ts` 一次构建。
 - `docs/assets/` 里只有一份 `@m3e/web`、`vendor-vue`、Material Symbols 字体与 `PyodideCJK` 子集字体，网页端与文档站共用。
 - Pyodide 运行时在构建时复制到站点根的 `docs/pyodide/`（`BASE_URL + pyodide/`），不依赖 CDN；版本跟随 `package.json` 的 `pyodide` 依赖。
 - 教程与测验数据直接来自 `src/components/tutor/`，不再生成 `tutorial-data.js`。
@@ -35,8 +35,8 @@ VITE_BASE=/ pnpm build:site
 |---|---|
 | `web/index.html` / `web/main.ts` | 网页端入口 |
 | `web/public/` | 站点图标、截图、本说明（构建后到 `docs/web/`） |
-| `doc/` | 官网与使用文档（`doc/index.html` 驱动，构建后到 `docs/` 根） |
-| `vite.config.site.ts` | 一次多页构建配置（doc + web，产物写 `docs/`） |
+| `docs/site/` | 官网与使用文档源码（`docs/site/index.html` 驱动，构建后入口到 `docs/index.html`） |
+| `vite.config.site.ts` | 一次多页构建配置（文档站 + web，产物先到 `.site-build/` 再同步进 `docs/`） |
 | `docs/assets/` | 两端共用的 JS/CSS/字体与各自页面的 chunk |
 | `docs/pyodide/` | 两端共用的 Pyodide 运行时 |
 

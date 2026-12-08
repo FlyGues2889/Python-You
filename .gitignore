@@ -39,10 +39,14 @@ src-tauri/gen/schemas
 *.ps1
 *.mjs
 promo/
+.workbuddy/
 
-# 例外：网页端与文档站的生成脚本
+# 例外：生成脚本
 !docs/*.mjs
-!doc/*.mjs
+!scripts/*.mjs
+
+# 站点构建的临时目录
+.site-build/
 
 # Docs
 REQUIREMENTS.md
