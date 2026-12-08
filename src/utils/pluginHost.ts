@@ -53,7 +53,6 @@ export interface PluginHostBridge {
     deletePath(path: string): Promise<void>;
     renamePath(path: string, newName: string): Promise<void>;
     getRoot(): string | null;
-    onDidChange(cb: (change: PluginWorkspaceChange) => void): () => void;
   };
   applyTheme(themeKey: string | null): void;
   python: {
@@ -674,7 +673,209 @@ export function createPluginHost(plugin: InstalledPlugin, cleanups: (() => void)
     },
   };
 
-  return host;
+  return deepFreeze(host) as PluginHost;
+}
+
+/* ==================== 受限执行环境 ==================== */
+
+// 沙箱里一律为 undefined 的全局名：插件拿不到宿主页面、网络、存储与模块系统。
+// 缺失而不是抛错的写法保留了第三方库常见的 `typeof document === 'undefined'` 降级分支。
+const SANDBOX_SHADOWED_GLOBALS = [
+  'globalThis', 'window', 'self', 'top', 'parent', 'frames', 'opener',
+  'document', 'location', 'history', 'navigator', 'screen', 'cookieStore',
+  'localStorage', 'sessionStorage', 'indexedDB', 'caches',
+  'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'RTCPeerConnection',
+  'Worker', 'SharedWorker', 'importScripts', 'postMessage',
+  'Image', 'Blob', 'File', 'FileReader', 'URL', 'URLSearchParams',
+  'requestAnimationFrame', 'cancelAnimationFrame', 'performance',
+  'getComputedStyle', 'matchMedia', 'devicePixelRatio', 'innerWidth', 'innerHeight',
+  'Node', 'Element', 'HTMLElement', 'MutationObserver', 'ResizeObserver',
+  'IntersectionObserver', 'CanvasRenderingContext2D', 'WebGLRenderingContext',
+  'CSSFontFaceRule', 'Function', 'WebAssembly',
+  '__TAURI__', '__TAURI_INTERNALS__', 'require',
+] as const;
+
+const SANDBOX_FORBIDDEN: { pattern: RegExp; reason: string }[] = [
+  { pattern: /\bimport\b/, reason: '禁止 import（静态与动态模块加载都不允许）' },
+  { pattern: /\beval\s*\(/, reason: '禁止 eval' },
+  { pattern: /\bFunction\s*\(/, reason: '禁止 Function 构造函数' },
+  { pattern: /\bimportScripts\s*\(/, reason: '禁止 importScripts' },
+];
+
+/** 抹掉注释与字面量内容（保留换行与长度），用于在真实代码上做 token 判定 */
+function stripLiteralsAndComments(source: string): string {
+  const out: string[] = [];
+  const modes: ('code' | 'template')[] = ['code'];
+  const exprDepths: number[] = [];
+  let depth = 0;
+  let i = 0;
+  const blank = (ch: string) => out.push(ch === '\n' ? '\n' : ' ');
+
+  while (i < source.length) {
+    const ch = source[i];
+
+    if (modes[modes.length - 1] === 'template') {
+      if (ch === '\\') {
+        blank(ch);
+        if (i + 1 < source.length) blank(source[i + 1]);
+        i += 2;
+        continue;
+      }
+      if (ch === '`') {
+        out.push('`');
+        i++;
+        modes.pop();
+        continue;
+      }
+      if (ch === '$' && source[i + 1] === '{') {
+        out.push('${');
+        i += 2;
+        modes.push('code');
+        exprDepths.push(depth);
+        continue;
+      }
+      blank(ch);
+      i++;
+      continue;
+    }
+
+    if (ch === '/' && source[i + 1] === '/') {
+      while (i < source.length && source[i] !== '\n') {
+        blank(source[i]);
+        i++;
+      }
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '*') {
+      blank(ch);
+      blank(source[i + 1]);
+      i += 2;
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) {
+        blank(source[i]);
+        i++;
+      }
+      if (i < source.length) {
+        blank('*');
+        blank('/');
+        i += 2;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      out.push(quote);
+      i++;
+      while (i < source.length && source[i] !== quote) {
+        if (source[i] === '\\') {
+          blank(source[i]);
+          if (i + 1 < source.length) blank(source[i + 1]);
+          i += 2;
+          continue;
+        }
+        blank(source[i]);
+        i++;
+      }
+      if (i < source.length) {
+        out.push(quote);
+        i++;
+      }
+      continue;
+    }
+    if (ch === '`') {
+      out.push('`');
+      i++;
+      modes.push('template');
+      continue;
+    }
+    if (ch === '{') depth++;
+    if (ch === '}') {
+      if (modes.length > 1 && depth === exprDepths[exprDepths.length - 1]) {
+        out.push('}');
+        i++;
+        modes.pop();
+        exprDepths.pop();
+        continue;
+      }
+      depth = Math.max(0, depth - 1);
+    }
+    out.push(ch);
+    i++;
+  }
+  return out.join('');
+}
+
+export interface SandboxedPluginSource {
+  ok: boolean;
+  source?: string;
+  reason?: string;
+}
+
+/**
+ * 把插件脚本包进遮蔽了宿主全局的作用域。
+ * 约定：脚本只导出 `activate(host)`（`export function` / `export default function` / `export const`）。
+ * 注释与字面量不参与判定；命中禁项整份拒绝，不静默降级。
+ */
+export function sandboxPluginSource(code: string): SandboxedPluginSource {
+  const body = code
+    .replace(/\r\n/g, '\n')
+    .replace(/^[ \t]*export\s+default\s+(?=(?:async\s+)?function\s+[\w$])/gm, '')
+    .replace(/^[ \t]*export\s+(?=(?:async\s+)?function\s+[\w$]|const\s|let\s|var\s|class\s)/gm, '')
+    .replace(/^[ \t]*export\s*\{[^}\n]*\}\s*;?[ \t]*$/gm, '');
+
+  const scanned = stripLiteralsAndComments(body);
+  if (/\bexport\b/.test(scanned)) {
+    return { ok: false, reason: '不支持的 export 形式，只允许导出 activate(host)' };
+  }
+  for (const rule of SANDBOX_FORBIDDEN) {
+    if (rule.pattern.test(scanned)) return { ok: false, reason: rule.reason };
+  }
+
+  const shadow = SANDBOX_SHADOWED_GLOBALS.map((name) => `${name} = undefined`).join(', ');
+  const source = [
+    '// 由插件宿主生成：下列全局在插件作用域内被遮蔽，__host 是唯一能力入口',
+    'export function __boot(__host) {',
+    '  return (function () {',
+    `    const ${shadow};`,
+    '    return (function () {',
+    body,
+    "      return typeof activate === 'function' ? activate(__host) : undefined;",
+    '    })();',
+    '  })();',
+    '}',
+    '',
+  ].join('\n');
+
+  return { ok: true, source };
+}
+
+function deepFreeze<T>(value: T, seen: Set<unknown> = new Set()): T {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
+  if (seen.has(value)) return value;
+  seen.add(value);
+  for (const key of Reflect.ownKeys(value as object)) {
+    let child: unknown;
+    try {
+      child = (value as Record<string, unknown>)[key as string];
+    } catch {
+      continue;
+    }
+    deepFreeze(child, seen);
+  }
+  return Object.freeze(value);
+}
+
+const SCRIPT_BLOCK = /<\s*script\b[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi;
+const SCRIPT_LIKE_TAG = /<\s*\/?\s*(?:script|iframe|frame|object|embed|link|meta|base|form)\b[^>]*>/gi;
+const INLINE_HANDLER = /[\s"'/]on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+const URL_ATTR = /(?<![\w-])(?:href|src|action|xlink:href|formaction|srcdoc)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+
+/** 面板 HTML 由宿主以 v-html 渲染：沙箱插件的内联事件与脚本类标签在这里剥掉 */
+export function sanitizePluginHtml(html: string): string {
+  return html
+    .replace(SCRIPT_BLOCK, '')
+    .replace(SCRIPT_LIKE_TAG, '')
+    .replace(INLINE_HANDLER, ' ')
+    .replace(URL_ATTR, (match) => (/(?:javascript|vbscript|data)\s*:/i.test(match) ? ' ' : match));
 }
 
 /** 静态清单里的命令没有执行函数，只作为元数据展示；脚本注册同 id 命令后才会可执行 */

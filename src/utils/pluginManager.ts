@@ -19,6 +19,8 @@ import { isPluginPermission } from '../types/plugin';
 import type { TopicQuiz } from '../types/quiz';
 import {
   createPluginHost,
+  sandboxPluginSource,
+  sanitizePluginHtml,
   pluginRuntimePanels,
   pluginRuntimeQuizzes,
   pluginRuntimeSnippets,
@@ -329,7 +331,8 @@ function normalizeManifest(raw: unknown): PluginManifest | null {
     author: nonEmptyString(raw.author),
     icon: nonEmptyString(raw.icon),
     apiVersion: typeof raw.apiVersion === 'number' ? raw.apiVersion : undefined,
-    runtime: raw.runtime === 'isolated' ? 'isolated' : 'trusted',
+    // 缺省按沙箱运行：第三方/AI 生成的清单没写 runtime 时不应直接拿到主窗口能力
+    runtime: raw.runtime === 'trusted' ? 'trusted' : 'isolated',
     permissions: [...permissions],
     tutorials: tutorials.length ? tutorials : undefined,
     contributes,
@@ -348,6 +351,7 @@ interface StoredPlugin {
   permissions?: unknown;
   grantedPermissions?: unknown;
   installedAt?: unknown;
+  runtime?: unknown;
   manifest?: unknown;
 }
 
@@ -406,8 +410,26 @@ function persist() {
     permissions: plugin.manifest.permissions || [],
     grantedPermissions: plugin.grantedPermissions,
     installedAt: plugin.installedAt,
+    runtime: plugin.manifest.runtime,
   }));
   safeStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+}
+
+// 上一次确认过的运行方式：用于发现「isolated → trusted」这类静默提权
+function storedRuntimeMap(): Map<string, unknown> {
+  const map = new Map<string, unknown>();
+  try {
+    const raw = safeStorage.getItem(STORAGE_KEY);
+    if (!raw) return map;
+    const arr = JSON.parse(raw) as unknown;
+    if (!Array.isArray(arr)) return map;
+    for (const item of arr) {
+      if (!isRecord(item)) continue;
+      const id = nonEmptyString(item.id);
+      if (id) map.set(id, (item as StoredPlugin).runtime);
+    }
+  } catch { /* 存储损坏时按未确认处理 */ }
+  return map;
 }
 
 export const plugins = computed(() => _plugins.value);
@@ -445,6 +467,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
   if (!root) return { ok: false, count: 0, skipped: 0, error: 'no-workspace' };
   try {
     clearPluginDiagnosticsPhase('scan');
+    const runtimeBefore = storedRuntimeMap();
     const folderNames = await nativeApi.listPluginFolders(root);
     const next: InstalledPlugin[] = [];
     const seenIds = new Set<string>();
@@ -493,25 +516,30 @@ export async function scanPlugins(): Promise<PluginScanResult> {
 
       const existing = _plugins.value.find((p) => p.manifest.id === manifest.id) || stale;
       const declared = manifest.permissions || [];
-      if (manifest.runtime === 'isolated') {
+      // 旧记录没有 runtime 字段时按当时默认的 trusted 处理，避免升级后把已启用插件全停掉
+      const recordedRuntime = runtimeBefore.get(manifest.id);
+      const trustedBefore = recordedRuntime === undefined || recordedRuntime === 'trusted';
+      if (manifest.runtime === 'trusted') {
         reportPluginDiagnostic({
           pluginId: manifest.id,
           pluginName: manifest.name,
           level: 'warning',
           phase: 'scan',
-          message: t('pluginDiagnosticIsolatedFallback'),
+          message: t('pluginTrustedWarning'),
         });
       }
       if (existing) {
         const missing = declared.filter((permission) => !existing.grantedPermissions.includes(permission));
-        if (existing.enabled && missing.length > 0) {
+        const escalated = manifest.runtime === 'trusted' && !trustedBefore;
+        const reasons = escalated ? [...missing, 'runtime: trusted'] : missing;
+        if (existing.enabled && reasons.length > 0) {
           existing.enabled = false;
           reportPluginDiagnostic({
             pluginId: manifest.id,
             pluginName: manifest.name,
             level: 'warning',
             phase: 'scan',
-            message: tf('pluginDiagnosticPermissionAdded', { permissions: missing.join(', ') }),
+            message: tf('pluginDiagnosticPermissionAdded', { permissions: reasons.join(', ') }),
           });
         }
         existing.manifest = manifest;
@@ -651,18 +679,26 @@ export interface PluginPanelEntry {
   panel: PluginPanel;
 }
 
+// 面板 HTML 由宿主以 v-html 渲染：沙箱插件的内联事件与脚本类标签在出口处剥掉
+function panelForDisplay(pluginId: string, panel: PluginPanel): PluginPanel {
+  if (!panel.html) return panel;
+  const plugin = getPlugin(pluginId);
+  if (!plugin || plugin.manifest.runtime === 'trusted') return panel;
+  return { ...panel, html: sanitizePluginHtml(panel.html) };
+}
+
 export function getPluginPanels(): PluginPanelEntry[] {
   const entries = new Map<string, PluginPanelEntry>();
   for (const plugin of getEnabledPlugins()) {
     for (const panel of plugin.manifest.contributes?.panels || []) {
-      entries.set(`${plugin.manifest.id}:${panel.id}`, { pluginId: plugin.manifest.id, panel });
+      entries.set(`${plugin.manifest.id}:${panel.id}`, { pluginId: plugin.manifest.id, panel: panelForDisplay(plugin.manifest.id, panel) });
     }
   }
   for (const panel of pluginRuntimePanels.value) {
     if (!isPluginEnabled(panel.pluginId)) continue;
     entries.set(`${panel.pluginId}:${panel.id}`, {
       pluginId: panel.pluginId,
-      panel: { id: panel.id, title: panel.title, icon: panel.icon, html: panel.html },
+      panel: panelForDisplay(panel.pluginId, { id: panel.id, title: panel.title, icon: panel.icon, html: panel.html }),
     });
   }
   return [...entries.values()];
@@ -793,6 +829,7 @@ export async function activatePluginScripts(): Promise<void> {
 
     const cleanups: (() => void)[] = [];
     const host = createPluginHost(plugin, cleanups);
+    const sandboxed = plugin.manifest.runtime !== 'trusted';
 
     try {
       for (const file of scripts) {
@@ -819,10 +856,20 @@ export async function activatePluginScripts(): Promise<void> {
           }, err);
           continue;
         }
-        const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+        const prepared = sandboxed ? sandboxPluginSource(code) : null;
+        if (prepared && !prepared.ok) {
+          reportPluginDiagnostic({
+            pluginId: plugin.manifest.id,
+            pluginName: plugin.manifest.name,
+            phase: 'activation',
+            message: tf('pluginDiagnosticScriptActivateFailed', { file }),
+          }, `沙箱拒绝：${prepared.reason}`);
+          continue;
+        }
+        const url = URL.createObjectURL(new Blob([prepared?.source ?? code], { type: 'text/javascript' }));
         try {
           const mod = await import(/* @vite-ignore */ url);
-          const result = await mod.activate?.(host);
+          const result = await (sandboxed ? mod.__boot?.(host) : mod.activate?.(host));
           if (typeof result === 'function') cleanups.push(result);
         } catch (err) {
           reportPluginDiagnostic({
