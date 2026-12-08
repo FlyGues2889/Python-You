@@ -161,7 +161,7 @@ const pickTopic = (topicId: string) => {
       @select-topic="(topicId: string) => emit('select-topic', topicId)"
       @load-code-to-editor="(payload: any) => emit('load-code-to-editor', payload)"
       @toggle-completed="props.topicId && toggleCompleted(props.topicId)"
-      @open-quiz="(topicId: string) => emit('open-quiz', topicId)"
+      @open-quiz="() => props.topicId && emit('open-quiz', props.topicId)"
       @return-to-quiz="() => {}"
       @contextmenu-tutorial="(event: MouseEvent) => emit('contextmenu-tutorial', event)"
       @back-to-home="() => {}"

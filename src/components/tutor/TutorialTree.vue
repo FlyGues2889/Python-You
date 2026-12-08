@@ -643,6 +643,10 @@ const filteredStages = computed(() => {
   scrollbar-color: color-mix(in srgb, var(--outline) 40%, transparent) transparent;
   padding: 4px 12px;
   padding-right: max(0px, calc(12px - var(--tree-scrollbar-width, 0px)));
+  /* 搜索结果的分组吸附条要盖住滚上来的行，底色必须与侧栏一致；
+     容器上内边距 4px：吸附位置同步上移 4px，否则条上方会漏出半行结果 */
+  --tutor-search-surface: var(--surface-color);
+  --tutor-search-sticky-top: -4px;
 }
 
 /* M3E 动作列表：单行行高由 --m3e-list-item-one-line-height 控制，上下留白归零；

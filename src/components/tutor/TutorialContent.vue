@@ -514,14 +514,11 @@ const onCodeHover = (e: MouseEvent) => {
         </div>
 
         <!-- 从测验里搜索跳到文章：保留回测验的入口，不把做到一半的测验丢掉 -->
-        <div v-if="returnToQuizTopicId" class="quiz-return-bar">
-          <span class="material-symbols-rounded quiz-return-icon">fact_check</span>
-          <span class="quiz-return-text">{{ t('returnToQuizHint') }}</span>
-          <m3e-button variant="tonal" size="small" @click="emit('return-to-quiz')">
-            <span slot="icon" class="material-symbols-rounded">arrow_back</span>
-            {{ t('returnToQuiz') }}
-          </m3e-button>
-        </div>
+        <m3e-button v-if="returnToQuizTopicId" class="quiz-return-btn" variant="tonal" size="small"
+          @click="emit('return-to-quiz')">
+          <span slot="icon" class="material-symbols-rounded">arrow_back</span>
+          {{ t('returnToQuiz') }}
+        </m3e-button>
 
         <!-- Meta Info Bar -->
         <div class="meta-info-bar">
@@ -561,7 +558,7 @@ const onCodeHover = (e: MouseEvent) => {
                 @click="copyCode(topic.content.codeExample!, 'main')">
                 <span class="material-symbols-rounded">{{ copiedCodeKey === 'main' ? 'check' : 'content_copy' }}</span>
               </m3e-icon-button>
-              <m3e-button class="tutorial-run-btn" variant="filled" size="extra-small" :title="t('tutorialClickToRun')"
+              <m3e-button class="tutorial-run-btn" variant="filled" size="extra-small"
                 @click="openInEditor(topic.content.codeExample!)">
                 <span slot="icon" class="material-symbols-rounded">play_arrow</span>
                 {{ t('tutorialRunInIDE') }}
@@ -615,7 +612,7 @@ const onCodeHover = (e: MouseEvent) => {
                 </m3e-icon-button>
                 <m3e-button class="tutorial-run-btn" variant="filled" size="extra-small" @click="openInEditor(section.code!)">
                   <span slot="icon" class="material-symbols-rounded">play_arrow</span>
-                  {{ t('tutorialImportAndRun') }}
+                  {{ t('tutorialRunInIDE') }}
                 </m3e-button>
               </div>
             </div>
@@ -817,29 +814,9 @@ m3e-breadcrumb {
   --m3e-breadcrumb-item-container-height: 32px;
 }
 
-/* 测验未结束时的返回提示：与正文卡片同一套描边和圆角 */
-.quiz-return-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+/* 从测验跳过来时，正文顶部只留一个回测验的按钮，不再套一层提示条 */
+.quiz-return-btn {
   margin-bottom: 16px;
-  padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, var(--secondary) 18%, transparent);
-  border-radius: 12px;
-  background-color: color-mix(in srgb, var(--secondary-container) 45%, transparent);
-}
-
-.quiz-return-icon {
-  font-size: 1.125rem;
-  color: var(--secondary);
-  flex-shrink: 0;
-}
-
-.quiz-return-text {
-  flex: 1;
-  min-width: 0;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
 }
 
 .article-title {
@@ -935,6 +912,8 @@ m3e-breadcrumb {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 6px;
   padding: 10px 16px;
   background-color: var(--surface-variant);
   color: var(--text-secondary);
@@ -944,18 +923,21 @@ m3e-breadcrumb {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .code-title {
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
 }
 
 pre,

@@ -19,7 +19,8 @@ export default defineComponent({
   },
   emits: {
     'update:value': (_value: number) => true,
-    collapse: (_side: 'start' | 'end', _lastValue?: number) => true,
+    /** reason: user = 用户拖动/键盘主动收起；constraint = 容器宽度不足时被动收起 */
+    collapse: (_side: 'start' | 'end', _lastValue?: number, _reason?: 'user' | 'constraint') => true,
     expand: (_side: 'start' | 'end') => true,
   },
   setup(props, { emit, slots }) {
@@ -152,7 +153,7 @@ export default defineComponent({
           }
           // 向内拖动或图标不够明显：收起，并记住最后一个合法宽度
           emit('update:value', 0);
-          emit('collapse', 'start', Math.max(state.lastValidValue, startMinValue()));
+          emit('collapse', 'start', Math.max(state.lastValidValue, startMinValue()), 'user');
         } else if (props.endMinPx > 0 && state.lastValue < 100 && endWidth < props.endMinPx) {
           const progress = endWidth / props.endMinPx;
           if (endOutward && progress >= EXPAND_RELEASE_PROGRESS) {
@@ -161,13 +162,13 @@ export default defineComponent({
             return;
           }
           emit('update:value', 100);
-          emit('collapse', 'end');
+          emit('collapse', 'end', undefined, 'user');
         } else if (state.lastValue <= props.collapseThreshold) {
           emit('update:value', 0);
-          emit('collapse', 'start', state.lastValue);
+          emit('collapse', 'start', state.lastValue, 'user');
         } else if (state.lastValue >= 100 - props.collapseThreshold) {
           emit('update:value', 100);
-          emit('collapse', 'end');
+          emit('collapse', 'end', undefined, 'user');
         }
       }
       stopDrag();
@@ -187,7 +188,7 @@ export default defineComponent({
         const next = clamp(props.value - step);
         if (props.startMinPx > 0 && next > 0 && startPaneSize(next) < props.startMinPx) {
           emit('update:value', 0);
-          emit('collapse', 'start', Math.max(props.value, startMinValue()));
+          emit('collapse', 'start', Math.max(props.value, startMinValue()), 'user');
         } else {
           emit('update:value', next);
         }
@@ -203,7 +204,7 @@ export default defineComponent({
         // 与拖动一致：结束面板不足最小宽度时直接收起，而不是停在一个过窄的宽度
         if (props.endMinPx > 0 && props.value < 100 && endPaneSize(next) < props.endMinPx) {
           emit('update:value', 100);
-          emit('collapse', 'end');
+          emit('collapse', 'end', undefined, 'user');
         } else {
           emit('update:value', next);
         }
@@ -211,12 +212,12 @@ export default defineComponent({
       } else if (e.key === 'Home') {
         const value = clamp(props.min);
         emit('update:value', value);
-        if (value <= props.collapseThreshold) emit('collapse', 'start', props.value);
+        if (value <= props.collapseThreshold) emit('collapse', 'start', props.value, 'user');
         e.preventDefault();
       } else if (e.key === 'End') {
         const value = clamp(props.max);
         emit('update:value', value);
-        if (value >= 100 - props.collapseThreshold) emit('collapse', 'end');
+        if (value >= 100 - props.collapseThreshold) emit('collapse', 'end', undefined, 'user');
         e.preventDefault();
       }
     };
@@ -238,7 +239,7 @@ export default defineComponent({
       } else {
         // 容器本身放不下最小宽度：和拖动到边界一样收起结束面板
         emit('update:value', 100);
-        emit('collapse', 'end');
+        emit('collapse', 'end', undefined, 'constraint');
       }
     };
 
@@ -248,7 +249,7 @@ export default defineComponent({
       if (orientationSize() <= 0) return;
       if (startPaneSize(props.value) >= props.startMinPx) return;
       emit('update:value', 0);
-      emit('collapse', 'start', startMinValue());
+      emit('collapse', 'start', startMinValue(), 'constraint');
     };
 
     // 启动或窗口布局过渡期间宽度会短暂偏小；等布局稳定后再判断最小宽度，

@@ -386,8 +386,18 @@ const openQuiz = (topicId: string) => {
   refreshQuizStats();
 };
 
-const backToArticle = () => {
-  // 从测验 / 测验目录返回时，回到测验所属的那篇文章（而不是进入测验前的那篇）
+// 学习首页错题本的「重新作答」：先进所属系列，再直接落到该题的测验页
+const openQuizTopic = (topicId: string) => {
+  if (props.mobile) return;
+  const series = getSeriesByTopicId(topicId);
+  if (!series) return;
+  activeSeriesId.value = series.id;
+  openQuiz(topicId);
+  // 从首页进来没有可返回的上一步，返回按钮回学习首页而不是上一篇
+  viewHistory.value = [];
+};
+
+const backToArticle = () => {  // 从测验 / 测验目录返回时，回到测验所属的那篇文章（而不是进入测验前的那篇）
   if (quizTopicId.value) {
     activeTopicId.value = quizTopicId.value;
     safeStorage.setItem('python_you_last_tutorial_topic', quizTopicId.value);
@@ -436,6 +446,7 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
         @open-series="openSeries"
         @open-quiz-directory="openQuizDirectory"
         @open-topic="openTopicFromSearch"
+        @open-quiz-topic="openQuizTopic"
       />
 
       <template v-else>
@@ -638,5 +649,17 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
   margin: 0;
   border-radius: 0;
   --m3e-content-pane-container-padding: 16px;
+}
+
+/* 学习首页与测验目录沿用同一套纸面：窄屏下必须和正文一样贴边 + 16px 内边距，
+   否则三页切换时文字距窗口边缘会在 16 与 44 之间跳 */
+@media (max-width: 839.98px) {
+  .tutorial-main-view :deep(.tutorial-content-view),
+  .tutorial-main-view :deep(.learn-home),
+  .tutorial-main-view :deep(.quiz-directory) {
+    margin: 0;
+    border-radius: 0;
+    --m3e-content-pane-container-padding: 16px;
+  }
 }
 </style>
