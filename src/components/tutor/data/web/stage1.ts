@@ -30,7 +30,7 @@ export const webStage1: TutorialStage = {
           {
             heading: '一次访问发生了什么',
             text: '在地址栏输入网址回车后：\n1. 浏览器把网址翻译成服务器地址。\n2. 向服务器发出 HTTP 请求。\n3. 服务器找到对应资源，返回响应（网页 HTML 或数据）。\n4. 浏览器把 HTML 渲染成页面。\n后面学的「接口」就是服务器返回结构化数据（而非整页 HTML）给程序用。',
-            code: `# 用字典模拟一次浏览器与服务器的对话\nbrowser = "请求: GET /index.html"\nserver = "响应: 200 OK, 返回首页网页内容"\n\nprint("浏览器发出:", browser)\nprint("服务器返回:", server)`,
+            code: `# 一次请求与响应用两行文本表示\nbrowser = "请求: GET /index.html"\nserver = "响应: 200 OK, 返回首页网页内容"\n\nprint("浏览器发出:", browser)\nprint("服务器返回:", server)`,
             callouts: [
               { variant: 'secondary', label: '补充说明', content: '接口（API）是这一流程的变体：服务器返回结构化 JSON 而非整页 HTML，供程序直接读取。' }
             ]
@@ -73,7 +73,7 @@ export const webStage1: TutorialStage = {
           },
           {
             heading: '拆解一个 URL',
-            text: 'Python 标准库 `urllib.parse` 能自动拆解 URL。下面这段代码离线运行，把一个 URL 拆成各部分。',
+            text: 'Python 标准库 `urllib.parse` 能自动拆解 URL。下面这段代码把一个 URL 拆成各部分。',
             code: `from urllib.parse import urlparse, parse_qs\n\nurl = "https://example.com/users?id=1&sort=name"\nparts = urlparse(url)\nprint("协议:", parts.scheme)\nprint("域名:", parts.netloc)\nprint("路径:", parts.path)\nprint("参数:", parts.query)`,
             callouts: [
               { variant: 'tertiary', label: '小技巧', content: '想进一步把查询串拆成字典，用 `parse_qs(parts.query)`，会得到 `{"id": ["1"], "sort": ["name"]}`。' }
@@ -120,7 +120,7 @@ export const webStage1: TutorialStage = {
             }
           },
         ],
-        codeExample: `# 模拟根据状态码给出提示\nstatus = 404\nif status == 200:\n    print("请求成功")\nelif status == 404:\n    print("页面不存在，请检查网址")\nelif status >= 500:\n    print("服务器出错，请稍后再试")\nelse:\n    print("请求异常，状态码:", status)`,
+        codeExample: `# 根据状态码给出提示\nstatus = 404\nif status == 200:\n    print("请求成功")\nelif status == 404:\n    print("页面不存在，请检查网址")\nelif status >= 500:\n    print("服务器出错，请稍后再试")\nelse:\n    print("请求异常，状态码:", status)`,
         takeaways: [
           '状态码是服务器返回的三位数字回执',
           '2xx 成功、3xx 跳转、4xx 客户端错误、5xx 服务器错误',
@@ -157,7 +157,7 @@ export const webStage1: TutorialStage = {
           },
           {
             heading: '用字典表示请求头',
-            text: '在 Python 里，请求头就是一个字典。下面模拟一个带登录凭证的请求头。',
+            text: '在 Python 里，请求头就是一个字典。下面组成一个带登录凭证的请求头。',
             code: `headers = {\n    "User-Agent": "Python-learning/1.0",\n    "Content-Type": "application/json",\n    "Authorization": "Bearer my-token-123"\n}\n\nprint("请求头字段数:", len(headers))\nprint("内容类型:", headers["Content-Type"])\nprint("是否带凭证:", "Authorization" in headers)`,
             callouts: [
               { variant: 'tertiary', label: '最佳实践', content: '发送 JSON 数据时 Content-Type 必须设为 application/json，否则服务器可能无法正确解析请求体。' }
@@ -247,7 +247,7 @@ export const webStage1: TutorialStage = {
             }
           },
         ],
-        codeExample: `# 模拟一个 REST 风格的接口请求\nendpoint = "/users/1"\nmethod = "GET"\nprint(f"请求 {method} {endpoint} → 返回该用户的 JSON 数据")`,
+        codeExample: `import requests\n\nresp = requests.get("https://api.github.com/zen", timeout=10)\nprint("GET /zen →", resp.status_code)\nprint("返回内容:", resp.text)`,
         takeaways: [
           'API 是服务器开放给程序调用的接口，返回 JSON',
           'REST 用 URL 表示资源（/users/1）',
@@ -255,7 +255,7 @@ export const webStage1: TutorialStage = {
           '看懂这套约定就能读懂大多数 API 文档'
         ],
         tips: [
-          '实际调用 API 需要联网和 `requests` 库，在本机 Python 环境运行。',
+          '`requests` 首次运行会提示安装，接口需要联网。',
           '接口文档通常列出每个端点的 URL、方法、参数和返回示例。'
         ]
       }

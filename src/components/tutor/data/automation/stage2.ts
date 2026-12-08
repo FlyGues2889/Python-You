@@ -14,8 +14,8 @@ export const autoStage2: TutorialStage = {
       content: {
         overview: '自动化脚本经常要和时间打交道：今天日期是多少、七天后是几号、程序运行了多久。标准库 `datetime` 提供日期时间的表示和计算，是定时任务的基础。',
         sections: [
-          { heading: '获取当前日期', text: '`datetime` 可以获取当前日期，也能通过 `timedelta` 推算未来或过去的日期。\n\n`datetime.date.today()` 拿到今天的日期；`datetime.datetime.now()` 拿到日期加时间。注意：真实运行时的当前时间取决于系统，示例里为了输出确定，直接用固定日期演示。',
-            code: `from datetime import date, timedelta\n\ntoday = date(2026, 9, 26)\nprint("今天:", today)\nprint("7 天后:", today + timedelta(days=7))\nprint("3 天前:", today - timedelta(days=3))`,
+          { heading: '获取当前日期', text: '`datetime` 可以获取当前日期，也能通过 `timedelta` 推算未来或过去的日期。\n\n`datetime.date.today()` 拿到今天的日期；`datetime.datetime.now()` 拿到日期加时间。下面的输出会随运行当天变化。',
+            code: `from datetime import date, timedelta\n\ntoday = date.today()\nprint("今天:", today)\nprint("7 天后:", today + timedelta(days=7))\nprint("3 天前:", today - timedelta(days=3))`,
             callouts: [
               { variant: 'tertiary', label: '小技巧', content: '`strftime("%Y-%m-%d")` 把日期转成字符串，常用于生成带日期的文件名，如 `backup_2026-09-26.zip`。' }
             ]
@@ -23,13 +23,13 @@ export const autoStage2: TutorialStage = {
           {
             heading: 'timedelta 时间推算',
             text: '`timedelta(days=n)` 表示一段时间，和日期相加减就能推算未来或过去的日期。',
-            code: `from datetime import date, timedelta\n\ntoday = date(2026, 9, 26)\nfor i in range(5):\n    day = today + timedelta(days=i)\n    print(f"第{i+1}天: {day.strftime('%Y-%m-%d')}")`,
+            code: `from datetime import date, timedelta\n\ntoday = date.today()\nfor i in range(5):\n    day = today + timedelta(days=i)\n    print(f"第{i+1}天: {day.strftime('%Y-%m-%d')}")`,
             callouts: [
               { variant: 'error', label: '常见错误', content: '`timedelta` 只能和 `date/datetime` 对象相加减，不能直接和字符串日期运算，需先用 `strptime` 把字符串转成日期。' }
             ]
           },
         ],
-        codeExample: `from datetime import date, timedelta\n\nd = date(2026, 1, 1)\nprint("一个月后约:", d + timedelta(days=30))\nprint("格式化:", d.strftime("%Y 年 %m 月 %d 日"))`,
+        codeExample: `from datetime import date, timedelta\n\nd = date.today()\nprint("30 天后:", d + timedelta(days=30))\nprint("格式化:", d.strftime("%Y 年 %m 月 %d 日"))`,
         takeaways: [
           '`datetime.date.today()` 获取当前日期',
           '`timedelta(days=n)` 表示时间差，可与日期加减',
@@ -37,7 +37,7 @@ export const autoStage2: TutorialStage = {
           '定时脚本常用它生成带日期的文件名'
         ],
         tips: [
-          '示例为输出确定用了固定日期；真实脚本用 `date.today()`。',
+          '输出随运行日期变化，写脚本时直接用 `date.today()`，不要写死日期。',
           '定时备份可把日期拼进文件名，如 `backup_2026-09-26.zip`。'
         ]
       }
@@ -50,15 +50,14 @@ export const autoStage2: TutorialStage = {
       content: {
         overview: '`os` 负责路径，而真正「复制文件、移动文件夹、打包压缩」要靠 `shutil`（shell 工具）。它是写备份脚本的核心模块：一行代码就能复制或打包整个目录。',
         sections: [
-          { heading: '常用操作', text: '`shutil` 提供文件和目录级的复制、移动与打包操作。\n\n• `shutil.copy(源, 目标)`：复制单个文件。\n• `shutil.move(源, 目标)`：移动或重命名。\n• `shutil.make_archive(名字, "zip", 目录)`：把目录打包成 `zip`。\n本节的备份逻辑用字符串演示，真实操作需在本机指定路径。',
-            code: `import shutil\n\n# 演示备份思路：把源目录打包成 zip\n# shutil.make_archive("backup_2026", "zip", root_dir="documents")\nprint("备份动作：把 documents 目录打包成 backup_2026.zip")\nprint("源: documents/  →  产物: backup_2026.zip")`,
-            notes: '真实的复制、打包会操作硬盘文件，需在本机 Python 环境指定真实路径运行，本应用内仅演示写法。',
+          { heading: '常用操作', text: '`shutil` 提供文件和目录级的复制、移动与打包操作。\n\n• `shutil.copy(源, 目标)`：复制单个文件。\n• `shutil.move(源, 目标)`：移动或重命名。\n• `shutil.make_archive(名字, "zip", 目录)`：把目录打包成 `zip`。\n下面的例子建一个临时目录，写入两个文件后真实打包。',
+            code: `import shutil\nimport tempfile\nfrom pathlib import Path\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    src = folder / "documents"\n    src.mkdir()\n    (src / "report.txt").write_text("季度报告", encoding="utf-8")\n    (src / "notes.txt").write_text("会议记录", encoding="utf-8")\n\n    archive = shutil.make_archive(str(folder / "backup_2026"), "zip", root_dir=src)\n    print("源目录:", src)\n    print("打包产物:", Path(archive).name)\n    print("压缩包大小:", Path(archive).stat().st_size, "字节")`,
             callouts: [
               { variant: 'error', label: '注意事项', content: '`shutil.move` 到的目标路径若已有同名文件会被覆盖，移动前先确认目标无重名，避免误删原有文件。' }
             ]
           },
         ],
-        codeExample: `import shutil\n\nprint("备份流程:")\nprint("1. 复制源文件到备份目录")\nprint("2. 把目录打包成带日期的 zip")`,
+        codeExample: `import shutil\nimport tempfile\nfrom pathlib import Path\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    src = folder / "data.csv"\n    src.write_text("城市,销售额\\n上海,300", encoding="utf-8")\n\n    backup = folder / "backup"\n    backup.mkdir()\n    shutil.copy(src, backup)\n    print("复制完成:", [p.name for p in backup.iterdir()])`,
         takeaways: [
           '`shutil.copy` 复制单个文件',
           '`shutil.move` 移动或重命名',
@@ -67,7 +66,7 @@ export const autoStage2: TutorialStage = {
         ],
         tips: [
           '打包压缩是定时备份的常见产物。',
-          '真实文件操作在本机环境运行，指定真实路径。'
+          '备份前先确认目标路径和文件名，避免覆盖已有备份。'
         ]
       }
     },
@@ -115,22 +114,21 @@ export const autoStage2: TutorialStage = {
       content: {
         overview: '这一课把文件操作、`pandas` 统计、日志串成一个完整的小脚本：自动汇总一组销售数据并打印结果。按同样的结构替换数据源，即可改造成实际工具。',
         sections: [
-          { heading: '完整脚本示例', text: '这个脚本完成三件事：构造数据、按城市分组汇总、打印结果和日志。它不依赖外部文件，离线可运行。',
-            code: `import logging\nimport pandas as pd\nfrom io import StringIO\n\nlogging.basicConfig(level=logging.INFO, format="%(message)s")\n\ncsv_text = "城市,销售额\\n上海,300\\n上海,500\\n北京,200\\n北京,400"\ndf = pd.read_csv(StringIO(csv_text))\n\nlogging.info("开始汇总，共 %d 条记录", len(df))\nsummary = df.groupby("城市")["销售额"].sum()\nfor city, amount in summary.items():\n    print(f"{city}: {amount}")\nlogging.info("汇总完成")`,
+          { heading: '完整脚本示例', text: '这个脚本完成三件事：读取 CSV、按城市分组汇总、打印结果和日志。',
+            code: `import logging\nimport tempfile\nfrom pathlib import Path\nimport pandas as pd\n\nlogging.basicConfig(level=logging.INFO, format="%(message)s")\n\nwith tempfile.TemporaryDirectory() as tmp:\n    csv_path = Path(tmp) / "sales.csv"\n    csv_path.write_text("城市,销售额\\n上海,300\\n上海,500\\n北京,200\\n北京,400", encoding="utf-8")\n    df = pd.read_csv(csv_path)\n\n    logging.info("开始汇总，共 %d 条记录", len(df))\n    summary = df.groupby("城市")["销售额"].sum()\n    for city, amount in summary.items():\n        print(f"{city}: {amount}")\n    logging.info("汇总完成")`,
             callouts: [
               { variant: 'primary', label: '核心概念', content: '实用自动化脚本常是三段式：读取数据 → 统计处理 → 输出结果。把每步封装成函数，便于复用和单独测试。' }
             ]
           },
           {
             heading: '怎么改成自己的脚本',
-            text: '改造思路：\n1. 把 `csv_text` 换成实际数据文件（`pd.read_csv("data.csv")`）。\n2. 把 `groupby` 的列换成需要统计的维度。\n3. 把结果用 `to_csv` 保存，或用 `logging` 记录。\n改完就是一个真实可用的自动化报表脚本。',
-            notes: '真实脚本里数据来自文件，这里用 `StringIO` 模拟，方便离线演示完整流程。',
+            text: '改造思路：\n1. 把 `csv_path` 换成实际数据文件路径。\n2. 把 `groupby` 的列换成需要统计的维度。\n3. 把结果用 `to_csv` 保存，或用 `logging` 记录。\n改完就是一个真实可用的自动化报表脚本。',
             callouts: [
-              { variant: 'tertiary', label: '小技巧', content: '改造时先用自己的小数据文件替换 `StringIO` 模拟数据，跑通后再接真实大文件，逐步替换降低排错难度。' }
+              { variant: 'tertiary', label: '小技巧', content: '先用小数据文件跑通，再换成真实大文件，逐步替换降低排错难度。' }
             ]
           },
         ],
-        codeExample: `import pandas as pd\nfrom io import StringIO\n\ncsv_text = "商品,数量\\n笔,10\\n笔,7\\n本,5\\n本,9"\ndf = pd.read_csv(StringIO(csv_text))\nprint("各商品总销量:")\nprint(df.groupby("商品")["数量"].sum())`,
+        codeExample: `import tempfile\nfrom pathlib import Path\nimport pandas as pd\n\nwith tempfile.TemporaryDirectory() as tmp:\n    csv_path = Path(tmp) / "goods.csv"\n    csv_path.write_text("商品,数量\\n笔,10\\n笔,7\\n本,5\\n本,9", encoding="utf-8")\n    df = pd.read_csv(csv_path)\n\n    print("各商品总销量:")\n    print(df.groupby("商品")["数量"].sum())`,
         takeaways: [
           '完整自动化脚本：读取 → 统计 → 输出',
           '可把示例改成读取自己的 CSV 文件',

@@ -1037,6 +1037,7 @@ with tempfile.TemporaryDirectory() as tmp:
             heading: '环境变量与进程',
             text: '`os.environ` 是环境变量映射，`get()` 读取时可以提供默认值。`os.getcwd()` 返回当前工作目录，`os.chdir()` 切换目录。`os.system()` 执行 shell 命令但难以控制输入输出，需要调用外部程序时使用 `subprocess.run()`，并显式设置 check、`capture_output` 等参数。',
             code: `import os
+import subprocess
 import sys
 
 print("当前目录:", os.getcwd())
@@ -1044,15 +1045,16 @@ print("PATH 是否存在:", "PATH" in os.environ)
 print("自定义变量:", os.environ.get("APP_MODE", "development"))
 print("解释器路径:", sys.executable)
 
-# 调用外部程序时使用 subprocess，示例：
-# result = subprocess.run(
-#     [sys.executable, "-c", "print(1 + 2)"],
-#     capture_output=True,
-#     text=True,
-#     check=True,
-# )
-# print(result.stdout)
-print("子进程调用需要在本机解释器中运行")`
+try:
+    result = subprocess.run(
+        [sys.executable, "-c", "print(1 + 2)"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    print("子进程输出:", result.stdout.strip())
+except OSError as exc:
+    print("当前运行环境不能创建子进程:", exc)`
           }
         ],
         codeExample: `from pathlib import Path

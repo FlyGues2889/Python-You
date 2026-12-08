@@ -40,7 +40,7 @@ print("1 + 2 =", 1 + 2)`
           },
           {
             heading: '运行环境说明',
-            text: '桌面端优先使用本机安装的 CPython 解释器；本机没有可用解释器时，会切换到内置的 WebAssembly 版本。两种方式都执行真实的 Python 代码，标准库的大部分功能可用。涉及本地文件、网络端口或图形界面的示例，需要本机解释器才能完整运行，教程会在相应位置说明限制。',
+            text: '桌面端优先使用本机安装的 CPython 解释器；没有可用解释器时使用内置的 WebAssembly 版本。两种方式都执行真实的 Python 代码。',
             callouts: [
               {
                 variant: 'primary',
@@ -537,18 +537,17 @@ print("alias 仍指向原对象 =", alias)`,
 name = input("请输入姓名: ")
 print("读取到的类型:", type(name).__name__)
 print("读取到的内容:", name)`,
-            notes: 'Python You 的终端面板会在程序等待输入时显示输入行。Pyodide 模式下输入通过重放机制实现，交互终端页面不支持 `input()`。'
+            notes: 'Python You 的终端面板会在程序等待输入时显示输入行；交互终端页面不支持 `input()`。'
           },
           {
             heading: '读取数字',
             text: '把输入转换为数字使用 `int()` 或 `float()`。用户输入的内容不受程序控制，格式错误会触发 `ValueError`，因此实际程序通常配合 `try/except` 处理。转换前可以先去除首尾空白，避免多余空格导致转换失败。',
-            code: `raw = " 18 "
+            code: `raw = input("请输入年龄: ")
 age = int(raw.strip())
 print("年龄:", age, "明年:", age + 1)
 
-raw_price = "19.90"
-price = float(raw_price)
-print("价格:", price, "两件总价:", price * 2)`,
+price = float(input("请输入价格: "))
+print("两件总价:", price * 2)`,
             callouts: [
               {
                 variant: 'error',
@@ -560,7 +559,7 @@ print("价格:", price, "两件总价:", price * 2)`,
           {
             heading: '一次读取多个值',
             text: '需要在一行中输入多个值时，可以先用 `split()` 拆分，再用 `map()` 批量转换。`map()` 返回迭代器，通常用 `list()` 或元组解包接收。输入格式与拆分规则必须一致，否则会出现数量不匹配或转换失败。',
-            code: `line = "10 20 30"
+            code: `line = input("输入三个数字（空格分隔）: ")
 parts = line.split()
 numbers = list(map(int, parts))
 print("拆分结果:", parts)
@@ -568,28 +567,25 @@ print("转换结果:", numbers)
 print("总和:", sum(numbers))
 
 # 固定数量时可以直接解包
-a, b = map(int, "3 5".split())
+a, b = map(int, input("输入两个数字: ").split())
 print("a + b =", a + b)`
           },
           {
             heading: '输入校验与异常处理',
-            text: '实际程序不能假设用户一定输入合法内容。常见的处理方式是循环读取，直到得到合法值；或者在转换失败时给出提示并允许重试。下面的示例用固定字符串模拟输入，便于在教程中直接运行；真实程序把 raw 换成 `input()` 即可。',
-            code: `def read_int(raw):
-    try:
-        return int(raw)
-    except ValueError:
-        return None
+            text: '实际程序不能假设用户一定输入合法内容。常见的处理方式是循环读取，直到得到合法值；或者在转换失败时给出提示并允许重试。下面用 `input()` 循环读取，直到拿到整数。',
+            code: `def read_int(prompt):
+    while True:
+        raw = input(prompt)
+        try:
+            return int(raw.strip())
+        except ValueError:
+            print(f"{raw!r} 不是合法整数，请重试")
 
-for raw in ("18", "abc", " 42 "):
-    value = read_int(raw)
-    if value is None:
-        print(f"{raw!r} 不是合法整数")
-    else:
-        print(f"{raw!r} 转换结果: {value}")`
+age = read_int("请输入年龄: ")
+print("年龄:", age)`
           }
         ],
-        codeExample: `# 模拟一行输入并计算平均值
-raw = "80 92 75"
+        codeExample: `raw = input("请输入成绩（空格分隔）: ")
 scores = list(map(int, raw.split()))
 average = sum(scores) / len(scores)
 print("成绩:", scores)

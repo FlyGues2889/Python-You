@@ -195,8 +195,8 @@ export const scrapingQuizzes: TopicQuiz[] = [
       {
         id: 'sp_csv_q3',
         type: 'code',
-        question: '用 StringIO 读取 CSV 文本（上海 300、北京 450、广州 260），打印平均销售额。',
-        starterCode: '# 任务：读入后打印销售额平均值\nimport pandas as pd\nfrom io import StringIO',
+        question: '把 sales.csv 读入后打印平均销售额（上海 300、北京 450、广州 260）。',
+        starterCode: 'import tempfile\nfrom pathlib import Path\nimport pandas as pd\n\nwith tempfile.TemporaryDirectory() as tmp:\n    path = Path(tmp) / "sales.csv"\n    path.write_text("城市,销售额\\n上海,300\\n北京,450\\n广州,260", encoding="utf-8")',
         expectedOutput: '平均销售额: 336.6666666666667'
       },
       {
@@ -229,10 +229,11 @@ export const scrapingQuizzes: TopicQuiz[] = [
       },
       {
         id: 'sp_http_q3',
-        type: 'code',
-        question: '用字典模拟响应：status_code 为 200、body 为《西游记》价格 45 元，打印状态和内容。',
-        starterCode: '# 任务：构造 response 字典并打印 status_code 与 body',
-        expectedOutput: '状态: 200\n内容: 《西游记》价格 45 元'
+        type: 'choice',
+        question: '用 requests 拿到响应后，读取状态码和正文分别用？',
+        options: ['resp.status_code 和 resp.text', 'resp.code 和 resp.body', 'resp.status 和 resp.content', 'resp.header 和 resp.data'],
+        answerIndex: 0,
+        explanation: 'status_code 是状态码，text 是正文；json() 把 JSON 正文转成字典。'
       },
       {
         id: 'sp_http_q4',
@@ -285,7 +286,7 @@ export const scrapingQuizzes: TopicQuiz[] = [
       {
         id: 'sp_requests_q1',
         type: 'choice',
-        question: '在本机用 requests 获取网页内容的正确写法是？',
+        question: '用 requests 获取网页内容的正确写法是？',
         options: ['requests.get(url)', 'requests.fetch(url)', 'requests.html(url)', 'requests.open(url)'],
         answerIndex: 0,
         explanation: 'requests.get(url) 发送 GET 请求，resp.text 取内容。'
@@ -293,10 +294,10 @@ export const scrapingQuizzes: TopicQuiz[] = [
       {
         id: 'sp_requests_q2',
         type: 'choice',
-        question: '为什么本应用内置环境不能直接跑 requests 抓取？',
-        options: ['requests 太慢', '需要联网和本机 Python 环境安装该库', 'requests 不能抓中文网页', 'requests 只支持图片'],
-        answerIndex: 1,
-        explanation: 'requests 需要 pip install 且联网，浏览器内的离线 WASM 环境不支持。'
+        question: '用 requests 抓取网页前，需要具备什么条件？',
+        options: ['安装 requests 库并联网', '必须安装浏览器插件', '只能在 Windows 上运行', '必须使用 HTTPS 代理'],
+        answerIndex: 0,
+        explanation: 'requests 是第三方库，首次运行会提示安装；抓取还需要网络可访问目标地址。'
       },
       {
         id: 'sp_requests_q3',
@@ -378,9 +379,9 @@ export const scrapingQuizzes: TopicQuiz[] = [
       {
         id: 'sp_ethics_q3',
         type: 'code',
-        question: '模拟抓取 3 个页面，逐行打印「正在抓取: 页面名」，最后打印总页数。',
-        starterCode: '# 任务：遍历 ["页面A","页面B","页面C"] 并打印进度\nurls = ["页面A", "页面B", "页面C"]',
-        expectedOutput: '正在抓取: 页面A\n正在抓取: 页面B\n正在抓取: 页面C\n抓取完成，共 3 页'
+        question: '遍历 3 个地址，逐行打印「准备请求: 地址」，最后打印总数。',
+        starterCode: '# 任务：遍历 urls 打印进度\nurls = [\n    "https://api.github.com/zen",\n    "https://api.github.com/repos/python/cpython",\n    "https://api.github.com/rate_limit",\n]',
+        expectedOutput: '准备请求: https://api.github.com/zen\n准备请求: https://api.github.com/repos/python/cpython\n准备请求: https://api.github.com/rate_limit\n共 3 个地址'
       }
     ]
   }

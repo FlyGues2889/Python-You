@@ -192,16 +192,16 @@ export const automationQuizzes: TopicQuiz[] = [
       {
         id: 'auto_csv_q2',
         type: 'choice',
-        question: '离线演示里模拟一个 CSV 文件字符串用的是？',
-        options: ['open()', 'io.StringIO', 'pd.File()', 'csv.mock()'],
-        answerIndex: 1,
-        explanation: 'StringIO 把字符串伪装成内存文件，真实项目换成文件路径。'
+        question: '把 DataFrame 保存成 CSV 文件用哪个方法？',
+        options: ['df.to_csv()', 'df.write_csv()', 'df.save()', 'df.export()'],
+        answerIndex: 0,
+        explanation: 'df.to_csv(path, index=False) 把表格写成 CSV 文件。'
       },
       {
         id: 'auto_csv_q3',
         type: 'code',
         question: '合并两份商品数据（笔 10、本 5 与 笔 7、本 9），打印总销量。',
-        starterCode: '# 任务：concat 后打印 数量 列的总和\nimport pandas as pd\nfrom io import StringIO',
+        starterCode: '# 任务：concat 后打印 数量 列的总和\nimport pandas as pd\n\na = pd.DataFrame({"商品": ["笔", "本"], "数量": [10, 5]})\nb = pd.DataFrame({"商品": ["笔", "本"], "数量": [7, 9]})',
         expectedOutput: '总销量: 31'
       },
       {
@@ -271,9 +271,9 @@ export const automationQuizzes: TopicQuiz[] = [
       {
         id: 'auto_shutil_q3',
         type: 'code',
-        question: '模拟备份流程，逐行打印三步：复制源文件、打包成 zip、完成。',
-        starterCode: '# 任务：按顺序打印备份三步动作',
-        expectedOutput: '1. 复制源文件到备份目录\n2. 把目录打包成带日期的 zip'
+        question: '把 src 目录打包成 tmp 下的 backup.zip，打印「打包完成: backup.zip」。',
+        starterCode: 'import shutil\nimport tempfile\nfrom pathlib import Path\n\nwith tempfile.TemporaryDirectory() as tmp:\n    src = Path(tmp) / "documents"\n    src.mkdir()\n    (src / "note.txt").write_text("hello", encoding="utf-8")',
+        expectedOutput: '打包完成: backup.zip'
       },
       {
         id: 'auto_shutil_q4',
@@ -344,7 +344,7 @@ export const automationQuizzes: TopicQuiz[] = [
         type: 'multi',
         question: '把示例脚本改成自己的报表工具，可以做哪些改动？（多选）',
         options: [
-          '把 StringIO 换成自己的 CSV 文件路径',
+          '把 csv_path 换成自己的 CSV 文件路径',
           '把 groupby 的列换成自己要统计的维度',
           '把结果用 to_csv 保存',
           '删除所有数据直接运行'
@@ -355,8 +355,8 @@ export const automationQuizzes: TopicQuiz[] = [
       {
         id: 'auto_summary_q3',
         type: 'code',
-        question: '用 StringIO 读入商品数据（笔 10、笔 7、本 5、本 9），按商品分组打印总销量。',
-        starterCode: '# 任务：groupby 商品 求数量和，逐行打印 商品: 数值\nimport pandas as pd\nfrom io import StringIO',
+        question: '按商品分组统计销量并打印（笔 10、笔 7、本 5、本 9）。',
+        starterCode: 'import pandas as pd\ndf = pd.DataFrame({"商品": ["笔", "笔", "本", "本"], "数量": [10, 7, 5, 9]})',
         expectedOutput: { mode: 'regex', pattern: '本\\s+14\\s*笔\\s+17', flags: 's' }
       }
     ]

@@ -28,7 +28,7 @@ export const autoStage1: TutorialStage = {
             ]
           },
         ],
-        codeExample: `# 演示自动化思路：批量给一组文件名加序号\nfiles = ["照片.jpg", "报告.pdf", "笔记.txt"]\nfor i, name in enumerate(files, start=1):\n    print(f"{i:02d}_{name}")`,
+        codeExample: `# 批量给一组文件名加序号\nfiles = ["照片.jpg", "报告.pdf", "笔记.txt"]\nfor i, name in enumerate(files, start=1):\n    print(f"{i:02d}_{name}")`,
         takeaways: [
           '自动化解决重复、有规律、数量大的工作',
           '典型场景：批量改名、整理文件、汇总数据、定时任务',
@@ -85,22 +85,22 @@ export const autoStage1: TutorialStage = {
       content: {
         overview: '要批量处理文件，先得能列出文件夹里有什么。`pathlib` 的 `iterdir()` 能遍历文件夹下的每一项，并用 `is_file()` / `is_dir()` 判断它是文件还是文件夹。',
         sections: [
-          { heading: '遍历一个文件夹', text: '遍历目录时，需要判断每一项是文件还是文件夹，再决定处理方式。\n\n这里用模拟的文件名列表演示「遍历 + 判断」的思路，真实项目里换成 `Path("某目录").iterdir()` 即可。',
-            code: `from pathlib import Path\n\n# 用一个目录名构造路径（演示用，不要求真实存在）\nfolder = Path("documents")\nprint("要查看的文件夹:", folder)\nprint("文件夹名:", folder.name)`,
+          { heading: '遍历一个文件夹', text: '遍历目录时，需要判断每一项是文件还是文件夹，再决定处理方式。下面的例子在临时目录里建几个文件，然后逐个判断，真实项目里换成自己的目录路径即可。',
+            code: `import tempfile\nfrom pathlib import Path\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    (folder / "notes").mkdir()\n    (folder / "report.txt").write_text("周报", encoding="utf-8")\n    (folder / "photo.jpg").write_bytes(b"")\n\n    for item in folder.iterdir():\n        kind = "文件夹" if item.is_dir() else "文件"\n        print(kind, item.name)`,
             callouts: [
               { variant: 'tertiary', label: '小技巧', content: '真实目录遍历前先 `print` 每一项确认内容，避免因隐藏文件或子目录导致处理逻辑出错。' }
             ]
           },
           {
             heading: '筛选特定类型文件',
-            text: '`Path.glob("*.后缀")` 能按扩展名筛选文件，比如只找 `.txt` 文件。这里用列表模拟筛选结果。',
-            code: `files = ["note.txt", "photo.jpg", "data.txt", "song.mp3"]\ntext_files = [f for f in files if f.endswith(".txt")]\nprint("文本文件:")\nfor f in text_files:\n    print(" ", f)`,
+            text: '`Path.glob("*.后缀")` 能按扩展名筛选文件，比如只找 `.txt` 文件。下面在临时目录里建几个不同后缀的文件，再用 `glob` 筛出文本文件。',
+            code: `import tempfile\nfrom pathlib import Path\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    for name in ["note.txt", "photo.jpg", "data.txt", "song.mp3"]:\n        (folder / name).touch()\n\n    print("文本文件:")\n    for path in folder.glob("*.txt"):\n        print(" ", path.name)`,
             callouts: [
               { variant: 'primary', label: '核心概念', content: '`Path.glob("*.txt")` 按扩展名筛选文件，递归匹配用 `"**/*.txt"`，比手动 `endswith` 更灵活且能跨子目录查找。' }
             ]
           },
         ],
-        codeExample: `files = ["报告.pdf", "笔记.txt", "图片.png", "账单.txt"]\nprint("TXT 文件:")\nfor f in files:\n    if f.endswith(".txt"):\n        print(" ", f)`,
+        codeExample: `import tempfile\nfrom pathlib import Path\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    for name in ["报告.pdf", "笔记.txt", "图片.png", "账单.txt"]:\n        (folder / name).touch()\n\n    print("TXT 文件:")\n    for path in folder.glob("*.txt"):\n        print(" ", path.name)`,
         takeaways: [
           '`Path.iterdir()` 遍历文件夹下每一项',
           '`is_file()` 和 `is_dir()` 区分文件与文件夹',
@@ -109,7 +109,7 @@ export const autoStage1: TutorialStage = {
         ],
         tips: [
           '真实目录遍历时先 `print` 一遍确认内容，再写处理逻辑。',
-          '`endswith(".txt")` 是最简单的按后缀筛选方法。'
+          '`glob("*.txt")` 直接按后缀筛选，比手动判断字符串后缀更可靠。'
         ]
       }
     },
@@ -119,24 +119,20 @@ export const autoStage1: TutorialStage = {
       stage: '自动化 > 文件与文件夹',
       summary: '遍历文件后按规则改名，是自动化最经典的用途。先在副本上试。',
       content: {
-        overview: '「把这 200 张照片按日期改名」是自动化最常见的需求。思路是：遍历每个文件、按规则生成新名字、用 rename 改名。这一课用模拟列表演示改名规则。',
+        overview: '「把这 200 张照片按日期改名」是自动化最常见的需求。思路是：遍历每个文件、按规则生成新名字、用 rename 改名。这一课在临时目录里真实改名，规则可以直接套到自己的文件上。',
         sections: [
-          { heading: '生成新文件名', text: '批量改名先按规则生成新文件名，再调用 rename 替换旧名。\n\n常见规则：加序号、统一前缀、改后缀。用 `enumerate` 给文件加两位序号。',
-            code: `files = ["首页.jpg", "详情.jpg", "支付.jpg"]\nrenamed = []\nfor i, name in enumerate(files, start=1):\n    stem = name.split(".")[0]   # 去掉后缀\n    renamed.append(f"page_{i:02d}_{stem}.jpg")\n\nfor old, new in zip(files, renamed):\n    print(f"{old}  →  {new}")`,
+          { heading: '生成新文件名并改名', text: '批量改名先按规则生成新文件名，再调用 `rename()` 替换。\n\n常见规则：加序号、统一前缀、改后缀。下面的示例用 `enumerate` 加两位序号，并在临时目录里真正执行改名。',
+            code: `import tempfile\nfrom pathlib import Path\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    for name in ["首页.jpg", "详情.jpg", "支付.jpg"]:\n        (folder / name).touch()\n\n    for i, path in enumerate(sorted(folder.iterdir()), start=1):\n        new_path = path.with_name(f"page_{i:02d}_{path.stem}{path.suffix}")\n        path.rename(new_path)\n        print(f"{path.name}  →  {new_path.name}")`,
             callouts: [
               { variant: 'tertiary', label: '小技巧', content: '`enumerate(files, start=1)` 的 `start` 控制起始序号，格式 `{i:02d}` 补零让文件名长度一致，排序时不会乱序。' }
             ]
           },
           {
-            heading: '真实重命名',
-            text: '真实项目里用 `Path.rename()`：\n`p = Path("旧名.txt")`\n`p.rename("新名.txt")`\n注意：第一次务必在文件副本上试运行，确认新名字正确再批量执行，避免改错。',
-            notes: 'rename 会真的改动硬盘上的文件名，不可逆。先 `print` 对比新旧名字，确认无误再执行。',
-            callouts: [
-              { variant: 'error', label: '注意事项', content: 'rename 直接改动硬盘且不可逆，务必先在副本目录上试运行，确认新名字正确后再对真实文件批量执行。' }
-            ]
+            heading: '批量执行前先核对',
+            text: '把生成新名字和真正改名分成两步：先 `print` 新旧名字核对规则，确认无误再调用 `rename()`。rename 不可逆，批量操作前先复制一份目录做备份。'
           },
         ],
-        codeExample: `files = ["草稿.txt", "终稿.txt", "备份.txt"]\nfor i, name in enumerate(files, start=1):\n    print(f"第{i}版_{name}")`,
+        codeExample: `import tempfile\nfrom pathlib import Path\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    for name in ["草稿.txt", "终稿.txt", "备份.txt"]:\n        (folder / name).touch()\n\n    for i, path in enumerate(sorted(folder.iterdir()), start=1):\n        new_path = path.with_name(f"第{i}版_{path.name}")\n        path.rename(new_path)\n        print(new_path.name)`,
         takeaways: [
           '批量改名三步：遍历、生成新名、rename',
           '`enumerate(files, start=1)` 适合加序号',
@@ -193,8 +189,8 @@ export const autoStage1: TutorialStage = {
       content: {
         overview: '公司里每周都会导出一堆 CSV 报表，手动复制粘贴汇总很痛苦。`pandas` 能批量读取多个 CSV、合并成一张大表、再做统计。这一课练习这个典型流程。',
         sections: [
-          { heading: '读取并合并多个 CSV', text: '多个结构相同的 CSV 可以用 `pandas` 读取后合并，再统一统计。\n\n在离线演示里用 `StringIO` 模拟两个 CSV 文本，分别读成 `DataFrame` 后用 `pd.concat` 合并。真实项目里换成 `pd.read_csv("文件路径")`。',
-            code: `import pandas as pd\nfrom io import StringIO\n\nweek1 = "城市,销售额\\n上海,300\\n北京,200"\nweek2 = "城市,销售额\\n上海,500\\n北京,400"\n\ndf1 = pd.read_csv(StringIO(week1))\ndf2 = pd.read_csv(StringIO(week2))\nall_data = pd.concat([df1, df2], ignore_index=True)\n\nprint("合并后总行数:", len(all_data))\nprint("总销售额:", all_data["销售额"].sum())`,
+          { heading: '读取并合并多个 CSV', text: '多个结构相同的 CSV 可以用 `pandas` 读取后合并，再统一统计。\n\n下面的例子把两份 CSV 写进临时目录，再用 `pd.read_csv` 读入，最后用 `pd.concat` 合并。',
+            code: `import tempfile\nfrom pathlib import Path\nimport pandas as pd\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    (folder / "week1.csv").write_text("城市,销售额\\n上海,300\\n北京,200", encoding="utf-8")\n    (folder / "week2.csv").write_text("城市,销售额\\n上海,500\\n北京,400", encoding="utf-8")\n\n    df1 = pd.read_csv(folder / "week1.csv")\n    df2 = pd.read_csv(folder / "week2.csv")\n    all_data = pd.concat([df1, df2], ignore_index=True)\n\n    print("合并后总行数:", len(all_data))\n    print("总销售额:", all_data["销售额"].sum())`,
             callouts: [
               { variant: 'tertiary', label: '小技巧', content: '`pd.concat` 时加 `ignore_index=True` 让合并后行号重新连续，避免出现重复索引影响后续按位置定位。' }
             ]
@@ -202,18 +198,18 @@ export const autoStage1: TutorialStage = {
           {
             heading: '按城市汇总',
             text: '合并后用 `groupby` 按城市汇总，就得到每个城市两周的总业绩。',
-            code: `import pandas as pd\nfrom io import StringIO\n\nweek1 = "城市,销售额\\n上海,300\\n北京,200"\nweek2 = "城市,销售额\\n上海,500\\n北京,400"\ndf = pd.concat([pd.read_csv(StringIO(week1)), pd.read_csv(StringIO(week2))])\n\nprint("各城市总销售额:")\nprint(df.groupby("城市")["销售额"].sum())`,
+            code: `import tempfile\nfrom pathlib import Path\nimport pandas as pd\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    (folder / "week1.csv").write_text("城市,销售额\\n上海,300\\n北京,200", encoding="utf-8")\n    (folder / "week2.csv").write_text("城市,销售额\\n上海,500\\n北京,400", encoding="utf-8")\n\n    df = pd.concat([pd.read_csv(folder / "week1.csv"), pd.read_csv(folder / "week2.csv")])\n\n    print("各城市总销售额:")\n    print(df.groupby("城市")["销售额"].sum())`,
             callouts: [
               { variant: 'primary', label: '核心概念', content: '`groupby` 是分组汇总的核心：先按某列分组，再对每组应用聚合函数（`sum/mean/count`），类似 Excel 的数据透视表。' }
             ]
           },
         ],
-        codeExample: `import pandas as pd\nfrom io import StringIO\n\na = "商品,数量\\n笔,10\\n本,5"\nb = "商品,数量\\n笔,7\\n本,9"\ndf = pd.concat([pd.read_csv(StringIO(a)), pd.read_csv(StringIO(b))])\nprint("总销量:", df["数量"].sum())`,
+        codeExample: `import tempfile\nfrom pathlib import Path\nimport pandas as pd\n\nwith tempfile.TemporaryDirectory() as tmp:\n    folder = Path(tmp)\n    (folder / "a.csv").write_text("商品,数量\\n笔,10\\n本,5", encoding="utf-8")\n    (folder / "b.csv").write_text("商品,数量\\n笔,7\\n本,9", encoding="utf-8")\n\n    df = pd.concat([pd.read_csv(folder / "a.csv"), pd.read_csv(folder / "b.csv")])\n    print("总销量:", df["数量"].sum())`,
         takeaways: [
           '`pd.concat([df1, df2])` 合并多张表',
           '批量报表读取后先合并再 `groupby` 汇总',
-          '离线演示用 `StringIO` 模拟文件',
-          '真实项目换成 `pd.read_csv("文件路径")`'
+          '`pd.read_csv(path)` 直接读取磁盘上的 CSV 文件',
+          '结果可以用 `df.to_csv(path)` 存回文件'
         ],
         tips: [
           '合并时 `ignore_index=True` 让行号重新连续。',

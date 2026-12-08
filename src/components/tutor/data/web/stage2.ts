@@ -82,31 +82,31 @@ export const webStage2: TutorialStage = {
       id: 'web_api_call',
       title: '调用 API 取数据',
       stage: 'Web > 处理 Web 数据',
-      summary: '把请求和解析串起来：发 GET 请求拿到 JSON，用 `json` 解析后取值。需本机联网运行。',
+      summary: '把请求和解析串起来：发 GET 请求拿到 JSON，用 `json` 解析后取值。',
       content: {
-        overview: '前面分别学了请求、状态码、JSON 解析。现在把它们串成完整流程：用 `requests` 发请求，判断状态码，再用 `json` 解析返回数据。注意这需要联网和本机 Python 环境。',
+        overview: '前面分别学了请求、状态码、JSON 解析。现在把它们串成完整流程：用 `requests` 发请求，判断状态码，再用 `resp.json()` 解析返回数据。',
         sections: [
-          { heading: '完整调用流程（本机运行）', text: '一次完整的 API 调用包含四步：发送请求、检查状态码、解析响应体、按键取值。\n\n1. `requests.get(URL, timeout=10)` 发请求。\n2. 判断 `resp.status_code == 200`。\n3. 用 `resp.json()` 把返回体解析成字典。\n4. 按键取出需要的数据。\n下面是伪代码示意，需本机去掉注释运行。',
-            code: `# 本机 Python 环境（pip install requests）联网运行：\n# import requests\n# resp = requests.get("https://api.example.com/users", timeout=10)\n# if resp.status_code == 200:\n#     data = resp.json()          # 等价于 json.loads(resp.text)\n#     print(data["users"][0]["name"])`,
+          { heading: '完整调用流程', text: '一次完整的 API 调用包含四步：发送请求、检查状态码、解析响应体、按键取值。\n\n1. `requests.get(URL, timeout=10)` 发请求。\n2. 判断 `resp.status_code == 200`。\n3. 用 `resp.json()` 把返回体解析成字典。\n4. 按键取出需要的数据。',
+            code: `import requests\n\nurl = "https://api.github.com/repos/python/cpython"\nresp = requests.get(url, timeout=10)\n\nif resp.status_code == 200:\n    data = resp.json()\n    print("仓库:", data["full_name"])\n    print("星标数:", data["stargazers_count"])\n    print("主语言:", data["language"])\nelse:\n    print("请求失败，状态码:", resp.status_code)`,
             callouts: [
               { variant: 'error', label: '注意', content: '网络请求必须加 timeout 参数，否则服务器无响应时程序会无限阻塞，不会自己退出。' }
             ]
           },
           {
-            heading: '用模拟数据走通流程',
-            text: '在本应用离线环境里，我们用一个模拟的返回 JSON 走通「解析 → 取值」这后半段，真实联网部分到本机再做。',
-            code: `import json\n\n# 模拟服务器返回的 JSON 文本\nmock_response_text = '{"code": 0, "data": {"city": "上海", "aqi": 42}}'\n\nresp = {"status_code": 200, "text": mock_response_text}\nif resp["status_code"] == 200:\n    data = json.loads(resp["text"])\n    print("城市:", data["data"]["city"])\n    print("空气质量指数:", data["data"]["aqi"])`,
+            heading: 'resp.json() 与 json.loads',
+            text: '`resp.json()` 等价于 `json.loads(resp.text)`，只是少写一步。下面的例子对同一个响应分别用两种方式取值，结果相同。',
+            code: `import json\nimport requests\n\nresp = requests.get("https://api.github.com/repos/python/cpython", timeout=10)\n\nprint("用 resp.json():", resp.json()["language"])\nprint("用 json.loads():", json.loads(resp.text)["language"])`,
             callouts: [
               { variant: 'secondary', label: '补充说明', content: '很多接口返回外层套一层 `{code, data}` 结构，真正的数据在 data 字段里，取值时别漏了这一层。' }
             ]
           },
         ],
-        codeExample: `import json\n\nmock = {"status_code": 200, "text": '{"temp": 26, "weather": "晴"}'}\nif mock["status_code"] == 200:\n    d = json.loads(mock["text"])\n    print("气温:", d["temp"])\n    print("天气:", d["weather"])`,
+        codeExample: `import requests\n\nresp = requests.get("https://api.github.com/repos/python/cpython", timeout=10)\ndata = resp.json()\nprint("仓库:", data["name"], "| 许可证:", data["license"]["spdx_id"])`,
         takeaways: [
           '调用 API 四步：发请求、判断状态码、解析 JSON、取值',
           '`resp.json()` 把返回体直接解析成字典',
           '必须先判断状态码是 200 再解析',
-          '真实联网调用需 `requests` 库和本机环境'
+          '`resp.json()` 与 `json.loads(resp.text)` 等价'
         ],
         tips: [
           '`resp.json()` 比手写 `json.loads(resp.text)` 更方便。',
@@ -137,16 +137,15 @@ export const webStage2: TutorialStage = {
             }
           },
           {
-            heading: '模拟一次 POST',
-            text: '`requests` 用 `requests.post(url, json=字典)` 提交 JSON 数据。下面在离线环境里用字典模拟提交内容和响应。',
-            code: `import json\n\n# 模拟要提交的数据（如登录表单）\npayload = {"username": "xiaolin", "password": "secret123"}\nprint("提交的账号:", payload["username"])\n\n# 模拟服务器返回\nresp_text = '{"token": "abc-123", "success": true}'\nresult = json.loads(resp_text)\nprint("登录成功:", result["success"])\nprint("获得令牌:", result["token"])`,
-            notes: '真实的 POST 需本机联网：`requests.post(url, json=payload)`。密码这类敏感数据绝不能放在 GET 的 URL 参数里。',
+            heading: '发起一次真实 POST',
+            text: '`requests.post(url, data=..., headers=...)` 把内容放进请求体提交。下面的例子把一段 Markdown 提交给 GitHub 的接口，服务器把它转成 HTML 返回。',
+            code: `import requests\n\nresp = requests.post(\n    "https://api.github.com/markdown/raw",\n    data="**你好，Web**",\n    headers={"Content-Type": "text/plain"},\n    timeout=10,\n)\nprint("状态码:", resp.status_code)\nprint("返回的 HTML:", resp.text)`,
             callouts: [
-              { variant: 'tertiary', label: '小技巧', content: '用 `json=payload` 参数提交时，`requests` 会自动设置 Content-Type 并序列化，比手写 `data=json.dumps(payload)` 更省事。' }
+              { variant: 'tertiary', label: '小技巧', content: '提交 JSON 用 `json=payload`，`requests` 会自动设置 Content-Type 并序列化；提交纯文本用 `data=` 加对应 Content-Type。' }
             ]
           },
         ],
-        codeExample: `import json\n\npayload = {"title": "第一篇笔记", "content": "学习 Web 真有趣"}\nresp_text = '{"id": 101, "ok": true}'\nresult = json.loads(resp_text)\nprint("发布成功:", result["ok"])\nprint("新笔记编号:", result["id"])`,
+        codeExample: `import requests\n\npayload = "# 今天的笔记\\n\\n- 学习 POST\\n- 提交请求体"\nresp = requests.post(\n    "https://api.github.com/markdown/raw",\n    data=payload,\n    headers={"Content-Type": "text/plain"},\n    timeout=10,\n)\nprint("状态码:", resp.status_code)\nprint(resp.text)`,
         takeaways: [
           'GET 用于查询，POST 用于提交数据',
           'POST 数据放在请求体，不在 URL 上',
@@ -155,7 +154,7 @@ export const webStage2: TutorialStage = {
         ],
         tips: [
           '密码、身份证等敏感信息绝不要放在 URL 参数里。',
-          '本机真实调用时，Content-Type 会自动设为 application/json。'
+          '提交 JSON 时 Content-Type 会自动设为 application/json。'
         ]
       }
     },

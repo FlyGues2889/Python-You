@@ -319,17 +319,16 @@ print("平均分:", round(total / len(scores), 1))`,
 name = input("请输入姓名: ")
 print("类型:", type(name).__name__)
 print("内容:", name)`,
-            notes: '本项目的交互终端页面不支持 `input()`，需要输入的程序请在编辑器或终端面板中运行。教程示例为便于直接运行，常使用字符串模拟输入内容。'
+            notes: '本项目的交互终端页面不支持 `input()`，需要输入的程序请在编辑器或终端面板中运行。'
           },
           {
             heading: '转换为数字',
             text: '整数使用 `int()`，小数使用 `float()`。转换前可以先调用 `strip()` 去除首尾空白，避免多余空格导致失败。用户输入的内容无法预知，格式错误会触发 `ValueError`，实际程序应捕获异常并提示重新输入。',
-            code: `raw = " 18 "
+            code: `raw = input("请输入年龄: ")
 age = int(raw.strip())
 print("年龄:", age, "明年:", age + 1)
 
-raw_price = "19.90"
-price = float(raw_price)
+price = float(input("请输入价格: "))
 print("两件总价:", price * 2)
 
 try:
@@ -340,14 +339,14 @@ except ValueError as exc:
           {
             heading: '一次读取多个值',
             text: '一行中输入多个值时，先用 `split()` 按空白或指定分隔符拆分，再用 `map()` 批量转换。`map()` 返回迭代器，可以用 `list()` 接收，也可以直接解包。拆分后的数量必须与接收变量一致，否则触发 `ValueError`。',
-            code: `line = "10 20 30"
+            code: `line = input("输入三个数字（空格分隔）: ")
 parts = line.split()
 numbers = list(map(int, parts))
 print("拆分:", parts)
 print("转换:", numbers)
 print("总和:", sum(numbers))
 
-a, b = map(int, "3 5".split())
+a, b = map(int, input("输入两个数字: ").split())
 print("a + b =", a + b)`
           },
           {
@@ -361,19 +360,11 @@ print("a + b =", a + b)`
         except ValueError:
             print("请输入整数")
 
-# 下面用固定值模拟交互过程
-for raw in ("abc", "18"):
-    try:
-        value = int(raw)
-    except ValueError:
-        print(f"{raw!r} 不是整数，重新输入")
-    else:
-        print("读取成功:", value)
-        break`
+age = read_int("请输入年龄: ")
+print("读取成功:", age)`
           }
         ],
-        codeExample: `# 模拟一行输入并计算平均分
-raw = "80 92 75"
+        codeExample: `raw = input("请输入成绩（空格分隔）: ")
 scores = list(map(int, raw.split()))
 print("成绩:", scores)
 print(f"平均分: {sum(scores) / len(scores):.1f}")`,

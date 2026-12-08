@@ -29,23 +29,23 @@ export const spStage2: TutorialStage = {
             }
           },
           {
-            heading: '用字典模拟一次问答',
-            text: '下面用 Python 字典模拟请求和响应，便于理解「一问一答」的过程。真实爬虫用 `requests` 库发送，需在本机 Python 环境安装后运行。',
-            code: `# 模拟浏览器发出的请求\nrequest = {\n    "method": "GET",\n    "url": "https://example.com/users",\n    "headers": {"User-Agent": "Python-learning"}\n}\n\n# 服务器返回的响应\nresponse = {\n    "status_code": 200,\n    "body": "用户名: 小林, 小陈, 小王"\n}\n\nprint("请求方法:", request["method"])\nprint("响应状态:", response["status_code"])\nprint("响应内容:", response["body"])`,
+            heading: '发起一次真实请求',
+            text: '`requests.get(url)` 发出 GET 请求，返回的响应对象带状态码、响应头和正文。下面的例子请求 GitHub 的公开接口，返回一句纯文本。',
+            code: `import requests\n\nresp = requests.get("https://api.github.com/zen", timeout=10)\nprint("状态码:", resp.status_code)\nprint("内容类型:", resp.headers["Content-Type"])\nprint("响应内容:", resp.text)`,
             callouts: [
-              { variant: 'secondary', label: '补充说明', content: '真实响应远不止这两个字段，还含响应头、编码、cookies 等；`requests` 库把这些封装成 Response 对象方便访问。' }
+              { variant: 'secondary', label: '补充说明', content: '真实响应远不止这些字段，还含响应头、编码、cookies 等；`requests` 把它们封装成 Response 对象，按属性读取。' }
             ]
           },
           {
             heading: '常见状态码',
             text: '服务器返回的三位数字表示处理结果：\n• 200：成功\n• 404：要访问的页面不存在\n• 403：没有权限（被网站拒绝）\n• 500：服务器内部出错\n爬虫遇到 403/404 就要处理，不能盲目继续抓。',
-            notes: '本应用内置的运行环境无法真正联网发请求，以上代码用字典模拟了请求与响应的结构。',
+            code: `import requests\n\nfor url in ("https://api.github.com/zen", "https://api.github.com/no-such-path"):\n    resp = requests.get(url, timeout=10)\n    print(resp.status_code, url)`,
             callouts: [
               { variant: 'error', label: '常见错误', content: '遇到 403 多半是被反爬识别，试试加 User-Agent 伪装成浏览器；遇到 404 说明网址或路径变了，别重试。' }
             ]
           },
         ],
-        codeExample: `request = {"method": "GET", "url": "https://example.com/book/42"}\nresponse = {"status_code": 200, "body": "《西游记》价格 45 元"}\n\nprint("访问:", request["url"])\nprint("状态:", response["status_code"])\nprint("内容:", response["body"])`,
+        codeExample: `import requests\n\nresp = requests.get("https://api.github.com/zen", timeout=10)\nprint("状态:", resp.status_code)\nprint("内容:", resp.text)`,
         takeaways: [
           'HTTP 是请求-响应模式：客户端发请求，服务器返回响应',
           '请求含方法（`GET/POST`）、URL、请求头',
@@ -53,7 +53,7 @@ export const spStage2: TutorialStage = {
           '200 成功、404 页面不存在、403 无权限、500 服务器错误'
         ],
         tips: [
-          '真实抓取要用 `requests` 库，需在本机 Python 环境安装（`pip install requests`）后运行。',
+          '`requests` 需要联网，首次运行会提示安装。',
           '写爬虫时先打印状态码，确认是 200 再解析内容。'
         ]
       }
@@ -96,7 +96,7 @@ export const spStage2: TutorialStage = {
           '网页本质是 HTML 标签构成的纯文本',
           '常见标签：h1 标题、p 段落、a 链接、`table/tr/td` 表格、li 列表项',
           '爬虫下载 HTML 后要从中定位并提取目标数据',
-          'BeautifulSoup 是常用的 HTML 解析库（本机运行）'
+          'BeautifulSoup 是常用的 HTML 解析库'
         ],
         tips: [
           '在浏览器网页上右键选「查看网页源代码」就能看到原始 HTML。',
@@ -108,13 +108,12 @@ export const spStage2: TutorialStage = {
       id: 'sp_requests',
       title: '用 requests 抓取网页',
       stage: '爬虫和数据分析 > 网络与网页',
-      summary: '`requests` 是 Python 最常用的网页抓取库，三行代码就能拿到网页内容。需在本机 Python 环境运行。',
+      summary: '`requests` 是 Python 最常用的网页抓取库，三行代码就能拿到网页内容。',
       content: {
-        overview: '前面用字典模拟了请求，真实抓取要用 `requests` 库。它把发请求、收响应简化成几行代码。注意：`requests` 需要联网和本机 Python 环境，本应用内置的离线环境无法真正抓取，这里学习写法，到本机运行。',
+        overview: '上一节已经用 `requests` 发过真实请求。它把发请求、收响应简化成几行代码：`resp.status_code` 是状态码，`resp.text` 是正文，`resp.json()` 直接把 JSON 响应转成字典。',
         sections: [
-          { heading: '基本用法', text: '`requests.get()` 向指定 URL 发送 GET 请求，并返回服务器响应。`resp.status_code` 是状态码，`resp.text` 是网页的 HTML 文本，之后可以交给 BeautifulSoup 解析。完整写法见下方代码块，需在本机且已安装 `requests` 的环境运行。',
-            code: `# 以下代码需在本机 Python 环境（已 pip install requests）联网运行\n# import requests\n# resp = requests.get("https://example.com")\n# print(resp.status_code)   # 200 表示成功\n# print(resp.text[:200])    # 打印前 200 个字符看内容`,
-            notes: '这整段代码被注释掉了，因为本应用内无法联网。在本机终端运行时，去掉每行开头的 # 即可。',
+          { heading: '基本用法', text: '`requests.get()` 向指定 URL 发送 GET 请求，并返回服务器响应。拿到 `resp.text` 后可以交给 BeautifulSoup 解析。',
+            code: `import requests\n\nresp = requests.get("https://api.github.com/zen", timeout=10)\nprint(resp.status_code)\nprint(resp.text[:200])`,
             callouts: [
               { variant: 'error', label: '注意', content: '`resp.text` 的编码由 `requests` 自动猜测，中文网页可能乱码；遇到时手动设 `resp.encoding = "utf-8"` 再取 `text`。' }
             ]
@@ -138,16 +137,16 @@ export const spStage2: TutorialStage = {
             }
           },
         ],
-        codeExample: `# 本机运行示例：\n# import requests\n# resp = requests.get("https://example.com", timeout=10)\n# print("状态码:", resp.status_code)\n# print("内容长度:", len(resp.text))`,
+        codeExample: `import requests\n\nresp = requests.get("https://api.github.com/zen", timeout=10)\nprint("状态码:", resp.status_code)\nprint("内容长度:", len(resp.text))`,
         takeaways: [
           '`requests.get(url)` 发送 GET 请求并拿回响应',
-          '`resp.status_code` 判断成功与否，`resp.text` 是 HTML 文本',
+          '`resp.status_code` 判断成功与否，`resp.text` 是正文',
           '`params/headers/timeout` 是常用参数',
-          '该库需 `pip install requests`，且必须联网，在本机环境运行'
+          '`resp.json()` 把 JSON 响应直接转成字典'
         ],
         tips: [
-          '本应用内置环境不能联网，真实抓取请在本机终端运行。',
-          '请求一定加 timeout，否则网络出问题时程序会无限等待。'
+          '请求一定加 timeout，否则网络出问题时程序会无限等待。',
+          '公开接口通常不需要登录；需要令牌的接口加 `Authorization` 请求头。'
         ]
       }
     },
@@ -155,35 +154,34 @@ export const spStage2: TutorialStage = {
       id: 'sp_parse',
       title: '从网页中提取数据',
       stage: '爬虫和数据分析 > 网络与网页',
-      summary: '拿到 HTML 后用选择器定位标签、提取文字。理解思路即可，工具需本机安装。',
+      summary: '拿到 HTML 后用选择器定位标签、提取文字，常用 BeautifulSoup。',
       content: {
-        overview: '抓到网页 HTML 后，下一步是从一大堆标签里挑出想要的数据。手工用字符串查找很麻烦，常用 BeautifulSoup 这类库定位元素。下面学习提取的思路，代码需本机运行。',
+        overview: '抓到网页 HTML 后，下一步是从一大堆标签里挑出想要的数据。手工用字符串查找很麻烦，常用 BeautifulSoup 这类库定位元素。这一节用一段 HTML 字符串练习提取。',
         sections: [
           { heading: '提取思路', text: '面对一整页 HTML，提取数据通常分三步：定位目标标签、遍历标签取出文字、整理成结构化数据。\n\n具体步骤：\n1. 把 HTML 文本交给解析器（BeautifulSoup）。\n2. 用选择器找到目标标签（如所有 <tr>）。\n3. 遍历取出每个标签的文字，拼成列表或字典。',
-            code: `# 用纯字符串模拟「从 HTML 里提取数据」的思路\nhtml = "<tr><td>苹果</td><td>5</td></tr><tr><td>香蕉</td><td>3</td></tr>"\n\n# 按 </tr> 切分成每一行\nrows = html.split("</tr>")\nprint("切出的行数:", len([r for r in rows if r.strip()]))\n\n# 提取所有 <td> 之间的文字（示意）\nimport re\ncells = re.findall(r"<td>(.*?)</td>", html)\nprint("单元格内容:", cells)`,
+            code: `from bs4 import BeautifulSoup\n\nhtml = "<tr><td>苹果</td><td>5</td></tr><tr><td>香蕉</td><td>3</td></tr>"\nsoup = BeautifulSoup(html, "html.parser")\n\nfor tr in soup.find_all("tr"):\n    print([td.get_text() for td in tr.find_all("td")])`,
             callouts: [
               { variant: 'primary', label: '核心概念', content: '提取三步走：解析 HTML → 定位目标标签 → 遍历取文字；换什么库思路都一样。' }
             ]
           },
           {
-            heading: 'BeautifulSoup 写法（本机）',
-            text: '真实项目用 BeautifulSoup 更简洁：把 HTML 交给解析器，再用 `find_all` 定位标签、取出文字。安装命令为 `pip install beautifulsoup4`，代码需在本机运行。',
-            code: `from bs4 import BeautifulSoup\n\nhtml = "<tr><td>苹果</td><td>5</td></tr><tr><td>香蕉</td><td>3</td></tr>"\nsoup = BeautifulSoup(html, "html.parser")\nfor tr in soup.find_all("tr"):\n    print([td.text for td in tr.find_all("td")])`,
-            notes: '上面的 `find_all` 思路和手动切字符串完全一致，只是库负责处理标签嵌套和异常情况。',
+            heading: '按 class 与 id 定位',
+            text: '真实网页的标签会带 `class`、`id` 属性，按属性定位比按标签名精准。`find_all("div", class_="item")` 找同类元素，`find(id="main")` 找唯一元素。',
+            code: `from bs4 import BeautifulSoup\n\nhtml = """\n<div class="item" id="first"><h2>苹果</h2><span class="price">5</span></div>\n<div class="item"><h2>香蕉</h2><span class="price">3</span></div>\n"""\nsoup = BeautifulSoup(html, "html.parser")\n\nprint("标题:", soup.find(id="first").h2.get_text())\nfor item in soup.find_all("div", class_="item"):\n    print(item.h2.get_text(), item.span.get_text())`,
             callouts: [
               { variant: 'tertiary', label: '小技巧', content: '按 `class` 定位用 `soup.find_all("div", class_="item")`；按 `id` 用 `soup.find(id="main")`，比纯标签名精准得多。' }
             ]
           },
         ],
-        codeExample: `import re\nhtml = "<li>铅笔</li><li>笔记本</li><li>钢笔</li>"\nitems = re.findall(r"<li>(.*?)</li>", html)\nprint("共", len(items), "项:")\nfor item in items:\n    print(item)`,
+        codeExample: `from bs4 import BeautifulSoup\n\nhtml = "<li>铅笔</li><li>笔记本</li><li>钢笔</li>"\nsoup = BeautifulSoup(html, "html.parser")\nitems = [li.get_text() for li in soup.find_all("li")]\n\nprint("共", len(items), "项:")\nfor item in items:\n    print(item)`,
         takeaways: [
           '提取数据：解析 HTML → 定位目标标签 → 遍历取文字',
           'BeautifulSoup 的 `find_all("标签")` 找到所有指定标签',
-          '每个标签的 `.text` 属性取出其中的纯文字',
-          '该库需本机安装，本应用内用 `re` 模块模拟思路'
+          '每个标签的 `.get_text()` 取出其中的纯文字',
+          '按 `class` / `id` 定位比纯标签名更精准'
         ],
         tips: [
-          '正则 `re.findall` 适合简单提取；标签嵌套复杂时用 BeautifulSoup。',
+          '标签嵌套复杂时用 BeautifulSoup，不要用手写字符串切割。',
           '提取后的数据往往还要清洗：去空格、转数字、处理缺失。'
         ]
       }
@@ -212,7 +210,7 @@ export const spStage2: TutorialStage = {
             }
           },
         ],
-        codeExample: `import time\n\n# 礼貌爬虫的节奏：抓一个停一下\nurls = ["页面A", "页面B", "页面C"]\nfor u in urls:\n    print("正在抓取:", u)\n    time.sleep(1)   # 每次请求后等 1 秒，减轻服务器压力\nprint("抓取完成，共", len(urls), "页")`,
+        codeExample: `import time\nimport requests\n\nurls = [\n    "https://api.github.com/zen",\n    "https://api.github.com/repos/python/cpython",\n    "https://api.github.com/repos/python/cpython/languages",\n]\nfor url in urls:\n    resp = requests.get(url, timeout=10)\n    print(resp.status_code, url)\n    time.sleep(1)   # 每次请求后等 1 秒，减轻服务器压力`,
         takeaways: [
           '控制请求频率，两次之间加延时，别压垮服务器',
           '遵守网站 `robots.txt` 的抓取约定',

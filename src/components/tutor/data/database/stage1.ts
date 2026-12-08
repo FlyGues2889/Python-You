@@ -58,7 +58,7 @@ export const dbStage1: TutorialStage = {
       content: {
         overview: '数据库有很多种，比如 MySQL、PostgreSQL、Oracle，它们都需要安装服务器、配置账号密码。但学习阶段用 SQLite 就够：它不需要安装服务器，整个数据库就是硬盘上的一个文件，Python 标准库直接带了 `sqlite3` 模块，打开就能用。',
         sections: [
-          { heading: '为什么学习选 SQLite', text: 'MySQL 功能完整、支持多用户并发，但需要安装服务器、配置账号和权限。SQLite 不需要独立服务，整个数据库就是一个文件，适合学习和单机小工具。\n\nSQLite 有三个对初学阶段比较友好的特点：\n1. 零配置：不用安装、不用启动服务、不用设账号密码。\n2. 单文件：整个数据库就是一个 `.db` 文件，备份就是复制这个文件。\n3. 标准库自带：Python 里 `import sqlite3` 就能用，本应用内置的运行环境也支持。\n它和 MySQL、PostgreSQL 用的几乎是同一套 SQL 语句，学会 SQLite，以后换其他数据库只改连接方式即可。',
+          { heading: '为什么学习选 SQLite', text: 'MySQL 功能完整、支持多用户并发，但需要安装服务器、配置账号和权限。SQLite 不需要独立服务，整个数据库就是一个文件，适合学习和单机小工具。\n\nSQLite 有三个对初学阶段比较友好的特点：\n1. 零配置：不用安装、不用启动服务、不用设账号密码。\n2. 单文件：整个数据库就是一个 `.db` 文件，备份就是复制这个文件。\n3. 标准库自带：Python 里 `import sqlite3` 就能用。\n它和 MySQL、PostgreSQL 用的几乎是同一套 SQL 语句，学会 SQLite，以后换其他数据库只改连接方式即可。',
             table: {
               headers: ['数据库', '是否需要安装服务器', '数据库形态', '典型用途'],
               rows: [

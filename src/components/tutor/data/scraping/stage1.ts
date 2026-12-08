@@ -30,7 +30,7 @@ export const spStage1: TutorialStage = {
           },
           {
             heading: '为什么用 pandas',
-            text: '`pandas` 是 Python 做数据分析最常用的库，它把数据组织成类似 Excel 的表格（`DataFrame`），「按城市分组算平均」这类操作不需要手写多层循环。本应用内置了 `pandas`，可以直接在浏览器里运行。',
+            text: '`pandas` 是 Python 做数据分析最常用的库，它把数据组织成类似 Excel 的表格（`DataFrame`），「按城市分组算平均」这类操作不需要手写多层循环。`pandas` 是第三方库，首次运行会提示安装。',
             code: `import pandas as pd\n\n# 用一个字典快速造一张小表，看看 pandas 长什么样\ndf = pd.DataFrame({\n    "姓名": ["小林", "小陈", "小王"],\n    "成绩": [88, 92, 75]\n})\nprint(df)`,
             callouts: [
               { variant: 'tertiary', label: '小技巧', content: '`DataFrame` 打印时最左列是索引（0,1,2…），不是数据；想用自己的列做索引可用 `df.set_index("列名")`。' }
@@ -42,7 +42,7 @@ export const spStage1: TutorialStage = {
           '爬虫自动从网页收集数据，数据分析把数据变成结论',
           '分析流程：获取 → 清洗 → 统计 → 可视化',
           '`pandas` 用 `DataFrame` 表格组织数据，比手写循环简洁得多',
-          '本应用内置 `pandas`，可以离线直接运行示例'
+          '`pandas` 是第三方库，首次运行会提示安装'
         ],
         tips: [
           '不要一上来就追求写爬虫，先把 `pandas` 统计练熟，哪怕数据是自己录入的也很有价值。',
@@ -226,25 +226,24 @@ export const spStage1: TutorialStage = {
             ]
           },
           {
-            heading: '从文本读取为 DataFrame',
-            text: '`pandas` 通常用 `pd.read_csv("文件路径")` 读文件。在本应用的离线环境里，我们用 `pd.read_csv(pd.io.common.StringIO(文本))` 直接从字符串读，效果相同。',
-            code: `import pandas as pd\nfrom io import StringIO\n\ncsv_text = "姓名,年龄,成绩\\n小林,16,88\\n小陈,17,92\\n小王,16,75"\ndf = pd.read_csv(StringIO(csv_text))\nprint(df)\nprint("平均分:", df["成绩"].mean())`,
-            notes: '真实项目里直接写 `pd.read_csv("data.csv")` 即可；`StringIO` 只是用来在演示里模拟一个内存中的 CSV 文件。',
+            heading: '读取 CSV 文件',
+            text: '`pandas` 用 `pd.read_csv("文件路径")` 把 CSV 读成 `DataFrame`。下面的例子把一份 CSV 写进临时文件，再读出来。',
+            code: `import tempfile\nfrom pathlib import Path\nimport pandas as pd\n\nwith tempfile.TemporaryDirectory() as tmp:\n    path = Path(tmp) / "students.csv"\n    path.write_text("姓名,年龄,成绩\\n小林,16,88\\n小陈,17,92\\n小王,16,75", encoding="utf-8")\n\n    df = pd.read_csv(path)\n    print(df)\n    print("平均分:", df["成绩"].mean())`,
             callouts: [
               { variant: 'error', label: '常见错误', content: '读取中文 CSV 报错时加 `encoding="utf-8"` 或 "gbk"；Windows 下 Excel 导出的文件常是 GBK 编码。' }
             ]
           },
         ],
-        codeExample: `import pandas as pd\nfrom io import StringIO\n\ncsv_text = "城市,销售额\\n上海,300\\n北京,450\\n广州,260"\ndf = pd.read_csv(StringIO(csv_text))\nprint(df)\nprint("平均销售额:", df["销售额"].mean())`,
+        codeExample: `import tempfile\nfrom pathlib import Path\nimport pandas as pd\n\nwith tempfile.TemporaryDirectory() as tmp:\n    path = Path(tmp) / "sales.csv"\n    path.write_text("城市,销售额\\n上海,300\\n北京,450\\n广州,260", encoding="utf-8")\n\n    df = pd.read_csv(path)\n    print(df)\n    print("平均销售额:", df["销售额"].mean())`,
         takeaways: [
           'CSV 是逗号分隔的纯文本表格，跨软件通用',
-          '`pd.read_csv("文件")` 把 CSV 读成 `DataFrame`',
-          '`df.to_csv("文件")` 把表格存成 CSV',
-          '演示环境用 `StringIO` 把字符串模拟成内存文件'
+          '`pd.read_csv(path)` 把 CSV 读成 `DataFrame`',
+          '`df.to_csv(path)` 把表格存成 CSV',
+          '读文件时注意编码，中文 CSV 常用 utf-8 或 gbk'
         ],
         tips: [
           '从网上下载的 CSV 常有表头缺失或编码问题，先用记事本打开看一眼内容。',
-          '真实读文件需要本机 Python 环境，本应用内演示用 `StringIO` 模拟。'
+          '保存时用 `index=False` 可以避免把行号写进 CSV。'
         ]
       }
     }

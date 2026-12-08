@@ -20,7 +20,7 @@ export const stage6: TutorialStage = {
             sections: [
               { heading: 'Matplotlib 核心优势', text: '记录一周每天的气温后，折线图能直接呈现变化趋势：哪一天升温、哪一天降温。Matplotlib 负责把数据转换为图形。\n\n1. 图表类型丰富：支持折线图、散点图、柱状图、饼图、直方图、等高线图、3D 图等几十种图表\n2. 精细可控：可针对标题、坐标轴、图例、网格、颜色进行像素级微调\n3. 生态兼容：天然适配 NumPy 数组与 Pandas `DataFrame` 数据源',
                 code: `# Figure 与 Axes 面向对象初始化\nimport matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nprint("创建 Figure 画布与 Axes 坐标系:", type(fig), type(ax))`,
-                notes: '说明：Matplotlib 图表会在运行环境中生成并显示；保存图片需要在本机运行时使用 savefig。'
+                notes: 'Matplotlib 图表会在输出终端里生成并显示；保存图片用 `plt.savefig()`。'
               },
               {
                 heading: '四层架构模型',
@@ -40,7 +40,7 @@ export const stage6: TutorialStage = {
                 text: '• `pyplot` 状态机接口：`plt.plot()` 这种写法，类似 MATLAB，简单易用，适合快速绘图\n• 面向对象接口：`fig, ax = plt.subplots()` 后用 ax 绘图，更灵活，适合复杂图表\n入门阶段推荐从 `pyplot` 开始，熟悉后转向面向对象接口。'
               },
             ],
-            codeExample: `import matplotlib.pyplot as plt\nprint("Matplotlib 可视化模块加载成功，随时可触发数据图表绘制。")`,
+            codeExample: `import matplotlib.pyplot as plt\n\nx = [1, 2, 3, 4]\ny = [1, 4, 9, 16]\nplt.plot(x, y, marker="o")\nplt.title("平方数增长")\nplt.xlabel("n")\nplt.ylabel("n²")\nprint("已绘制 4 个数据点的折线图")`,
             tips: [
               '掌握 Matplotlib 是进行数据科学与 AI 可视化分析的核心基础。',
               '中文显示需要额外配置字体，否则会显示为方框。'
@@ -56,19 +56,19 @@ export const stage6: TutorialStage = {
             overview: '用 Matplotlib 画图通常按四步进行：准备数据、调用绘图函数、添加标题和坐标说明、显示或保存。常用图表都遵循这一流程。',
             sections: [
               { heading: '核心绘图 API', text: '画成绩对比：`x = ["语文", "数学", "英语"]`，`y = [85, 92, 78]`，`plt.bar(x, y)` 一根柱子一门课，再加 `plt.title("期末成绩")`，一张柱状图就完成了。\n\n• `plt.plot(x, y, label=...)`：绘制折线图\n• `plt.scatter(x, y, color=...)`：绘制散点图\n• `plt.title()`：设置图表标题\n• `plt.xlabel()` / `plt.ylabel()`：设置坐标轴标签\n• `plt.legend()`：显示图例\n• `plt.grid(True)`：显示网格\n• `plt.show()`：显示图表',
-                code: `# 生成模拟数据\nx = [1, 2, 3, 4, 5, 6]\ny1 = [2, 4, 9, 16, 25, 36]\ny2 = [1, 3, 6, 10, 15, 21]\n\nprint("X 轴数据:", x)\nprint("平方序列 Y1:", y1)\nprint("累加序列 Y2:", y2)`
+                code: `import matplotlib.pyplot as plt\n\nx = [1, 2, 3, 4, 5, 6]\ny1 = [2, 4, 9, 16, 25, 36]\ny2 = [1, 3, 6, 10, 15, 21]\n\nplt.plot(x, y1, label="平方")\nplt.plot(x, y2, label="累加")\nplt.title("两条序列对比")\nplt.xlabel("x")\nplt.ylabel("y")\nplt.legend()\nplt.grid(True)\nprint("已绘制折线、标题、坐标轴标签、图例与网格")`
               },
               {
                 heading: '样式自定义',
                 text: '折线图常用样式参数：\n• color：颜色（英文名称或十六进制）\n• linestyle：线型（- 实线、-- 虚线、: 点线）\n• linewidth：线宽\n• marker：数据点标记（o 圆点、s 方块、^ 三角）\n• markersize：标记大小',
-                code: `# 样式丰富的折线图示例\n# import matplotlib.pyplot as plt\n# plt.plot(x, y1, color='red', linestyle='--', marker='o', label='平方')\n# plt.plot(x, y2, color='blue', linestyle='-', marker='s', label='累加')\n# plt.legend()\n# plt.grid(True, alpha=0.3)`
+                code: `import matplotlib.pyplot as plt\n\nx = [1, 2, 3, 4, 5, 6]\ny1 = [2, 4, 9, 16, 25, 36]\ny2 = [1, 3, 6, 10, 15, 21]\n\nplt.plot(x, y1, color="red", linestyle="--", marker="o", label="平方")\nplt.plot(x, y2, color="blue", linestyle="-", marker="s", label="累加")\nplt.legend()\nplt.grid(True, alpha=0.3)\nprint("红色虚线圆点 = 平方，蓝色实线方块 = 累加")`
               },
               {
                 heading: '完整绘图流程',
                 text: '标准绘图步骤：\n1. 准备数据（通常是列表或 NumPy 数组）\n2. 创建画布与子图\n3. 调用绘图函数绘制图形\n4. 设置标题、标签、图例、网格等装饰\n5. 显示或保存图表'
               },
             ],
-            codeExample: `x_vals = [i for i in range(10)]\ny_vals = [x ** 2 for x in x_vals]\nprint("折线图 X 点列:", x_vals)\nprint("折线图 Y 点列:", y_vals)`,
+            codeExample: `import matplotlib.pyplot as plt\n\nx_vals = [i for i in range(10)]\ny_vals = [x ** 2 for x in x_vals]\nplt.plot(x_vals, y_vals)\nplt.title("y = x²")\nprint("已绘制", len(x_vals), "个点")`,
             tips: [
               '可以在侧边栏【包管理器】中实时管理科学计算环境相关的各种扩展库。',
               '保存图片推荐用 `plt.savefig()`，分辨率更高。'
@@ -119,7 +119,7 @@ plt.xticks([1, 2], ['A班', 'B班'])\nplt.title('两个班成绩箱线图')\nimp
                 code: `# 让纵轴从 0 开始，柱子高度才真实（运行后图形显示在下方输出终端）\nimport matplotlib.pyplot as plt\ncats = ['甲', '乙', '丙']\nvals = [90, 95, 93]\nplt.bar(cats, vals)\nplt.ylim(0, 100)\nprint('原始数据:', vals)\nprint('若纵轴从 80 开始，会夸大 90 和 95 的差距；从 0 开始才如实反映。')`
               },
             ],
-            codeExample: `# 刻度与范围配合使用\n# import matplotlib.pyplot as plt\n# plt.plot([1, 2, 3, 4], [10, 20, 15, 30])\n# plt.xticks([1, 2, 3, 4], ['一', '二', '三', '四'])\n# plt.xlim(0.5, 4.5)\n# plt.ylim(0, 35)\nprint('xticks 改刻度文字，xlim / ylim 改坐标范围。')`,
+            codeExample: `import matplotlib.pyplot as plt\n\nplt.plot([1, 2, 3, 4], [10, 20, 15, 30])\nplt.xticks([1, 2, 3, 4], ["一", "二", "三", "四"])\nplt.xlim(0.5, 4.5)\nplt.ylim(0, 35)\nprint("xticks 改刻度文字，xlim / ylim 改坐标范围")`,
             tips: [
               '比较柱子高低时，纵轴务必从 0 开始，否则会夸大数值差异。',
               '类别名太长就用 `plt.xticks(rotation=45)` 把标签斜过来。'
@@ -140,11 +140,11 @@ plt.xticks([1, 2], ['A班', 'B班'])\nplt.title('两个班成绩箱线图')\nimp
               { heading: 'plt.subplot() 单子图布局', text: '`subplot(行数, 列数, 序号)` 把画布切成一个网格，然后在指定格子里画图。序号从 1 开始、从左到右、从上到下数。比如 `subplot(2, 1, 1)` 表示两行一列、画在上面那格；紧接着再调用 `subplot(2, 1, 2)` 就在下面那格继续画。它和 `plt.subplots()` 的区别是：subplot 一次只拿到一个 Axes，适合顺序逐格画；subplots 一次把所有 Axes 都建好。',
                 code: `# 上下两张子图（运行后图形显示在下方输出终端）\nimport matplotlib.pyplot as plt\nplt.figure(figsize=(6, 6))\nplt.subplot(2, 1, 1)\nplt.plot([1, 2, 3], [1, 4, 9])\nplt.title('上方折线')\nplt.subplot(2, 1, 2)\nplt.bar(['A', 'B', 'C'], [3, 7, 5])\nplt.title('下方柱状')\nprint('2 行 1 列：先画第 1 格，再 subplot(2, 1, 2) 画第 2 格。')`
               },
-              { heading: 'plt.savefig() 保存图片', text: '本机画图时用 savefig 把图存成文件。两个常用参数：`dpi=150` 让导出的图更清晰（论文、汇报用）；`bbox_inches="tight"` 自动裁掉图四周多余的白边，否则标题或标签常被切掉。注意：必须在 `plt.show()` 之前调用 savefig，否则存出来是空白图。\n\n（在 Pyodide 在线环境中不能写本地文件，下面只打印参数说明。）',
-                code: `# 本机运行时保存图片（在线环境不能写文件，仅作示例）\n# import matplotlib.pyplot as plt\n# plt.plot([1, 2, 3], [1, 2, 3])\n# plt.title('示例')\n# plt.savefig('chart.png', dpi=150, bbox_inches='tight')\nprint('保存要点：先 savefig 再 show；dpi=150 更清晰；bbox_inches=tight 裁白边。')`
+              { heading: 'plt.savefig() 保存图片', text: '用 savefig 把图存成文件。两个常用参数：`dpi=150` 让导出的图更清晰（论文、汇报用）；`bbox_inches="tight"` 自动裁掉图四周多余的白边，否则标题或标签常被切掉。注意：必须在 `plt.show()` 之前调用 savefig，否则存出来是空白图。',
+                code: `import matplotlib.pyplot as plt\nfrom pathlib import Path\n\nplt.plot([1, 2, 3], [1, 2, 3])\nplt.title("示例")\nplt.savefig("chart.png", dpi=150, bbox_inches="tight")\nprint("已保存 chart.png，大小:", Path("chart.png").stat().st_size, "字节")`
               },
             ],
-            codeExample: `# 多子图模板\n# import matplotlib.pyplot as plt\n# plt.figure(figsize=(8, 6))\n# plt.subplot(1, 2, 1); plt.plot([1, 2, 3], [1, 4, 9])\n# plt.subplot(1, 2, 2); plt.bar(['a', 'b'], [3, 5])\n# plt.tight_layout()\nprint('1 行 2 列：左折线、右柱状；tight_layout() 自动调整间距。')`,
+            codeExample: `import matplotlib.pyplot as plt\n\nplt.figure(figsize=(8, 6))\nplt.subplot(1, 2, 1)\nplt.plot([1, 2, 3], [1, 4, 9])\nplt.title("折线")\nplt.subplot(1, 2, 2)\nplt.bar(["a", "b"], [3, 5])\nplt.title("柱状")\nplt.tight_layout()\nprint("1 行 2 列：左折线、右柱状")`,
             tips: [
               'subplot 的序号从 1 开始，不是从 0 开始。',
               'savefig 一定要放在 show 之前，否则保存到的是空图。'
@@ -161,11 +161,11 @@ plt.xticks([1, 2], ['A班', 'B班'])\nplt.title('两个班成绩箱线图')\nimp
             sections: [
               { heading: '为什么会乱码', text: 'Matplotlib 默认使用 DejaVu Sans 这类英文字体，字库里没有中文字形，遇到中文就画成方框。`axes.unicode_minus` 是另一个相关开关：负号在某些中文字体下会显示成方框，需要单独关掉。'
               },
-              { heading: '两行配置', text: '在导入 `pyplot` 之后、画图之前，设置 `plt.rcParams["font.sans-serif"]` 与 `plt.rcParams["axes.unicode_minus"]` 两行配置即可。\n\nSimHei（黑体）是 Windows 自带字体；Mac 上可换成 "Arial Unicode MS" 或 "PingFang SC"，Linux 上需要先自行安装中文字体。',
-                code: `import matplotlib.pyplot as plt\n\n# 中文显示两件套：画图之前配置好\nplt.rcParams['font.sans-serif'] = ['SimHei']\nplt.rcParams['axes.unicode_minus'] = False\n\n# 之后再画中文标题就不会变方框了\n# plt.title('期末成绩')\n# plt.xlabel('科目')\nprint('已配置中文字体 SimHei，并关闭 unicode_minus。')\nprint('此后图表中的中文标题与标签即可正常显示。')`
+              { heading: '两行配置', text: '在导入 `pyplot` 之后、画图之前，设置 `plt.rcParams["font.sans-serif"]` 与 `plt.rcParams["axes.unicode_minus"]` 两行配置即可。\n\n`font.sans-serif` 可以按优先级列出多个字体，Matplotlib 会依次查找当前系统里可用的那个。Windows 常用 "Microsoft YaHei"、"SimHei"，macOS 常用 "PingFang SC"，应用内置环境自带 "HarmonyOS Sans SC"。',
+                code: `import matplotlib.pyplot as plt\nfrom matplotlib import font_manager\n\nnames = {font.name for font in font_manager.fontManager.ttflist}\nfor candidate in ("Microsoft YaHei", "SimHei", "HarmonyOS Sans SC", "Noto Sans CJK SC", "PingFang SC"):\n    if candidate in names:\n        plt.rcParams["font.sans-serif"] = [candidate]\n        print("使用中文字体:", candidate)\n        break\nelse:\n    print("没有找到可用中文字体")\nplt.rcParams["axes.unicode_minus"] = False\n\nplt.plot([1, 2, 3], [90, 85, 88])\nplt.title("期末成绩")\nplt.xlabel("科目")\nprint("标题与坐标标签里的中文会按上面的字体渲染")`
               },
             ],
-            codeExample: `import matplotlib.pyplot as plt\nplt.rcParams['font.sans-serif'] = ['SimHei']\nplt.rcParams['axes.unicode_minus'] = False\nprint('两行配置后，再画 plt.title("中文标题") 就不会出现方框。')`,
+            codeExample: `import matplotlib.pyplot as plt\n\nplt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "HarmonyOS Sans SC", "PingFang SC"]\nplt.rcParams["axes.unicode_minus"] = False\n\nplt.plot([1, 2, 3], [-1, 0, 1])\nplt.title("中文标题示例")\nprint("负号与中文标题都已正常设置")`,
             tips: [
               '这两行要放在所有绘图调用之前，否则已经画好的图不会自动重绘。',
               '负号变方框是 `axes.unicode_minus` 没关，和中文字体是两个独立问题。'
@@ -181,10 +181,10 @@ plt.xticks([1, 2], ['A班', 'B班'])\nplt.title('两个班成绩箱线图')\nimp
             overview: 'Seaborn 是基于 Matplotlib 的更高层绘图库，专门用于统计图表：一行代码即可画出带置信区间的回归线、分组箱线图、热力图，默认配色和样式比裸 Matplotlib 更精致。它不替代 Matplotlib，而是在其之上提供默认样式和快捷接口，画完仍然可以用 `plt.title()`、`plt.savefig()` 继续调整。',
             sections: [
               { heading: '什么时候用 Seaborn', text: '数据探索阶段需要快速看出分组差异或相关关系时，Seaborn 比手写 Matplotlib 省代码。它直接接收 Pandas `DataFrame`，把列名传给 x、y 参数就能画图。安装：`pip install seaborn`。',
-                code: `# Seaborn 典型用法（需先 pip install seaborn）\n# import matplotlib.pyplot as plt\n# import seaborn as sns\n# sns.barplot(x='科目', y='分数', data=df)\n# plt.title('分组柱状图')\nprint('Seaborn = Matplotlib 之上的统计绘图快捷方式，默认更好看。')`
+                code: `import matplotlib.pyplot as plt\nimport seaborn as sns\nimport pandas as pd\n\ndf = pd.DataFrame({\n    "科目": ["语文", "数学", "英语"] * 2,\n    "分数": [85, 92, 78, 88, 95, 82],\n    "班级": ["一班"] * 3 + ["二班"] * 3,\n})\n\nsns.barplot(x="科目", y="分数", hue="班级", data=df)\nplt.title("分组柱状图")\nprint("Seaborn 已绘制分组柱状图")`
               },
             ],
-            codeExample: `print('seaborn 基于 matplotlib，适合统计图表；plt 上的函数依然可用。')`,
+            codeExample: `import matplotlib.pyplot as plt\nimport seaborn as sns\nimport pandas as pd\n\ndf = pd.DataFrame({"科目": ["语文", "数学", "英语"], "分数": [85, 92, 78]})\nsns.barplot(x="科目", y="分数", data=df)\nplt.title("各科成绩")\nprint("seaborn 默认样式更简洁")`,
             tips: [
               'Seaborn 依赖 Matplotlib，掌握本节的 plt 写法后再使用 Seaborn 更顺畅。'
             ]
