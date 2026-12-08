@@ -6,9 +6,11 @@ import { scrapingQuizzes } from './quiz/scrapingQuizzes';
 import { webQuizzes } from './quiz/webQuizzes';
 import { automationQuizzes } from './quiz/automationQuizzes';
 import { getPluginQuizzes, pluginRevision } from '../../utils/pluginManager';
+import { reconcileWrongBook } from '../../utils/wrongBook';
 import type {
   QuizOrderQuestion,
   QuizInlineQuestion,
+  QuizQuestion,
   TopicQuiz,
 } from '../../types/quiz';
 
@@ -139,6 +141,24 @@ export function setQuizQuestionResult(topicId: string, questionId: string, resul
   if (!results[topicId]) results[topicId] = {};
   results[topicId][questionId] = result;
   saveQuizResults(results);
+  noteWrongBook(topicId, questionId, result);
+}
+
+/**
+ * 判定结果写进进度后同步错题本：判错入册、判对结清。
+ * 只按「判定 / 作答内容」的变化记账，重复提交同一份错答应不重复累加次数。
+ * 代码题的记账在 useLearningSession 的提交链路里（那里能拿到运行输出，且已经知道状态变化），
+ * 这里跳过，避免同一题被记两次。
+ */
+function noteWrongBook(topicId: string, questionId: string, verdict: 'pass' | 'fail' | null) {
+  const question = findQuizQuestion(topicId, questionId);
+  if (!question || question.type === 'code') return;
+  const answer = JSON.stringify((loadQuizAnswers()[topicId] || {})[questionId] ?? null);
+  reconcileWrongBook([{ topicId, questionId, type: question.type, verdict, answer }]);
+}
+
+function findQuizQuestion(topicId: string, questionId: string): QuizQuestion | undefined {
+  return getQuizMap().get(topicId)?.questions.find(question => question.id === questionId);
 }
 
 export function getQuizQuestionResult(topicId: string, questionId: string): 'pass' | 'fail' | null {
@@ -153,6 +173,8 @@ export function clearQuizQuestionResult(topicId: string, questionId: string) {
   delete results[topicId][questionId];
   if (Object.keys(results[topicId]).length === 0) delete results[topicId];
   saveQuizResults(results);
+  // 旧判定清空后，下一次判错算新的一次（错题本只在状态变化时累加）
+  noteWrongBook(topicId, questionId, null);
 }
 
 export interface QuizScore {

@@ -1,8 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import TutorialFormattedText from './TutorialFormattedText.vue';
+import { getTopicQuiz } from './quizData';
 import { useI18n } from '../../utils/i18n';
+import {
+  getWrongRecord,
+  loadWrongRecords,
+  sortWrongRecordsForReview,
+  wrongBookRevision,
+} from '../../utils/wrongBook';
 
-defineProps<{
+const props = defineProps<{
   topicId: string;
   topicTitle: string;
   questionId: string;
@@ -20,6 +28,44 @@ const emit = defineEmits<{
 }>();
 
 const { t, tf } = useI18n();
+
+const DAY_MS = 86_400_000;
+
+// 复习面板：当前题在错题本里的状态 + 本主题待复习队列（只展示，作答仍在编辑器里完成）
+const review = computed(() => {
+  void wrongBookRevision.value;
+  const now = Date.now();
+  const record = getWrongRecord(props.topicId, props.questionId);
+  const quiz = getTopicQuiz(props.topicId);
+  const numberOf = (questionId: string) => {
+    const index = quiz ? quiz.questions.findIndex(q => q.id === questionId) : -1;
+    return index >= 0 ? index + 1 : null;
+  };
+  const rows = sortWrongRecordsForReview(loadWrongRecords(), now)
+    .filter(item => item.topicId === props.topicId && !item.masteredAt)
+    .map(item => {
+      const number = numberOf(item.questionId);
+      const due = item.dueAt <= now;
+      const days = Math.max(Math.ceil((item.dueAt - now) / DAY_MS), 1);
+      return {
+        key: `${item.topicId}#${item.questionId}`,
+        label: number === null ? '题目' : `第 ${number} 题`,
+        current: item.questionId === props.questionId,
+        due,
+        meta: `错 ${item.wrongCount} 次 · ${due ? '今天到期' : `${days} 天后复习`}`,
+      };
+    });
+  const current = record && !record.masteredAt
+    ? {
+      wrongCount: record.wrongCount,
+      due: record.dueAt <= now,
+      meta: record.dueAt <= now
+        ? '今天到期'
+        : `${Math.max(Math.ceil((record.dueAt - now) / DAY_MS), 1)} 天后复习`,
+    }
+    : null;
+  return { current, rows, dueCount: rows.filter(row => row.due).length };
+});
 </script>
 
 <template>
@@ -28,7 +74,6 @@ const { t, tf } = useI18n();
       <div class="task-heading">
         <span class="task-number">{{ questionNumber ? tf('questionIndexText', { n: questionNumber }) :
           t('quizTaskTitle') }}</span>
-        <span class="task-type">{{ t('questionTypeCode') }}</span>
         <span v-if="passed" class="task-status">
           <span class="material-symbols-rounded">check_circle</span>
           {{ t('codePassed') }}
@@ -57,6 +102,25 @@ const { t, tf } = useI18n();
           {{ t('quizTaskExpected') }}
         </div>
         <pre class="task-expected"><code>{{ expectedOutput }}</code></pre>
+      </div>
+
+      <!-- 错题复习：当前题的错题状态 + 本主题待复习队列（改完代码点「检查答案」即重新作答） -->
+      <div v-if="review.rows.length > 0" class="task-review">
+        <div class="task-block-title">
+          <span class="material-symbols-rounded">history_edu</span>
+          错题复习
+          <span v-if="review.dueCount > 0" class="review-chip">{{ review.dueCount }} 道今天到期</span>
+        </div>
+        <p v-if="review.current" class="review-text">
+          这道题已错 {{ review.current.wrongCount }} 次 · {{ review.current.meta }}
+        </p>
+        <ul class="review-list">
+          <li v-for="row in review.rows" :key="row.key" class="review-item"
+            :class="{ 'is-current': row.current, 'is-due': row.due }">
+            <span class="review-item-label">{{ row.label }}</span>
+            <span class="review-item-meta">{{ row.meta }}</span>
+          </li>
+        </ul>
       </div>
     </div>
 
@@ -105,15 +169,6 @@ const { t, tf } = useI18n();
   font-size: 1.0625rem;
   font-weight: 700;
   color: var(--text-color);
-}
-
-.task-type {
-  padding: 1px 8px;
-  border-radius: 9999px;
-  background-color: color-mix(in srgb, var(--primary) 12%, transparent);
-  color: var(--primary);
-  font-size: 0.6875rem;
-  font-weight: 700;
 }
 
 .task-status {
@@ -218,5 +273,68 @@ const { t, tf } = useI18n();
 
 .task-actions-spacer {
   flex: 1;
+}
+
+/* 错题复习面板：与题干同宽，到期项用底色区分 */
+.task-review {
+  margin-top: 16px;
+  padding: 10px 12px 8px;
+  border: 1px solid color-mix(in srgb, var(--secondary) 14%, transparent);
+  border-radius: 10px;
+  background-color: var(--surface-container);
+}
+
+.review-chip {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.review-text {
+  margin: 4px 0 8px;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.review-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.review-item.is-due {
+  background-color: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+
+.review-item.is-current {
+  color: var(--text-color);
+  font-weight: 600;
+}
+
+.review-item-label {
+  flex-shrink: 0;
+}
+
+.review-item-meta {
+  margin-left: auto;
+  color: var(--text-tertiary);
 }
 </style>

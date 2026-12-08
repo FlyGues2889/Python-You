@@ -113,7 +113,6 @@ onBeforeUnmount(() => saveScroll(lastSeriesId));
         </m3e-icon-button>
         <div>
           <div class="dir-title">{{ t('quizDirectoryTitle') }}</div>
-          <div class="dir-subtitle">{{ t('quizDirectorySubtitle') }}</div>
         </div>
       </div>
 
@@ -205,12 +204,6 @@ onBeforeUnmount(() => saveScroll(lastSeriesId));
   font-size: 1.375rem;
   font-weight: 800;
   color: var(--text-color);
-}
-
-.dir-subtitle {
-  font-size: 0.8125rem;
-  color: var(--text-tertiary);
-  margin-top: 2px;
 }
 
 .dir-stage-block {

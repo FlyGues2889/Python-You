@@ -8,6 +8,7 @@ import type { ConsoleOutput, FSItem, RunResult } from '../types';
 import { safeStorage } from '../utils/storage';
 import { t } from '../utils/i18n';
 import { gradeOutput } from '../utils/quizGrader';
+import { recordCorrectAnswer, recordWrongAnswer } from '../utils/wrongBook';
 
 const LAST_TOPIC_KEY = 'python_you_last_tutorial_topic';
 // 代码题通过后返回测验页时，让 QuizView 滚到下一道未完成题
@@ -197,6 +198,11 @@ export function useLearningSession(deps: LearningDeps) {
     // 已通过的题目不因再次判分失败而降级（仅「重新测验」会清除成绩）
     const alreadyPassed = deps.quizData.getResult(src.id, src.questionId || '') === 'pass';
     deps.quizData.setResult(src.id, src.questionId || '', passed || alreadyPassed ? 'pass' : 'fail');
+    // 错题本只跟随判定的状态变化记账：判分结果本身不变，这里不参与判定
+    if (src.questionId && !alreadyPassed) {
+      if (passed) recordCorrectAnswer(src.id, src.questionId);
+      else recordWrongAnswer(src.id, src.questionId, 'code');
+    }
     if (passed) {
       deps.quizData.syncCompletion(src.id);
       deps.showToast(t('toastQuizPassed'));

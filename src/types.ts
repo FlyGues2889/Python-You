@@ -9,6 +9,7 @@ export interface FSItem {
   isOpen?: boolean; // Folder expand state
   readOnly?: boolean;
   mtime?: number; // 读盘时的最后修改时间，保存前比对检测外部修改（NFR-5.4）
+  size?: number; // 读盘时的字节数：预取缓存按 path+mtime+size 校验
 }
 
 export interface EditorTab {
@@ -20,6 +21,12 @@ export interface EditorTab {
   savedContent: string;
   isDirty: boolean;
   language: string;
+  /** 超大文件按只读打开（只加载了前缀，避免整段 JSON 过 IPC） */
+  readOnly?: boolean;
+  /** 磁盘上的真实字节数（只读横幅展示用） */
+  truncatedBytes?: number;
+  /** 读盘时的字节数，预取缓存命中时用来校验 path+size */
+  size?: number;
 }
 
 export interface ConsoleOutput {
@@ -84,6 +91,10 @@ export interface AppConfig {
   /** 分离编辑器窗口时是否在主窗口布局中保留占位（默认否） */
   detachedKeepLayout?: boolean;
   interpreter?: string; // 'auto' | 'pyodide' | 本机解释器 id（python_detect versions[].id）
+  /** 编辑器静态诊断总开关（默认开启） */
+  diagnosticsEnabled?: boolean;
+  /** 诊断严格度：syntax = 只报语法错（默认）；full = 叠加 ruff / 词法静态规则 */
+  diagnosticsLevel?: 'syntax' | 'full';
   /** 选中的插件主题 ID（格式：pluginId:themeId），空则不用插件主题 */
   pluginThemeId?: string;
 }

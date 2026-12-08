@@ -34,32 +34,92 @@ const sectionKey = (entry: { topicId: string; sectionIndex?: number; heading: st
 const apiKey = (entry: { topicId: string; name: string }) => `a|${entry.topicId}|${entry.name}`;
 const topicKey = (entry: { topicId: string }) => `t|${entry.topicId}`;
 
-// 键盘导航按显示顺序摊平：正文 → 函数/API → 主题
-const flatTargets = computed<TopicTarget[]>(() => [
-  ...results.value.sections.map((entry) => ({
-    topicId: entry.topicId,
-    sectionIndex: entry.sectionIndex,
-    term: entry.term,
-  })),
-  ...results.value.apis.map((entry) => ({
-    topicId: entry.topicId,
-    sectionIndex: entry.sectionIndex,
-    rowIndex: entry.rowIndex,
-  })),
-  ...results.value.topics.map((entry) => ({ topicId: entry.topicId })),
-]);
+// 分组手风琴：同一时刻只展开一组；标题在前、正文在后，API 单独占一行
+type GroupId = 'sections' | 'apis' | 'topics';
+
+/** 显示顺序：主题 + 正文共一行，函数 / 方法 / API 换行 */
+const GROUP_ORDER: readonly GroupId[] = ['topics', 'sections', 'apis'];
+
+/** 默认展开的优先级（与显示顺序无关）：正文命中通常最相关 */
+const DEFAULT_OPEN_ORDER: readonly GroupId[] = ['sections', 'apis', 'topics'];
+
+const groupCounts = computed<Record<GroupId, number>>(() => ({
+  sections: results.value.sections.length,
+  apis: results.value.apis.length,
+  topics: results.value.topics.length,
+}));
+
+const firstFilledGroup = (): GroupId | '' =>
+  DEFAULT_OPEN_ORDER.find(id => groupCounts.value[id] > 0) || '';
+
+// 吸附条只列有结果的分组：标题里带条数，宽度不够时换行而不是截断
+const groups = computed(() => {
+  const meta: { id: GroupId; label: string }[] = [];
+  for (const id of GROUP_ORDER) {
+    if (groupCounts.value[id] === 0) continue;
+    if (id === 'sections') meta.push({ id, label: tf('searchGroupSection', { count: groupCounts.value[id] }) });
+    if (id === 'apis') meta.push({ id, label: tf('searchGroupApi', { count: groupCounts.value[id] }) });
+    if (id === 'topics') meta.push({ id, label: tf('searchGroupTopic', { count: groupCounts.value[id] }) });
+  }
+  return meta;
+});
+
+const openGroup = ref<GroupId | ''>(firstFilledGroup());
 
 const activeIndex = ref(-1);
-const activeKey = computed(() => {
-  const index = activeIndex.value;
-  if (index < 0) return '';
-  const sections = results.value.sections;
-  if (index < sections.length) return sectionKey(sections[index]);
-  const apiIndex = index - sections.length;
-  if (apiIndex < results.value.apis.length) return apiKey(results.value.apis[apiIndex]);
-  const topicIndex = apiIndex - results.value.apis.length;
-  return results.value.topics[topicIndex] ? topicKey(results.value.topics[topicIndex]) : '';
+
+// m3e-filter-chip-set 把 chip 的 change 拦在内部再冒泡一份，这里按集合的当前值同步展开项
+const onGroupChange = (e: Event) => {
+  const value = (e.currentTarget as (HTMLElement & { value: unknown }) | null)?.value;
+  activeIndex.value = -1;
+  if (typeof value === 'string' && GROUP_ORDER.includes(value as GroupId)) {
+    openGroup.value = value as GroupId;
+    return;
+  }
+  // 单选组里点当前项会取消选中：chip 自己已经取消高亮，这里分两帧恢复默认分组，
+  // 既把状态写回去（否则 vnode 值没变、Vue 不会重新下发 selected），也避免下面一片空白
+  const fallback = firstFilledGroup();
+  openGroup.value = '';
+  void nextTick(() => {
+    openGroup.value = fallback;
+  });
+};
+
+// 键盘导航只在展开的分组里走：收起的分组不参与 Tab / 方向键
+interface FlatItem {
+  key: string;
+  target: TopicTarget;
+}
+
+const flatItems = computed<FlatItem[]>(() => {
+  const items: FlatItem[] = [];
+  if (openGroup.value === 'sections') {
+    for (const entry of results.value.sections) {
+      items.push({
+        key: sectionKey(entry),
+        target: { topicId: entry.topicId, sectionIndex: entry.sectionIndex, term: entry.term },
+      });
+    }
+  }
+  if (openGroup.value === 'apis') {
+    for (const entry of results.value.apis) {
+      items.push({
+        key: apiKey(entry),
+        target: { topicId: entry.topicId, sectionIndex: entry.sectionIndex, rowIndex: entry.rowIndex },
+      });
+    }
+  }
+  if (openGroup.value === 'topics') {
+    for (const entry of results.value.topics) {
+      items.push({ key: topicKey(entry), target: { topicId: entry.topicId } });
+    }
+  }
+  return items;
 });
+
+const flatTargets = computed<TopicTarget[]>(() => flatItems.value.map(item => item.target));
+
+const activeKey = computed(() => flatItems.value[activeIndex.value]?.key || '');
 
 const openAt = (index: number) => {
   const target = flatTargets.value[index];
@@ -97,6 +157,10 @@ const scrollActiveIntoView = async () => {
 
 watch(() => props.query, () => {
   activeIndex.value = -1;
+  // 继续输入时保留用户已经展开的分组；只有那一组没结果了才切到首个有结果的分组
+  if (!openGroup.value || groupCounts.value[openGroup.value] === 0) {
+    openGroup.value = firstFilledGroup();
+  }
 });
 
 onMounted(() => window.addEventListener('keydown', onKeydown, true));
@@ -133,9 +197,20 @@ const highlightParts = (snippet: string, term: string): SnippetPart[] => {
     </div>
 
     <template v-else>
+      <!-- 分组头吸附在顶部：无论哪一组展开、列表多长，三组始终可见。
+           关掉选中勾：勾会在选中时撑宽 chip，把同排的下一项挤过去 -->
+      <m3e-filter-chip-set class="group-tabs" aria-label="搜索结果分组"
+        @change="onGroupChange">
+        <template v-for="(group, index) in groups" :key="group.id">
+          <span v-if="group.id === 'apis' && index > 0" class="tab-break" aria-hidden="true"></span>
+          <m3e-filter-chip :value="group.id" :selected="openGroup === group.id">
+            {{ group.label }}
+          </m3e-filter-chip>
+        </template>
+      </m3e-filter-chip-set>
+
       <!-- 正文：命中文章里的小节、提示、表格或代码，打开后定位并高亮命中词 -->
-      <div v-if="results.sections.length" class="result-group">
-        <div class="group-title">{{ tf('searchGroupSection', { count: results.sections.length }) }}</div>
+      <div v-show="openGroup === 'sections'" class="group-body">
         <button v-for="entry in results.sections" :key="sectionKey(entry)" type="button" class="result-row"
           :class="{ 'is-keyboard-active': activeKey === sectionKey(entry) }"
           @click="emit('open-topic', {
@@ -160,8 +235,7 @@ const highlightParts = (snippet: string, term: string): SnippetPart[] => {
       </div>
 
       <!-- 函数 / 方法 / API 条目（从各主题的速查表派生） -->
-      <div v-if="results.apis.length" class="result-group">
-        <div class="group-title">{{ tf('searchGroupApi', { count: results.apis.length }) }}</div>
+      <div v-show="openGroup === 'apis'" class="group-body">
         <button v-for="entry in results.apis" :key="entry.topicId + '|' + entry.name" type="button" class="result-row"
           :class="{ 'is-keyboard-active': activeKey === apiKey(entry) }"
           @click="emit('open-topic', {
@@ -179,8 +253,7 @@ const highlightParts = (snippet: string, term: string): SnippetPart[] => {
       </div>
 
       <!-- 主题（标题 / 摘要命中） -->
-      <div v-if="results.topics.length" class="result-group">
-        <div class="group-title">{{ tf('searchGroupTopic', { count: results.topics.length }) }}</div>
+      <div v-show="openGroup === 'topics'" class="group-body">
         <button v-for="topic in results.topics" :key="topic.topicId" type="button" class="result-row"
           :class="{ 'is-keyboard-active': activeKey === topicKey(topic) }"
           @click="emit('open-topic', { topicId: topic.topicId })">
@@ -199,8 +272,9 @@ const highlightParts = (snippet: string, term: string): SnippetPart[] => {
 .tutor-search {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 4px 4px 12px;
+  gap: 0;
+  /* 纵向内边距全部交给吸附条自己：容器再留 padding/gap 会在条上方多出一层空隙 */
+  padding: 0 4px 12px;
 }
 
 .search-empty {
@@ -223,18 +297,39 @@ const highlightParts = (snippet: string, term: string): SnippetPart[] => {
   margin: 0;
 }
 
-.result-group {
+/* 分组吸附条：m3e-filter-chip 单选组，整条随滚动钉在顶部，三组在任何滚动位置都能点到。
+   chip-set 默认 inline-flex，这里改成占满宽度，否则吸顶时只有 chip 那一小段盖住滚动内容；
+   底色取宿主容器色（侧栏 --surface-color / 阅读区 --bg-color），否则行会从下面透出来；
+   --tutor-search-sticky-top 留给宿主微调吸附位置（滚动容器带内边距时可下压到边缘） */
+.group-tabs {
+  position: sticky;
+  top: var(--tutor-search-sticky-top, 0px);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 4px 6px;
+  background-color: var(--tutor-search-surface, var(--bg-color));
+  --m3e-chip-set-spacing: 4px;
+  --m3e-chip-container-height: 1.6rem;
+  --m3e-chip-label-text-font-size: 0.8rem;
+  --m3e-chip-padding-start: 10px;
+  --m3e-chip-padding-end: 10px;
+}
+
+/* 强制换行用的零高占位：把后面的分组推到第二行 */
+.tab-break {
+  flex-basis: 100%;
+  height: 0;
+}
+
+.group-body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-bottom: 6px;
-}
-
-.group-title {
-  padding: 8px 8px 4px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--text-secondary);
+  padding: 2px 0 6px;
 }
 
 .result-row {

@@ -4,7 +4,6 @@ import EmptyState from '../selfComponents/emptyState.vue';
 import {
   getTopicQuiz,
   getQuizQuestionResult,
-  getTopicQuizScore,
   isQuizAllCorrect,
   isAnswerCorrect,
   loadQuizResults,
@@ -26,6 +25,7 @@ import {
 } from './quizData';
 import { type TutorialStage, type TutorialTopic } from './tutorialData';
 import { clearQuizCodeDrafts } from './quizDrafts';
+import { clearTopicWrongRecords } from '../../utils/wrongBook';
 import TutorialFormattedText from './TutorialFormattedText.vue';
 import { useI18n } from '../../utils/i18n';
 import { pushNotification } from '../../utils/notifications';
@@ -162,11 +162,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   saveScroll(lastScrollTopicId);
   window.removeEventListener('focus', onWindowFocus);
-});
-
-const score = computed(() => {
-  void refreshTick.value;
-  return getTopicQuizScore(props.topicId);
 });
 
 // 全部题目（含代码题）通过 → 显示「下一节」入口
@@ -328,6 +323,8 @@ const resetQuiz = () => {
   saveQuizResults(results);
   clearQuizAnswers(props.topicId);
   clearQuizCodeDrafts(props.topicId);
+  // 本主题的作答与判定都清掉了，复习队列里的对应错题一并移除（与「重新测验」同口径）
+  clearTopicWrongRecords(props.topicId);
   answers.value = {};
   submitted.value = false;
   refreshTick.value++;
@@ -388,11 +385,6 @@ const unfinishedCount = computed(() =>
               <TutorialFormattedText :text="topic?.title || topicId" />
             </div>
           </div>
-        </div>
-        <div class="quiz-score-badge" :class="{ 'is-done': score.correct > 0 && score.correct === score.total }">
-          <span class="material-symbols-rounded">scoreboard</span>
-          <span>{{ t('quizScoreText').replace('{correct}', String(score.correct)).replace('{total}',
-            String(score.total)) }}</span>
         </div>
       </div>
 
@@ -494,10 +486,6 @@ const unfinishedCount = computed(() =>
                 <TutorialFormattedText :text="q.explanation" />
               </span>
             </div>
-            <div v-if="questionResult(q) === 'fail'" class="question-retry-hint">
-              <span class="material-symbols-rounded">edit</span>
-              <span>{{ t('quizQuestionRetry') }}</span>
-            </div>
           </div>
         </m3e-card>
 
@@ -530,7 +518,6 @@ const unfinishedCount = computed(() =>
                   <span slot="icon" class="material-symbols-rounded">open_in_new</span>
                   {{ t('putInEditor') }}
                 </m3e-button>
-                <span class="code-action-hint">{{ t('codeActionHint') }}</span>
               </div>
             </div>
           </div>
@@ -542,12 +529,8 @@ const unfinishedCount = computed(() =>
             :disabled="!canSubmit || (submitted && unfinishedCount === 0)"
             :title="canSubmit ? '' : t('quizNeedAllAnswers')" @click="submitAnswers">
             <span slot="icon" class="material-symbols-rounded">task_alt</span>
-            {{ submitted
-              ? (unfinishedCount === 0 ? t('choiceSubmitted') : tf('quizResubmit', { remaining: unfinishedCount }))
-              : t('submitQuizText').replace('{answered}', String(answeredCount)).replace('{total}',
-                String(inlineQuestions.length)) }}
+            {{ submitted ? (unfinishedCount === 0 ? t('choiceSubmitted') : t('quizResubmit')) : t('submitQuizText') }}
           </m3e-button>
-          <span v-if="!submitted && !canSubmit" class="submit-hint">{{ t('quizNeedAllAnswers') }}</span>
           <m3e-button variant="tonal" size="medium" @click="resetQuiz">
             <span slot="icon" class="material-symbols-rounded">restart_alt</span>
             {{ t('retakeQuiz') }}
@@ -652,24 +635,6 @@ const unfinishedCount = computed(() =>
   line-height: 1.3;
 }
 
-.quiz-score-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: 9999px;
-  background-color: var(--surface-variant);
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.quiz-score-badge.is-done {
-  background-color: var(--primary-container);
-  color: var(--on-primary-container);
-}
-
 /* 题目卡片沿用全局 m3e-card 外观（描边/圆角/内边距），这里只调底色与间距。
    底色必须反过来取 --surface-color：正文底已是 --bg-color，卡片再取 --bg-color
    就和底同色、只剩一道描边（与文章里 .overview-box/.tips-box 在浅色纸面上的取法一致） */
@@ -687,29 +652,11 @@ const unfinishedCount = computed(() =>
   --m3e-card-outline-color: color-mix(in srgb, var(--error, #ba1a1a) 38%, transparent);
 }
 
-.question-retry-hint {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-}
-
-.question-retry-hint .material-symbols-rounded {
-  font-size: 1rem;
-}
-
 .code-question-hint {
   margin: -6px 0 12px;
   font-size: 0.8125rem;
   line-height: 1.55;
   color: var(--text-secondary);
-}
-
-.submit-hint {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
 }
 
 .quiz-card-header {
@@ -993,11 +940,6 @@ const unfinishedCount = computed(() =>
   gap: 12px;
   padding: 10px 14px;
   background-color: var(--surface-variant);
-}
-
-.code-action-hint {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
 }
 
 .quiz-actions {
