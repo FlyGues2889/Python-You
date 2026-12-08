@@ -75,7 +75,7 @@
 
 # Python You 项目交接简报
 
-> 基线：`main` / v0.4.11 / 2026-12-06（本轮按网页版 / 诊断 / 测验 / 编辑器分类提交并推送）。
+> 基线：`main` / v0.4.11 / 2026-12-08（本轮站点 / 演示引擎 / 触摸交互 / 教程改动已分类提交，尚未推送）。
 > 本文是**当前仓库的实测认知**，供主规划会话与各分对话直接复用；不是需求文档，也不替代 `REQUIREMENTS.md`。
 > 文中所有数字、文件位置、行为都以本仓库当前代码为准；改动前请先复核对应文件。
 
@@ -84,15 +84,16 @@
 ## 0. 30 秒结论
 
 - 这是一个 **Windows 桌面端 Python 学习 IDE**：Tauri 2 + Vue 3 + TypeScript + Vite 6 + `@m3e/web`，单窗口 1360×768，无系统标题栏。
-- 执行引擎三级降级：**本机 Python 子进程 → Pyodide（WASM Worker）→ 演示模式**。选择、并发闸门、stdin 分流、失败归类统一在 `src/engine/orchestrator.ts`。
-- 内容侧内置 **6 个教程系列 / 18 个阶段 / 125 个主题** 和 **75 组 / 283 道测验题**；教程数据同时供桌面端与 `docs/` 静态网页版使用。
-- 网页版与桌面端**共用同一套 Vue 前端**（入口 `web/main.ts`），`docs/` 是 `pnpm build:web` 的构建产物；窄屏（≤800px）只开放教程阅读。
+- 执行引擎：**本机 Python 子进程 → Pyodide（WASM Worker）**；演示模式只在设置中显式开启，**不再作为引擎不可用时的自动回退**。选择、并发闸门、stdin 分流、失败归类统一在 `src/engine/orchestrator.ts`。
+- 内容侧内置 **6 个教程系列 / 18 个阶段 / 125 个主题** 和 **75 组 / 283 道测验题**；教程数据同时供桌面端与网页版使用。
+- 网页版与桌面端**共用同一套 Vue 前端**（入口 `web/main.ts`），产物在 `docs/web/`；`docs/` 根目录是**文档站**（设计源 `doc/`，同样是 Vue + m3e）。注意：当前工作区**没有 `doc/` 源码**，`docs/` 是此前构建的产物，`pnpm build:site` 目前无法复现（缺少 `doc/index.html`）。窄屏（≤900px）只开放教程阅读。
 - v0.3.8 新增**插件系统**（与 WorkSpace 同级的 `plugins/` 目录、`plugin.json`、教程注入、导航面板、主题、CSS、Blob 模块脚本）。
 - v0.4.1 新增**全局底部状态栏**、设置页分类导航与对比度、本地数据总览；插件支持移除与文件变化自动重扫；教程内容整体重写。
 - v0.4.5 新增**多编辑器分组 / 独立窗口 / 教程分栏 / 命令面板**，并把插件系统升级为**权限确认 + Host API + 插件设置与诊断**。
 - v0.4.11 新增**网页版共享前端 / 移动端教程阅读 / 语法检查与问题面板 / 测验代码题分栏与草稿 / 文件拖拽移动 / REPL 续行与状态保留**。
-- 当前健康度：`pnpm typecheck` / `pnpm build` / `pnpm build:web` / `cargo test` 通过；本地测试 **172 通过 / 0 失败**（17 个用例文件）；架构不变量检查 **11 处违规**（全部是 `@tauri-apps` 桥接）；网页版产物约 21 MB。
-- 本轮改动已按网页版 / 诊断 / 测验 / 编辑器分类提交并推送到 `main`，版本号统一为 `0.4.11`。
+- 当前未发布改动：演示引擎改为手写表达式求值（不再依赖 `eval`）、站点切到 `doc/` + `web/` 双入口（`doc/` 源码缺失）、触摸/移动端交互与教程内容修正；版本号仍为 `0.4.11`。
+- 当前健康度：`pnpm typecheck` / `pnpm build` / `cargo test` 通过；本地测试 **184 通过 / 0 失败**（19 个用例文件，含 `demoEvaluator` / `engineUnavailable`）；架构不变量检查 **13 处违规**（全部是 `@tauri-apps` 桥接）；`pnpm build:site` **失败**（缺少 `doc/` 源码）；`docs/` 共 **35 MB**。
+- 本轮改动按站点构建 / 演示引擎 / 触摸交互 / 教程内容分类提交，尚未推送；版本号保持 `0.4.11`。
 
 ---
 
@@ -100,7 +101,7 @@
 
 - 面向 Python 初学者的“开箱即用”学习工具：不要求本机装 Python，也能用内置 WASM 引擎读教程、跑示例、做测验。
 - 核心页面（左侧 nav rail）：代码编辑（explorer）、学习（tutorial）、交互终端（console）、扩展包（packages）、设置（settings），以及插件贡献的导航面板；窗口底部是全局状态栏（任务、通知、光标、引擎、更新）。
-- 桌面端负责真实文件系统、本机解释器、pip、进程管理、自更新；网页版复用同一套 Vue 前端（入口 `web/main.ts`），提供教程、测验、编辑器、输出终端与问题面板，没有本机 Python、pip、插件、独立窗口和自更新；窄屏（≤800px）只开放教程阅读。
+- 桌面端负责真实文件系统、本机解释器、pip、进程管理、自更新；网页版复用同一套 Vue 前端（入口 `web/main.ts`），提供教程、测验、编辑器、输出终端与问题面板，没有本机 Python、pip、插件、独立窗口和自更新；窄屏（≤900px）只开放教程阅读。文档站设计为独立的第二套入口 `doc/`，与网页端一次构建；但当前工作区缺 `doc/` 源码，`docs/` 是历史产物。
 - Windows 特性明显：单文件绿色版 exe、`python.exe`/`py` 启动器探测、Windows 保留文件名校验、批处理替换自身完成更新。
 
 窗口与安全配置（`src-tauri/tauri.conf.json`）：
@@ -120,7 +121,9 @@
 - 前端：Vue `^3.5.13`、TypeScript `^7.0.2`、Vite `^6.0.3`、`@m3e/web ^2.13.8`（原生 Web Components，shadow DOM；2026-12-04 由 2.10.0 升级）、`highlight.js ^11.11.1`、`pinia ^3.0.4` 已装但主链路基本用模块级 `ref` 单例。
 - 编辑器：**自研 textarea + 高亮 `<pre>` 叠层**，不是 CodeMirror/Monaco；只借用 `@lezer/python`、`@codemirror/lang-python` 做缩进解析。
 - 执行：本机 CPython 子进程；浏览器内 `pyodide ^314.0.3`，运行时文件由 Vite 复制到 `/pyodide/`。
-- 网页构建：`web/main.ts` 直接挂载同一个 `App.vue`；`vite.config.web.ts` 以 `web/` 为 root、产物写入 `docs/`，Pyodide 运行时复制到 `docs/pyodide/`，不依赖 CDN。
+- 站点构建（设计为一次多页构建）：`web/main.ts` 与 `doc/main.ts` 两个入口，`vite.config.site.ts` 以仓库根为 root、base 为 `/<repo>/`，产物写入 `docs/`。**当前 `doc/` 源码不在工作区，`pnpm build:site` 会因缺少 `doc/index.html` 失败；`docs/` 是此前构建的产物。**
+- 共用资源（设计）：两个入口共享同一份 `@m3e/web`、Material Symbols 字体、`vendor-vue` 与 Pyodide 运行时（`docs/assets/` + `docs/pyodide/`）。
+- 文档站布局（设计）：`doc/App.vue` 复用教程页结构（侧栏 + `m3e-content-pane` + `m3e-toc`）。
 - 桌面：Tauri 2 + Rust；`reqwest`、`sha2`、`regex`、`chrono` 用于自更新。
 - 包管理：pnpm（lockfile 在仓库根）。CI 使用 Node 22 + pnpm 11.8.0。
 - 语言：界面文案目前只有 `zh` 一套（`src/utils/i18n.ts` 的 `translations.zh`），设置页的“语言”目前没有实际多语言分支。
@@ -151,8 +154,9 @@
 ```
 pystudio/
 ├─ web/                         网页端入口（main.ts / index.html / public / Pyodide CJK 子集字体）
-├─ vite.config.web.ts           网页端构建配置（root=web，产物写 docs/）
-├─ src/                         共享前端（125 个源文件，不含字体）
+├─ doc/                         文档站（设计源；当前工作区缺失，build:site 无法复现）
+├─ vite.config.site.ts          站点构建配置：doc/ 与 web/ 两个入口，共享 m3e/字体/Pyodide
+├─ src/                         共享前端（126 个源文件，不含字体）
 │  ├─ App.vue                   总装配：导航、对话框、工作区、插件宿主桥接、启动流程
 │  ├─ main.ts                   createApp(App).mount
 │  ├─ types.ts                  FSItem / EditorTab / ConsoleOutput / RunResult / AppConfig
@@ -194,8 +198,8 @@ pystudio/
 │  ├─ src/download.rs           Python 安装包下载
 │  ├─ build.rs                  从 git remote 推导 repo slug + 写入构建时间
 │  └─ tauri.conf.json
-├─ docs/                        网页版构建产物（GitHub Pages；源在 web/ + src/，见 §13）
-├─ tests/                       本地测试运行器与 17 个用例文件（被 gitignore）
+├─ docs/                        GitHub Pages 发布目录：文档站（根）+ 网页端（web/）
+├─ tests/                       本地测试运行器与 19 个用例文件（被 gitignore）
 ├─ plugins/                     本地插件模板（被 gitignore；含 liquid-glass、example-plugin、permission-demo）
 ├─ dist/                        前端构建产物（被 gitignore）
 ├─ REQUIREMENTS.md              需求基线（被 gitignore，当前内容停在 v0.3.72）
@@ -260,16 +264,16 @@ pystudio/
 
 > 注意：`src/types.ts` 里还留着一份旧的 `BackendCapabilities`（boolean 字段），当前无人引用，属于死类型；真正生效的是 `src/engine/types.ts`。
 
-### 5.2 选引擎与降级
+### 5.2 选引擎
 
 `ExecutionOrchestrator.pick(forceDemo)`：
 
 1. `forceDemo` → demo。
 2. 本机可用（`nativePython.supported && enabled && detect`）→ native。
 3. Pyodide 已就绪 → pyodide。
-4. 否则 demo。
+4. 都不满足 → `null`。
 
-`runCode` / `runREPL` 在选中 demo 且非强制演示时，会先 `initPyodide()` 再重选一次，只有 Pyodide 也失败才真正落到 demo。`initPyodide` 失败不抛，后续按演示模式诚实提示。
+`resolveBackend` 在非演示模式下按需 `initPyodide()`；仍不可用则返回 `null`，`runCode` 输出 `engineUnavailable` 失败并说明原因，**不自动降级到演示引擎**。
 
 ### 5.3 并发与 stdin
 
@@ -300,14 +304,14 @@ pystudio/
 
 ### 5.6 演示后端
 
-- 只支持极少量表达式/语句，用 `new Function` 求值，**不真实执行 Python**。
-- 不支持的结构返回 `failureKind: 'unsupportedSyntax'` 并明确说“演示引擎未真实执行”，不伪造成功。
+- 只在设置中显式开启「演示模式」时使用，**不作为引擎不可用时的自动回退**。
+- 求值不依赖 `eval` / `new Function`（生产 CSP 禁止），由 `demoExpr.ts` 的手写词法 + 递归下降解析器执行明确支持的表达式子集。
+- 支持赋值、算术/比较/布尔、常用内建与 `math/json/random/sys` 的一小部分；不支持的结构或运行错误分别以 `unsupportedSyntax` / `exception` 如实报告。
 - 包操作只写应用记录（`demoPkgRegistered` / `pkgUninstalledListOnly`），不产生真实环境变化。
-- 生产 CSP 没有 `unsafe-eval`，`new Function` 在打包版可能被拦截（P-1，见 §15）。
 
 ### 5.7 失败分类与判分
 
-- `FailureKind = 'exitCode' | 'exception' | 'unsupportedSyntax' | 'canceled' | 'interrupted'`。
+- `FailureKind = 'exitCode' | 'exception' | 'unsupportedSyntax' | 'canceled' | 'interrupted' | 'engineUnavailable'`。
 - 编排层兜底：被停止/取消 → `canceled`；后端没归类 → `exception`。
 - 代码题判分 `src/utils/quizGrader.ts`：把输出拆行、去空行、逐行 `trim` 后比较，支持 `exact`、多组答案（`string[]`）、`{mode:'include'}`、`{mode:'regex'}`。
 - `tests/gradingParity.case.mjs` 校验三种引擎在判分链路上的行为一致（不要求输出格式完全一致，按行序列规范化）。
@@ -400,8 +404,9 @@ pystudio/
 
 ### 网页版
 
-- 网页版直接复用 `src/` 的教程、测验、编辑器与诊断组件，不再生成 `tutorial-data.js`；`pnpm build:web` 输出 `docs/`。
-- 窄屏（≤800px）只开放教程阅读与目录抽屉；桌面端与网页端是同一套交互，差异只在能力（无本机 Python / pip / 插件 / 独立窗口）。
+- 网页版直接复用 `src/` 的教程、测验、编辑器与诊断组件，不再生成 `tutorial-data.js`；`pnpm build:site` 输出 `docs/`，网页端在 `docs/web/`。
+- 窄屏（≤900px）只开放教程阅读与目录抽屉；桌面端与网页端是同一套交互，差异只在能力（无本机 Python / pip / 插件 / 独立窗口）。
+- 文档站在 `doc/`：独立入口但复用 `src/assets` 的主题色、m3e 组件与 Material Symbols；布局照桌面端工作区，264px 文件树侧栏（分组可折叠、带搜索、可整体收起）+ 正文面板 + 右侧 `m3e-toc`，外观跟随系统。站点没有独立展示首页，`home` 只是文档树里的第一页。
 
 ---
 
@@ -505,11 +510,11 @@ pystudio/
 ```bash
 pnpm install
 pnpm dev              # 桌面端 Vite，端口 1420
-pnpm dev:web          # 网页端 Vite，端口 1421
-pnpm typecheck        # tsc --noEmit（含 web/）
+pnpm dev:site         # 站点 Vite（/doc/ 与 /web/），端口 1422
+pnpm typecheck        # tsc --noEmit（含 web/ 与 doc/）
 pnpm build            # 桌面端构建到 dist/
-pnpm build:web        # 网页端构建到 docs/
-pnpm preview:web      # 本地预览 docs/（按 /<repo>/ 子路径）
+pnpm build:site       # 文档站 + 网页端，一次构建到 docs/
+pnpm preview:site     # 按 /<repo>/ 子路径预览整个 docs/（端口 4174）
 pnpm tauri dev
 pnpm tauri build      # 产物在 src-tauri/target/.../release/
 ```
@@ -522,15 +527,19 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 
 桌面端 `src/assets/fonts` 约 **95.7 MiB**（HarmonyOS Sans SC ×2、Maple Mono NF CN ×4、Nunito），`dist` 中约 **100.8 MB**。这是安装包体积的主要来源；优化方向是子集化或按需加载（P-3）。网页端不加载品牌字体，中文用系统字体、代码用 Consolas；Pyodide 绘图字体为按教程字符集裁剪的 `web/assets/PyodideCJK.ttf`（约 332 KB）。
 
-### 网页版 `docs/`
+### 站点 `docs/`（源码 `doc/` + `web/`）
 
-- 源码：`web/main.ts` 挂载 `src/App.vue`，`web/index.html` 是入口；`web/public/` 放图标、截图、`.nojekyll` 与说明。
-- 构建：`pnpm build:web` 使用 `vite.config.web.ts`（root=`web`，产物写 `docs/`，按 `/<repo>/` 子路径部署）；`pnpm dev:web` 端口 1421，`pnpm preview:web` 本地预览。
-- Pyodide：构建时复制到 `docs/pyodide/`，不依赖 CDN；版本跟随 `package.json` 的 `pyodide` 依赖。
-- 与桌面端共用前端：教程、测验、编辑器、输出终端、问题面板同源；`docs/` 只是构建产物，不再有独立的 `app.js` / `style.css` / `tutorial-data.js`。
-- 移动端：≤800px 只开放教程阅读与目录抽屉，隐藏测验、编辑器与终端入口。
-- `docs/README.md` 由 `web/public/README.md` 复制，说明构建方式与网页端限制；`docs/` 约 21 MB（含 Pyodide 与字体）。
-- L-13（双代码库）已解决：网页端与桌面端共享 `src/`，仅构建配置分离。
+- **当前阻塞**：工作区没有 `doc/` 源码，`pnpm build:site` 报 `Could not resolve entry module "doc/index.html"`；现有 `docs/` 是此前构建产物，不能据此认为站点可复现。补回 `doc/` 前不要以 `docs/` 为准做进一步发布。
+- 设计为一次多页构建：`vite.config.site.ts` 的 `rollupOptions.input` 是 `doc/index.html` 与 `web/index.html`；构建后 `docs/doc/index.html` 被移到 `docs/index.html`（资源路径都是 `/<repo>/...` 绝对地址，移动后仍指向 `docs/assets`）。
+- 共用资源：`docs/assets/` 里只有一份 `vendor-m3e`、`vendor-vue`、`material-symbols` 字体与 `PyodideCJK`；`docs/pyodide/` 在站点根，`BASE_URL + pyodide/` 对两个页面都成立。
+- 静态资源：`doc/public/`（`appIcon.ico`、`.nojekyll`）进站点根；`web/public/`（图标、截图、`README.md`）进 `docs/web/`。
+- 网页端产物：`docs/web/index.html` + 图片/说明，页面逻辑在 `docs/assets/web-*.js` 与 `web-*.css`。
+- 文档站：`doc/index.html` + `doc/main.ts` + `doc/App.vue`，`doc/content.ts` 存文档正文与分组，`doc/DocTree.vue` 是侧栏文件树；组件用 `m3e-search-bar` / `m3e-action-list` / `m3e-expandable-list-item` / `m3e-list-action` / `m3e-content-pane` / `m3e-toc` / `m3e-callout` / `m3e-icon-button`，图标统一 Material Symbols，不手绘 SVG；外观跟随系统，没有应用内主题开关。
+- 首页并入文档树：`content.ts` 的 `home` 是普通文档页（简介、两个操作按钮、网页端入口、截图），由正文渲染，没有单独的展示页组件；`DocTree.vue` 把它作为目录根上的第一个文件行，其余页面在「开始 / 使用 / 扩展 / 参考」四个文件夹里。
+- 侧栏可收起：`doc/App.vue` 的侧栏宽度 264px，收起后宽度 0，左上角留一个圆形目录按钮可再展开；首页默认收起，从首页进入文档时自动展开，手动切换只影响当前页。
+- 移动端：≤900px 只开放教程阅读与目录抽屉，隐藏测验、编辑器与终端入口。
+- 部署：仓库 Settings → Pages → `main` / `/docs`；站点根 `/` 是文档首页，`/web/` 是网页端。
+- L-13（双代码库）已解决：网页端与文档站都复用 `src/` 与同一份构建资源，仅入口不同。
 
 ---
 
@@ -538,19 +547,19 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 
 | 检查 | 结果 | 说明 |
 |---|---|---|
-| `pnpm typecheck` | ✅ 0 错误 | `tsc --noEmit`，含 `web/**/*.ts` |
-| `pnpm build` | ✅ 通过 | 229 模块；vendor-m3e 1.54 MB（体积警告） |
-| `pnpm build:web` | ✅ 通过 | 226 模块；产物写入 `docs/`，约 21 MB |
-| `node tests\run.mjs` | ✅ 172 通过 / 0 失败 | 17 个用例文件；新增 `quizDrafts` / `replContinuation` / `tutorialData` |
-| `node tests\invariants.mjs` | ❌ 11 处违规 | ① 11 处；②③ 通过；④ 只报告 |
+| `pnpm typecheck` | ✅ 0 错误 | `tsc --noEmit`，含 `web/**/*.ts` 与 `doc/**` |
+| `pnpm build` | ✅ 通过 | 230 模块；vendor-m3e 1.54 MB（体积警告） |
+| `pnpm build:site` | ❌ 失败 | 缺少 `doc/index.html`；`docs/` 只是历史构建产物 |
+| `node tests\run.mjs` | ✅ 184 通过 / 0 失败 | 19 个用例文件；新增 `demoEvaluator` / `engineUnavailable` 等 |
+| `node tests\invariants.mjs` | ❌ 13 处违规 | ① 13 处；②③ 通过；④ 只报告 |
 | `cargo test` | ✅ 17 通过 / 0 失败 | `fs_move` / `python_check` 等命令已注册 |
-| git 工作区 | ✅ 干净 | 本轮分类提交并推送；版本号统一为 `0.4.11` |
+| git 工作区 | ✅ 干净 | 本轮分类提交，尚未推送；版本号保持 `0.4.11` |
 
-> 测试已全部通过；演示模式诚实性文案与 partial 行模型保留。
+> 桌面端测试已全部通过；`docs/` 共 35 MB。演示模式已改为手写表达式求值，不再依赖 `eval` / `new Function`。
 
 ### 架构不变量违规
 
-- ① `@tauri-apps/*` 只允许出现在 `src/utils/native.ts`，实际 11 处：`App.vue`（plugin-opener）、`SettingsView.vue`（api/app）、`editorWindowBus.ts`（event ×2）、`editorWindows.ts`（webviewWindow）、`nativeUpdater.ts`（core/event）、`tauriWindow.ts`（window ×4）。
+- ① `@tauri-apps/*` 只允许出现在 `src/utils/native.ts`，实际 13 处：`App.vue`（plugin-opener）、`SettingsView.vue`（api/app）、`editorWindowBus.ts`（event ×2）、`editorWindows.ts`（webviewWindow）、`nativeUpdater.ts`（core/event）、`tauriWindow.ts`（window ×6）。
 - ② 已通过：`pluginManager.ts` 从 `src/types/tutorial.ts` 引用类型，`src/utils/**` 不再依赖 `src/components/**`。
 - ④ 报告：`defineExpose` 共 10 项；`ref<any>` 2 处（`App.vue` 的 `fileTreeRef`、`EditorGroupPane.vue` 的 `editorRef`）。
 
@@ -560,12 +569,12 @@ pnpm tauri build      # 产物在 src-tauri/target/.../release/
 
 | 编号 | 问题 | 证据/位置 | 影响 | 建议方向 |
 |---|---|---|---|---|
-| P-1 | 演示模式 `new Function` 在生产 CSP 下可能被拦截 | `engine/backends/demo.ts:272`，CSP 无 `unsafe-eval` | 打包版演示引擎不可用 | 改解释器/预编译白名单，或明确降级提示 |
 | P-3 | 字体约 96 MiB | `src/assets/fonts`、`dist` 100.8 MB | 安装包大、启动/首屏慢 | 子集化、woff2、按需加载 |
 | P-4 | 每次击键全量高亮 | `CodeEditor.vue` 的 `highlightedCode` | 大文件输入卡顿 | 增量高亮/防抖/可视区高亮 |
 | P-5 | 回车整文档 lezer 解析 | `pythonIndent.ts` 调用点 | 大文件回车延迟 | 局部解析/缓存 |
 | P-6 | 终端输出无上限 | `TerminalPanel.vue` / `consoleOutputs` | 长输出内存与 DOM 压力 | 环形缓冲/上限提示 |
-| W-1 | 网页版构建产物约 21 MB | `docs/assets` + `docs/pyodide` | 仓库体积增长 | 可接受；需要时改 CI 构建或按需清理 |
+| W-1 | `docs/` 约 35 MB | `docs/assets` + `docs/pyodide` + 文档站 m3e/字体 | 仓库体积增长 | 可接受；需要时改 CI 构建或按需清理 |
+| W-2 | `doc/` 源码缺失 | `pnpm build:site` 报缺少 `doc/index.html` | 站点无法复现，`docs/` 与源码可能漂移 | 发布前补回 `doc/` 并重新构建 |
 | L-12 | `.vue` 不参与 `tsc` 类型检查 | `typecheck` 只跑 `tsc` | 模板/ Props 错误漏检 | 加 `vue-tsc --noEmit`（依赖已装） |
 | D-2 | REQUIREMENTS 停在 v0.3.72 | 缺插件、搜索、通知、状态栏、对比度、编辑器分组、网页版等 | 需求追溯失真 | 补 v0.3.8–v0.4.11 变更 |
 | A-1 | `src/types.ts` 的 `BackendCapabilities` 死类型 | 无引用 | 契约漂移隐患 | 删除或统一 |
@@ -584,14 +593,14 @@ node tests\run.mjs consoleLines    # 按文件名过滤
 node tests\invariants.mjs          # 架构不变量，违规时退出码非零
 cargo test --manifest-path src-tauri/Cargo.toml
 pnpm build
-pnpm build:web                     # 构建网页版到 docs/
+pnpm build:site                    # 设计上构建文档站 + 网页版到 docs/；当前缺 doc/ 会失败
 ```
 
 约束：
 
-- 版本号统一为 `0.4.11`，本轮改动已分类提交并推送；后续会话不要回退网页版共享前端、问题面板、测验代码题分栏、文件拖拽移动与 REPL 续行等行为。
-- 网页端改动后跑 `pnpm build:web` 并提交 `docs/`；`docs/` 是构建产物，不要手改。
-- `tests/**/*.mjs` 被 `.gitignore` 的 `*.mjs` 规则忽略（`docs/*.mjs` 有例外）；新增测试默认不会进 git，这是现状，不要擅自改 `.gitignore`。
+- 版本号统一为 `0.4.11`，本轮改动已分类提交但尚未推送；后续会话不要回退网页版共享前端、问题面板、测验代码题分栏、文件拖拽移动与 REPL 续行等行为。
+- 站点改动后需先补回 `doc/` 再跑 `pnpm build:site` 并提交 `docs/`；当前 `build:site` 因缺 `doc/index.html` 失败，`docs/` 是历史产物，不要手改。
+- `tests/**/*.mjs` 被 `.gitignore` 的 `*.mjs` 规则忽略（`docs/*.mjs` 与 `doc/*.mjs` 有例外）；新增测试默认不会进 git，这是现状，不要擅自改 `.gitignore`。
 - `plugins/`、`promo/`、`REQUIREMENTS.md`、`problem.md`、`*.txt`、`*.ps1`、`*.cjs` 都被忽略；不要以为 `git status` 干净就代表这些文件没改。
 - `dist/`、`src-tauri/target/`、`node_modules/` 都是生成物。
 - 本机 PowerShell 环境里 `rg` 不在 PATH（执行会报“无法识别”）；用 `Select-String` 或本工具的 grep。
@@ -611,11 +620,11 @@ pnpm build:web                     # 构建网页版到 docs/
 | 工作流 | 范围 | 输入 | 输出/验收 |
 |---|---|---|---|
 | A. 文档校准 | `README.md`、`REQUIREMENTS.md`、`problem.md` | 本文 §9/§10/§14 | README 教程数字与文档已更新；剩余 REQUIREMENTS |
-| B. 测试对齐 | `tests/*.case.mjs` | 本文 §13/§14 | 已完成：17 个用例文件、172 断言全绿；新增 `quizDrafts` / `replContinuation` / `tutorialData` |
+| B. 测试对齐 | `tests/*.case.mjs` | 本文 §13/§14 | 已完成：19 个用例文件、184 断言全绿；新增 `demoEvaluator` / `engineUnavailable` 等 |
 | C. 插件系统收口 | `PluginSettingsView.vue`、`pluginManager.ts`、`pluginHost.ts`、`App.vue`、README 插件章节 | 本文 §10 | 已完成：Host API、权限确认、命令面板、设置页分区、教程/测验、移除清理、文档同步；剩余 `apiVersion` 兼容分支 |
 | D. 性能与编辑器 | `CodeEditor.vue`、`consoleLines`/`TerminalPanel`、`pythonIndent.ts` | P-4/P-5/P-6 | 有可量化对比（大文件输入、长输出、回车延迟） |
 | E. 架构收敛 | `native.ts` 桥接、`pluginManager` 分层、`ref<any>`/`defineExpose` | `tests/invariants.mjs` | ①–③ 归零；④ 数字下降；typecheck/tests 不退化 |
-| F. 网页端 | `web/`、`vite.config.web.ts`、`src/assets/index.web.css`、`docs/` | 本文 §13 | `build:web` 通过；窄屏阅读模式；`docs/` 产物同步 |
+| F. 网页端与站点 | `web/`、`doc/`、`vite.config.site.ts`、`src/assets/index.web.css`、`docs/` | 本文 §13 | 先补回 `doc/` 源码；`build:site` 通过后再同步 `docs/` 产物 |
 
 ### 分会话交付格式
 
@@ -629,9 +638,9 @@ pnpm build:web                     # 构建网页版到 docs/
 
 优先级从高到低：
 
-1. **B（测试对齐）**：3 个失败用例仍未归零；数据脚本已修复。
-2. **A（文档校准）**：README 教程数字与 `REQUIREMENTS` 仍过期；`docs/README` 已修。
-3. **D/E**：性能与架构目标需要先定；插件收口已完成。
+1. **站点**：补回 `doc/` 源码，跑通 `pnpm build:site` 并重新同步 `docs/`。
+2. **A（文档校准）**：README 与 `REQUIREMENTS` 仍有过期描述；`docs/` 是历史产物，需以重新构建为准。
+3. **D/E**：性能与架构目标需要先定；插件收口与测试已基本完成。
 
 ---
 
@@ -641,7 +650,7 @@ pnpm build:web                     # 构建网页版到 docs/
 2. 执行后端不自己拼帧；REPL 回显、并发闸门、stdin 分流、失败归类只在编排层。
 3. 演示模式不得伪造成功；不支持就 `unsupportedSyntax`。
 4. 终端“正在写的行”用 `partial` 表达；`input()` 提示必须先于输入出现。
-5. 教程/测验数据只有一份源（`src/components/tutor`），`docs/tutorial-data.js` 是生成物。
+5. 教程/测验数据只有一份源（`src/components/tutor`），网页端与文档站直接读取，不再生成 `tutorial-data.js`。
 6. 原生文件命令必须经过工作区根白名单；不要绕过 `ensure_within_root`。
 7. 自更新资产名、Release 首行 sha256、构建时间三者是发布契约。
 8. 用户当前未提交的编辑器/终端颜色改动不要覆盖。
