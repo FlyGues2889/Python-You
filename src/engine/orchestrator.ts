@@ -21,7 +21,8 @@ import {
 } from '../utils/packageUtils';
 import { requestInstallConfirm } from '../utils/dependencyGate';
 import { addBackendTask, finishBackendTask } from '../utils/backendTasks';
-import type { CodeDiagnostic } from '../utils/diagnostics';
+import type { CodeDiagnostic, LintLevel } from '../utils/diagnostics';
+import { lexicalDiagnostics, mergeDiagnostics } from '../utils/pyLint';
 
 const now = () => new Date().toLocaleTimeString();
 
@@ -97,40 +98,65 @@ export class ExecutionOrchestrator {
   // 诊断串行队列：多个编辑器组同时检查时避免 Pyodide Worker 的单槽结果互相覆盖
   private analysisQueue: Promise<unknown> = Promise.resolve();
 
-  /** 语法检查：只编译当前文件，不占用运行会话；后端不可用时返回空列表 */
-  public analyze(code: string): Promise<CodeDiagnostic[] | null> {
-    const run = () => this.analyzeNow(code);
+  /**
+   * 静态诊断：只读当前文件，不占用运行会话。
+   * level=syntax 走引擎编译；level=full 优先 ruff（一次同时给出语法错与 F 类规则），
+   * 最后都用内置词法规则补齐中文标点/括号这类引擎不报的项。完全不可用时只剩词法结果，
+   * 返回 null 仅表示「引擎正在跑，本次跳过」。
+   */
+  public analyze(code: string, level: LintLevel = 'syntax'): Promise<CodeDiagnostic[] | null> {
+    const run = () => this.analyzeNow(code, level);
     const result = this.analysisQueue.then(run, run);
     this.analysisQueue = result.then(() => undefined, () => undefined);
     return result;
   }
 
-  private async analyzeNow(code: string): Promise<CodeDiagnostic[] | null> {
+  private async analyzeNow(code: string, level: LintLevel): Promise<CodeDiagnostic[] | null> {
     if (this.isRunning.value || this.awaitingInput.value) return null;
+    // 词法规则是纯字符串扫描：主线程几毫秒，不需要排队，也不需要引擎
+    const lexical = () => lexicalDiagnostics(code, { unusedImports: level === 'full' });
     try {
       if (await this.native.available()) {
         try {
-          return await this.native.check(code);
+          if (level === 'full') {
+            const lint = await this.native.lint(code);
+            // 本机有 ruff：语法错 + F 类静态规则一次拿到，词法只补它不报的几项
+            if (lint.engine === 'ruff') return mergeDiagnostics(lint.items, lexical());
+          }
+          return mergeDiagnostics(await this.native.check(code), lexical());
         } catch (error) {
-          // 本机命令不可用（旧版安装包 / 解释器异常）时回退到 Pyodide，别让诊断静默失效
-          console.warn('[diagnostics] 本机语法检查失败，尝试 Pyodide', error);
+          // 本机命令不可用（旧版安装包 / 解释器异常 / ruff 版本过旧）时回退到 Pyodide
+          console.warn('[diagnostics] 本机静态检查失败，尝试 Pyodide', error);
+        }
+      } else if (level === 'full' && this.native.supported) {
+        // 装了 ruff 但没装 Python（ruff 是独立可执行文件）时也能用上本机诊断：
+        // 只在「完整」档试一次，命令不存在或没有 ruff 时直接落到下面的 Pyodide / 词法路径
+        try {
+          const lint = await this.native.lint(code);
+          if (lint.engine === 'ruff') return mergeDiagnostics(lint.items, lexical());
+        } catch {
+          /* 旧版安装包没有 python_lint：按无 ruff 处理 */
         }
       }
       // 没有本机 Python 时，诊断依赖 Pyodide：等待已启动的初始化，或在需要时主动初始化
       if (!this.pyodide.ready) {
         if (this.pyodide.loading) {
-          if (!(await this.waitForPyodide())) return null;
+          if (!(await this.waitForPyodide())) return lexical();
         } else {
           const ok = await this.initPyodide();
-          if (!ok && !(await this.waitForPyodide())) return null;
+          if (!ok && !(await this.waitForPyodide())) return lexical();
         }
       }
       if (this.isRunning.value || this.awaitingInput.value) return null;
-      if (this.pyodide.ready) return await this.pyodide.check(code);
+      if (this.pyodide.ready) {
+        const items = await this.pyodide.lint(code, level === 'full');
+        if (items) return items;
+      }
     } catch (error) {
       console.warn('[diagnostics] 分析失败', error);
     }
-    return null;
+    // 一个引擎都用不上（含网页端 WASM 未就绪）：退化到内置词法规则子集，比完全不报更有用
+    return lexical();
   }
 
   private async waitForPyodide(timeoutMs = 20000): Promise<boolean> {

@@ -40,6 +40,7 @@ export class PyodideBackend implements ExecutionBackend {
   private initTimer: ReturnType<typeof setTimeout> | null = null;
   private lastInitError = '';
   private checkResolve: ((raw: string) => void) | null = null;
+  private lintResolve: ((items: CodeDiagnostic[]) => void) | null = null;
   private runtimePythonVersion = '';
   private currentOp: {
     onOutput: (out: ConsoleOutput) => void;
@@ -154,6 +155,10 @@ export class PyodideBackend implements ExecutionBackend {
         this.checkResolve?.(msg.result);
         this.checkResolve = null;
         break;
+      case 'lint-result':
+        this.lintResolve?.(msg.items);
+        this.lintResolve = null;
+        break;
       case 'done':
         this.currentOp?.resolve({ success: msg.success, value: msg.value ?? null });
         this.currentOp = null;
@@ -235,6 +240,27 @@ export class PyodideBackend implements ExecutionBackend {
       };
       this.checkResolve = done;
       worker.postMessage({ type: 'check', code } as WorkerRequest);
+    });
+  }
+
+  /**
+   * 静态诊断：编译检查 + 词法规则都在 Worker 内跑完再回传，主线程不做任何扫描。
+   * Worker 未就绪 / 被运行占用 / 超时都返回 null，由编排层退化到内置词法规则。
+   */
+  lint(code: string, unusedImports: boolean): Promise<CodeDiagnostic[] | null> {
+    if (!this.workerReady || !this.worker || this.currentOp) return Promise.resolve(null);
+    const worker = this.worker;
+    return new Promise<CodeDiagnostic[] | null>((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.lintResolve === done) this.lintResolve = null;
+        resolve(null);
+      }, 4000);
+      const done = (items: CodeDiagnostic[]) => {
+        clearTimeout(timer);
+        resolve(items);
+      };
+      this.lintResolve = done;
+      worker.postMessage({ type: 'lint', code, unusedImports } as WorkerRequest);
     });
   }
 

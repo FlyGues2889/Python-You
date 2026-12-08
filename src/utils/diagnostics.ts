@@ -5,6 +5,17 @@ import { t } from './i18n';
 
 export type DiagnosticSeverity = 'error' | 'warning' | 'info';
 
+/**
+ * 诊断来源：
+ * - syntax：引擎编译/ruff 给出的语法错（error）
+ * - lint：静态检查（ruff 的 F 类规则、内置词法规则子集），多为 warning
+ * - runtime：运行期回填（保留位，目前没有生产者）
+ */
+export type DiagnosticSource = 'syntax' | 'lint' | 'runtime';
+
+/** 诊断严格度：syntax = 只看语法错；full = 叠加 ruff / 词法静态规则 */
+export type LintLevel = 'syntax' | 'full';
+
 export interface CodeDiagnostic {
   /** 1-based 行号 */
   line: number;
@@ -15,7 +26,9 @@ export interface CodeDiagnostic {
   endCol: number;
   message: string;
   severity: DiagnosticSeverity;
-  source: 'syntax' | 'runtime';
+  source: DiagnosticSource;
+  /** 规则号（ruff 的 F401 / E9，或内置规则名），问题面板与悬停提示用 */
+  code?: string;
 }
 
 export interface TabDiagnostics {
@@ -59,6 +72,44 @@ export function parseSyntaxPayload(raw: string): CodeDiagnostic[] {
         source: 'syntax',
       },
     ];
+  }
+}
+
+/** 一次静态检查的结果：engine 说明结果来自哪里（none = 本机没有 ruff，由调用方退化） */
+export interface LintResult {
+  engine: 'ruff' | 'none';
+  items: CodeDiagnostic[];
+}
+
+/** 解析 python_lint 的 JSON（Rust 已归一化成前端字段）；结构不合法时按「无结果」处理 */
+export function parseLintPayload(raw: string): LintResult {
+  const text = (raw || '').trim();
+  if (!text) return { engine: 'none', items: [] };
+  try {
+    const data = JSON.parse(text) as { engine?: string; items?: Partial<CodeDiagnostic>[] };
+    const engine: LintResult['engine'] = data.engine === 'ruff' ? 'ruff' : 'none';
+    const items: CodeDiagnostic[] = [];
+    for (const entry of Array.isArray(data.items) ? data.items : []) {
+      const line = Math.max(1, Math.trunc(Number(entry.line) || 1));
+      const col = Math.max(1, Math.trunc(Number(entry.col) || 1));
+      const endLine = Math.max(line, Math.trunc(Number(entry.endLine) || line));
+      let endCol = Math.max(1, Math.trunc(Number(entry.endCol) || col + 1));
+      if (endLine === line && endCol <= col) endCol = col + 1;
+      const severity: DiagnosticSeverity = entry.severity === 'error' ? 'error' : 'warning';
+      items.push({
+        line,
+        col,
+        endLine,
+        endCol,
+        message: String(entry.message || t('syntaxError')),
+        severity,
+        source: severity === 'error' ? 'syntax' : 'lint',
+        code: entry.code ? String(entry.code) : undefined,
+      });
+    }
+    return { engine, items };
+  } catch {
+    return { engine: 'none', items: [] };
   }
 }
 

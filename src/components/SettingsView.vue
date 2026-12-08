@@ -8,7 +8,6 @@ import { nativeApi } from '../utils/native';
 import { nativeUpdater, type UpdateInfo } from '../utils/nativeUpdater';
 import { appUpdate } from '../utils/appUpdate';
 import { addBackendTask, updateBackendTask, finishBackendTask } from '../utils/backendTasks';
-import { getVersion } from '@tauri-apps/api/app';
 import PageHeader from './PageHeader.vue';
 import EditorPreview from './EditorPreview.vue';
 import PluginSettingsView from './PluginSettingsView.vue';
@@ -124,13 +123,17 @@ const onInterpreterChange = async (e: Event) => {
   await nativePython.applyInterpreter(id);
 };
 
-const onSwitchChange = (e: Event, key: 'enableWheelZoom' | 'demoMode' | 'disableUpdateCheck' | 'detachedKeepLayout') => {
+const onSwitchChange = (e: Event, key: 'enableWheelZoom' | 'demoMode' | 'disableUpdateCheck' | 'detachedKeepLayout' | 'diagnosticsEnabled') => {
   props.config[key] = !!(e.target as any).checked;
 };
 const onWheelZoomChange = (e: Event) => onSwitchChange(e, 'enableWheelZoom');
 const onDemoModeChange = (e: Event) => onSwitchChange(e, 'demoMode');
 const onDisableUpdateCheckChange = (e: Event) => onSwitchChange(e, 'disableUpdateCheck');
 const onDetachedKeepLayoutChange = (e: Event) => onSwitchChange(e, 'detachedKeepLayout');
+const onDiagnosticsEnabledChange = (e: Event) => onSwitchChange(e, 'diagnosticsEnabled');
+const onDiagnosticsLevelChange = (e: Event) => {
+  props.config.diagnosticsLevel = (e.target as any).value === 'full' ? 'full' : 'syntax';
+};
 
 /* ==================== 数据总览 ==================== */
 // 只统计应用自己写入的 python_you_* 键，与「清除本地数据」清理的范围保持一致。
@@ -171,7 +174,7 @@ const dataUsage = computed<DataUsageSummary>(() => {
 
   const categories = [
     { id: 'tutorial', icon: 'school', label: t('dataUsageTutorial'), description: t('dataUsageTutorialDesc'), prefixes: ['python_you_completed_topics', 'python_you_last_tutorial_topic', 'python_you_last_series', 'python_you_tutorial_scroll_', 'python_you_tutorial_session'] },
-    { id: 'quiz', icon: 'fact_check', label: t('dataUsageQuiz'), description: t('dataUsageQuizDesc'), prefixes: ['python_you_quiz_answers', 'python_you_quiz_results'] },
+    { id: 'quiz', icon: 'fact_check', label: t('dataUsageQuiz'), description: t('dataUsageQuizDesc'), prefixes: ['python_you_quiz_answers', 'python_you_quiz_results', 'python_you_quiz_wrong_book', 'python_you_quiz_code_drafts'] },
     { id: 'workspace', icon: 'folder', label: t('dataUsageWorkspace'), description: t('dataUsageWorkspaceDesc'), prefixes: ['python_you_workspace'] },
     { id: 'session', icon: 'edit_note', label: t('dataUsageSession'), description: t('dataUsageSessionDesc'), prefixes: ['python_you_session'] },
     { id: 'config', icon: 'tune', label: t('dataUsageConfig'), description: t('dataUsageConfigDesc'), prefixes: ['python_you_config', 'python_you_settings_page', 'python_you_welcome_shown'] },
@@ -270,7 +273,7 @@ let cancelling = false;     // 是否是「用户点了取消」导致的下载�
 let stopProgressListener: (() => void) | null = null;
 
 if (isDesktop) {
-  getVersion().then(v => { aboutVersion.value = v; }).catch(() => { /* 取不到就用兜底版本号 */ });
+  nativeApi.appVersion().then(v => { aboutVersion.value = v; }).catch(() => { /* 取不到就用兜底版本号 */ });
 }
 
 // 从下载地址反推仓库地址，供更新弹窗展示；未检查到更新时用默认仓库兜底
@@ -510,6 +513,35 @@ const clearLocalData = () => {
                       <m3e-button toggle variant="tonal" shape="square" size="small" data-size="4"
                         :selected="config.tabSize === 4" @change="onTabSizeToggle">4 Spaces</m3e-button>
                     </m3e-button-group>
+                  </div>
+                </m3e-list-item>
+              </m3e-list>
+            </section>
+
+            <!-- 代码诊断：开关 + 严格度（严格度「完整」才会跑 ruff / 未用导入等静态规则） -->
+            <section class="settings-group">
+              <h3 class="settings-group-title">{{ t('settingsGroupDiagnostics') }}</h3>
+              <m3e-list variant="segmented">
+                <m3e-list-item>
+                  <span slot="leading" class="material-symbols-rounded">rule</span>
+                  {{ t('diagnosticsEnabled') }}
+                  <span slot="supporting-text">{{ t('diagnosticsEnabledSubtitle') }}</span>
+                  <div slot="trailing" class="settings-trailing">
+                    <m3e-switch :checked="config.diagnosticsEnabled !== false" @change="onDiagnosticsEnabledChange" />
+                  </div>
+                </m3e-list-item>
+
+                <m3e-list-item>
+                  <span slot="leading" class="material-symbols-rounded">tune</span>
+                  {{ t('diagnosticsLevel') }}
+                  <span slot="supporting-text">{{ t('diagnosticsLevelSubtitle') }}</span>
+                  <div slot="trailing" class="settings-trailing">
+                    <m3e-select class="theme-select" panel-class="theme-select-panel" @change="onDiagnosticsLevelChange">
+                      <m3e-option value="syntax" :selected="config.diagnosticsLevel !== 'full'">
+                        {{ t('diagnosticsLevelSyntax') }}</m3e-option>
+                      <m3e-option value="full" :selected="config.diagnosticsLevel === 'full'">
+                        {{ t('diagnosticsLevelFull') }}</m3e-option>
+                    </m3e-select>
                   </div>
                 </m3e-list-item>
               </m3e-list>

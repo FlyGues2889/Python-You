@@ -3,7 +3,7 @@
 import type { ConsoleOutput, FSItem, RunResult } from '../../types';
 import type { BackendCapabilities, ExecutionBackend } from '../types';
 import { nativePython } from '../../utils/nativePython';
-import type { CodeDiagnostic } from '../../utils/diagnostics';
+import type { CodeDiagnostic, LintResult } from '../../utils/diagnostics';
 
 const NATIVE_CAPABILITIES: BackendCapabilities = {
   streaming: true,
@@ -23,6 +23,11 @@ export class NativeBackend implements ExecutionBackend {
     return nativePython.runActive.value;
   }
 
+  /** 运行在桌面端（有 Rust 后端）：与「检测到解释器」无关，ruff 可能是独立安装的可执行文件 */
+  get supported(): boolean {
+    return nativePython.supported;
+  }
+
   // 工作区根目录由编排层（App 打开本地文件夹时设置）注入；构造时未就绪则取 null
   workspaceRootProvider: () => string | null = () => null;
 
@@ -38,6 +43,10 @@ export class NativeBackend implements ExecutionBackend {
 
   check(code: string): Promise<CodeDiagnostic[]> {
     return nativePython.check(code);
+  }
+
+  lint(code: string): Promise<LintResult> {
+    return nativePython.lint(code);
   }
 
   runStatement(statement: string, onOutput: (out: ConsoleOutput) => void): Promise<unknown> {

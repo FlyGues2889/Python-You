@@ -10,7 +10,7 @@ import { extractImportsFromCode } from './packageUtils';
 import type { ConsoleOutput, FSItem, RunResult } from '../types';
 import type { BackendCapabilities } from '../engine/types';
 import { uid } from './id';
-import { parseSyntaxPayload, type CodeDiagnostic } from './diagnostics';
+import { parseLintPayload, parseSyntaxPayload, type CodeDiagnostic, type LintResult } from './diagnostics';
 
 type Session = 'run' | 'repl' | 'pip';
 
@@ -465,6 +465,11 @@ class NativePythonRunner {
   /** 语法检查：只编译不执行；失败时抛给编排层，由编排层决定是否回退到 Pyodide */
   async check(code: string): Promise<CodeDiagnostic[]> {
     return parseSyntaxPayload(await nativeApi.checkPython(code));
+  }
+
+  /** 静态诊断：本机装了 ruff 时一次拿到语法错 + 未用导入/未定义名，没装时 engine 为 "none" */
+  async lint(code: string): Promise<LintResult> {
+    return parseLintPayload(await nativeApi.lintPython(code));
   }
 
   async loadPackage(

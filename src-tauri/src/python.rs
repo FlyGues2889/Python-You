@@ -575,6 +575,178 @@ fn run_check(py_parts: &[String], code: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+/* ==================== B-22：静态诊断（ruff） ==================== */
+
+// 只跑这组规则：E9 语法错 / F401 未用导入 / F811 重复定义 / F821 未定义名 / F841 未用变量。
+// 不放开整份 pycodestyle（E1/E2/E5 等），否则一次编辑就能刷出上百条排版提示。
+const LINT_SELECT: &str = "E9,F401,F811,F821,F841";
+const MAX_LINT_ITEMS: usize = 200;
+
+// ruff 的探测结果按解释器命令缓存：探测要起进程（PATH 探测 + `python -m ruff --version`），
+// 每次编辑都付这笔开销不划算；换了解释器（命令不同）才重新探测。
+static RUFF_PROBE: Mutex<Option<(String, Option<Vec<String>>)>> = Mutex::new(None);
+
+fn command_ok(parts: &[String], extra: &[&str]) -> bool {
+    let mut cmd = Command::new(&parts[0]);
+    if parts.len() > 1 {
+        cmd.args(&parts[1..]);
+    }
+    cmd.args(extra);
+    cmd.env("PYTHONUTF8", "1");
+    no_console(&mut cmd);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    matches!(cmd.status(), Ok(status) if status.success())
+}
+
+/// 可用的 ruff 启动命令：优先 PATH 上的独立可执行文件，其次 `<解释器> -m ruff`。
+/// 没有本机解释器时仍可能是独立安装的 ruff（pipx / 单文件发布），所以解释器只是候选之一。
+fn resolve_ruff(py_parts: Option<&[String]>) -> Option<Vec<String>> {
+    let key = py_parts
+        .map(|parts| parts.join("\u{1}"))
+        .unwrap_or_default();
+    if let Some((cached_key, cached)) = RUFF_PROBE.lock().unwrap().as_ref() {
+        if *cached_key == key {
+            return cached.clone();
+        }
+    }
+    let mut candidates = vec![vec!["ruff".to_string()]];
+    if let Some(parts) = py_parts {
+        let mut with_module = parts.to_vec();
+        with_module.extend(["-m".to_string(), "ruff".to_string()]);
+        candidates.push(with_module);
+    }
+    let found = candidates
+        .into_iter()
+        .find(|candidate| command_ok(candidate, &["--version"]));
+    *RUFF_PROBE.lock().unwrap() = Some((key, found.clone()));
+    found
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LintItem {
+    line: u32,
+    col: u32,
+    end_line: u32,
+    end_col: u32,
+    message: String,
+    severity: &'static str,
+    code: String,
+}
+
+/// ruff `--output-format json` 的数组元素 → 统一诊断。行列都是 1 起始的字符偏移，与前端一致。
+fn ruff_items(raw: &str) -> Result<Vec<LintItem>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("ruff 输出无法解析: {e}"))?;
+    let list = value
+        .as_array()
+        .ok_or_else(|| "ruff 输出不是诊断数组".to_string())?;
+    let mut items = Vec::new();
+    for entry in list.iter().take(MAX_LINT_ITEMS) {
+        let row_of = |node: Option<&serde_json::Value>| {
+            node.and_then(|v| v.get("row"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0)
+        };
+        let column_of = |node: Option<&serde_json::Value>| {
+            node.and_then(|v| v.get("column"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0)
+        };
+        let location = entry.get("location");
+        let end_location = entry.get("end_location");
+        let line = row_of(location).max(1) as u32;
+        let col = column_of(location).max(1) as u32;
+        let end_line = (row_of(end_location).max(line as u64)) as u32;
+        let end_col = (column_of(end_location).max(col as u64 + 1)) as u32;
+        let code = entry
+            .get("code")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let message = entry
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        // 语法错才按 error 报；未用导入 / 未定义名等静态问题按 warning，不抬高错误计数
+        let severity = if code == "invalid-syntax" || code.starts_with("E9") {
+            "error"
+        } else {
+            "warning"
+        };
+        items.push(LintItem {
+            line,
+            col,
+            end_line,
+            end_col,
+            message,
+            severity,
+            code,
+        });
+    }
+    Ok(items)
+}
+
+fn run_lint(ruff: &[String], code: &str) -> Result<String, String> {
+    let target = write_temp_script(code)?;
+    let mut cmd = Command::new(&ruff[0]);
+    if ruff.len() > 1 {
+        cmd.args(&ruff[1..]);
+    }
+    cmd.env("PYTHONUTF8", "1");
+    // --isolated：不读工作区里的 pyproject.toml / ruff.toml，规则与结果不受项目配置影响（离线、可复现）
+    // --no-cache：不写 .ruff_cache；临时文件在系统临时目录，退出即删
+    cmd.args([
+        "check",
+        "--isolated",
+        "--no-cache",
+        "--output-format",
+        "json",
+        "--select",
+        LINT_SELECT,
+    ])
+    .arg(&target);
+    no_console(&mut cmd);
+    cmd.stdin(Stdio::null());
+    let output = cmd.output().map_err(|e| format!("启动 ruff 失败: {e}"))?;
+    let _ = std::fs::remove_file(&target);
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    // 有诊断时 ruff 退出码是 1（不是失败）；没有输出说明调用本身不成立（版本过旧、参数不支持），
+    // 返回 Err 让前端退回内置词法规则，而不是把空结果当成「没有问题」
+    if stdout.is_empty() {
+        return Err(if stderr.is_empty() {
+            "ruff 无输出".to_string()
+        } else {
+            stderr
+        });
+    }
+    let items = ruff_items(&stdout)?;
+    lint_payload(items)
+}
+
+/// 前端契约：`{ engine, items: [{ line, col, endLine, endCol, message, severity, code }] }`
+fn lint_payload(items: Vec<LintItem>) -> Result<String, String> {
+    serde_json::to_string(&serde_json::json!({ "engine": "ruff", "items": items }))
+        .map_err(|e| format!("序列化诊断结果失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn python_lint(state: State<'_, PythonState>, code: String) -> Result<String, String> {
+    // 没有本机 Python 时 ruff 仍可能独立可用；解释器命令只作为探测候选，缺了不报错
+    let py_parts = resolve_python(&state).ok();
+    tauri::async_runtime::spawn_blocking(move || match resolve_ruff(py_parts.as_deref()) {
+        Some(parts) => run_lint(&parts, &code),
+        None => Ok(r#"{"engine":"none","items":[]}"#.to_string()),
+    })
+    .await
+    .map_err(|e| format!("诊断任务失败: {e}"))?
+}
+
 #[tauri::command]
 pub fn python_stop(app: AppHandle, state: State<PythonState>) -> Result<(), String> {
     let session = {
@@ -1033,7 +1205,50 @@ pub fn run_python_installer(path: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{drain_segments, is_valid_installer_version, parse_installer_versions};
+    use super::{drain_segments, is_valid_installer_version, lint_payload, parse_installer_versions, ruff_items};
+
+    #[test]
+    fn ruff_json转成诊断_语法错是error其余是warning() {
+        // 真实 ruff 0.15 的输出片段：F401 的位置指向导入的名字，invalid-syntax 指到文件末尾
+        let raw = r#"[
+          {"code":"F401","location":{"row":1,"column":8},"end_location":{"row":1,"column":10},
+           "message":"`os` imported but unused","filename":"x.py"},
+          {"code":"invalid-syntax","location":{"row":4,"column":1},"end_location":{"row":4,"column":1},
+           "message":"unexpected EOF while parsing","filename":"x.py"}
+        ]"#;
+        let items = ruff_items(raw).expect("应能解析");
+        assert_eq!(items.len(), 2);
+        assert_eq!((items[0].line, items[0].col, items[0].end_line, items[0].end_col), (1, 8, 1, 10));
+        assert_eq!((items[0].severity, items[0].code.as_str()), ("warning", "F401"));
+        // end_location 与 location 相同（行尾 EOF）时，结束列要撑开一格，否则前端画不出下划线
+        assert_eq!((items[1].line, items[1].col, items[1].end_line, items[1].end_col), (4, 1, 4, 2));
+        assert_eq!(items[1].severity, "error");
+    }
+
+    #[test]
+    fn ruff_json不是数组时按失败上报() {
+        // 空输出/错误页都走这条：调用方据此退回内置词法规则，不能当成「没有问题」
+        assert!(ruff_items("").is_err());
+        assert!(ruff_items("not json").is_err());
+        assert!(ruff_items(r#"{"items":[]}"#).is_err());
+    }
+
+    #[test]
+    fn 诊断信封字段是前端用的驼峰名且带引擎标记() {
+        // Rust 结构体是 snake_case，跨进程的字段名靠 serde 改名；这条守住「改了字段名前端不炸」
+        let items = ruff_items(r#"[{"code":"F401","location":{"row":2,"column":3},
+            "end_location":{"row":2,"column":5},"message":"unused"}]"#)
+            .expect("应能解析");
+        let envelope: serde_json::Value = serde_json::from_str(&lint_payload(items).unwrap()).unwrap();
+        assert_eq!(envelope["engine"], "ruff");
+        let item = &envelope["items"][0];
+        assert_eq!(item["line"], 2);
+        assert_eq!(item["col"], 3);
+        assert_eq!(item["endLine"], 2);
+        assert_eq!(item["endCol"], 5);
+        assert_eq!(item["severity"], "warning");
+        assert_eq!(item["code"], "F401");
+    }
 
     #[test]
     fn 安装包版本号只接受三段数字() {

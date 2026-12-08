@@ -1,6 +1,8 @@
 // Pyodide 引擎的 Worker 外壳：加载运行时并转发消息。
 // 放在 Worker 里是为了让 Python 执行不阻塞主线程，中止也能靠 terminate 生效。
 import { PyodideEngine, type WorkspaceFile } from './pyodideEngine';
+import { parseSyntaxPayload, type CodeDiagnostic } from './diagnostics';
+import { lexicalDiagnostics, mergeDiagnostics } from './pyLint';
 
 export type WorkerRequest =
   | { type: 'init'; packageBaseUrl?: string }
@@ -9,7 +11,8 @@ export type WorkerRequest =
   | { type: 'install'; pkg: string }
   | { type: 'sync-fs'; files: WorkspaceFile[] }
   | { type: 'input'; value: string | null }
-  | { type: 'check'; code: string };
+  | { type: 'check'; code: string }
+  | { type: 'lint'; code: string; unusedImports: boolean };
 
 export type WorkerResponse =
   | { type: 'ready'; pythonVersion?: string }
@@ -18,7 +21,8 @@ export type WorkerResponse =
   | { type: 'image'; dataUrl: string }
   | { type: 'need-input'; prompt: string }
   | { type: 'done'; success: boolean; value?: string | null }
-  | { type: 'check-result'; result: string };
+  | { type: 'check-result'; result: string }
+  | { type: 'lint-result'; items: CodeDiagnostic[] };
 
 const post = (message: WorkerResponse) => (self as unknown as Worker).postMessage(message);
 
@@ -130,6 +134,18 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       case 'check':
         post({ type: 'check-result', result: engine ? await engine.check(message.code) : '' });
         break;
+
+      // 静态诊断：编译检查与词法规则都在 Worker 内完成，主线程只收结果（B-22：不阻塞主线程）
+      case 'lint': {
+        const lexical = lexicalDiagnostics(message.code, { unusedImports: message.unusedImports });
+        if (!engine) {
+          post({ type: 'lint-result', items: lexical });
+          break;
+        }
+        const raw = await engine.check(message.code);
+        post({ type: 'lint-result', items: mergeDiagnostics(parseSyntaxPayload(raw), lexical) });
+        break;
+      }
     }
   } catch (err: any) {
     const text = String(err?.message || err);
