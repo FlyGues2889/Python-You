@@ -148,7 +148,7 @@ const review = computed(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background-color: var(--surface-color);
+  background-color: var(--bg-color);
 }
 
 .task-scroll {
@@ -242,8 +242,8 @@ const review = computed(() => {
   flex-direction: column;
   gap: 10px;
   padding: 10px 16px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--secondary) 10%, transparent);
-  background-color: var(--surface-container);
+  border-top: 2px solid color-mix(in srgb, var(--secondary) 10%, transparent);
+  background-color: var(--bg-container);
 }
 
 .task-expected-block {

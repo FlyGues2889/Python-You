@@ -640,7 +640,7 @@ const unfinishedCount = computed(() =>
    就和底同色、只剩一道描边（与文章里 .overview-box/.tips-box 在浅色纸面上的取法一致） */
 .quiz-question-card {
   margin-bottom: 20px;
-  --m3e-card-container-color: var(--surface-color);
+  --m3e-card-container-color: var(--bg-color);
 }
 
 /* 代码题已通过：绿色描边 + 加粗状态 chip，明确「已通过」 */
@@ -860,7 +860,7 @@ const unfinishedCount = computed(() =>
 }
 
 .option-item.is-selected {
-  background-color: var(--primary-container);
+  background-color: var(--surface-container);
   color: var(--on-primary-container);
 }
 

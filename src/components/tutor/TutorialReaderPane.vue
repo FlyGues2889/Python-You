@@ -193,7 +193,8 @@ const pickTopic = (topicId: string) => {
   display: flex;
   align-items: center;
   padding: 0 8px;
-  background-color: var(--surface-container);
+  background-color: var(--bg-color);
+  border-bottom: 2px solid color-mix(in srgb, var(--secondary) 10%, transparent);
   color: var(--text-color);
   user-select: none;
 }
