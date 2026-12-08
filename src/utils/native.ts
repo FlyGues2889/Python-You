@@ -1,9 +1,12 @@
 // 原生能力桥接层：把 Rust 后端命令暴露给前端，并在纯浏览器环境下优雅降级。
 // 所有方法都假定调用前已用 nativeApi.available() 判断过环境，否则 invoke 会直接报错。
+import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { open } from '@tauri-apps/plugin-dialog';
-import { openPath as openerOpenPath, openUrl } from '@tauri-apps/plugin-opener';
+import { openPath as openerOpenPath, openUrl, revealItemInDir as openerRevealItemInDir } from '@tauri-apps/plugin-opener';
 import type { FSItem } from '../types';
 
 interface FsEntry {
@@ -46,9 +49,69 @@ export interface WorkspaceEntry {
   size: number;
 }
 
+// Rust 侧 workspace-diff 事件：增/删/改，路径都是工作区相对路径（/xxx），插件以 @plugins/ 开头
+export interface WorkspaceDiffEvent {
+  added: WorkspaceEntry[];
+  removed: string[];
+  modified: string[];
+}
+
+export interface WorkspaceStaleEvent {
+  reason: string;
+}
+
+export interface WorkspaceIndexReadyEvent {
+  entries: number;
+  durationMs: number;
+}
+
+// 读文件的元信息：超大文件只返回前缀（truncated），并要求只读打开
+export interface FileReadResult {
+  content: string;
+  size: number;
+  mtime: number;
+  truncated: boolean;
+  readOnly: boolean;
+}
+
+export interface FileChunk {
+  content: string;
+  nextOffset: number;
+}
+
+// 自更新信息（Rust check_update 的返回）
+export interface UpdateInfo {
+  hasUpdate: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  notes: string;
+  downloadUrl: string;
+  /** 发布说明首行给出的 sha256；缺失时为 null（后端会跳过校验并打 warning） */
+  expectedSha256: string | null;
+}
+
+// 独立编辑器窗口的创建参数，避免 @tauri-apps 的类型外泄到调用方
+export interface DetachedWindowOptions {
+  url: string;
+  title: string;
+  width: number;
+  height: number;
+  minWidth?: number;
+  minHeight?: number;
+  center?: boolean;
+  decorations?: boolean;
+  transparent?: boolean;
+}
+
+
 export const nativeApi = {
   available(): boolean {
     return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  },
+
+  // ---------- 应用信息 ----------
+  appVersion(): Promise<string> {
+    return getVersion();
   },
 
   // ---------- 文件对话框 ----------
@@ -74,6 +137,73 @@ export const nativeApi = {
     return Promise.resolve();
   },
 
+  // 在系统文件管理器中选中该路径（桌面端专有，网页端静默跳过）
+  revealItemInDir(path: string): Promise<void> {
+    if (this.available()) return openerRevealItemInDir(path);
+    return Promise.resolve();
+  },
+
+  // ---------- 窗口控制 ----------
+  // 仅桌面端可用；调用方先判断 available() 再调，纯浏览器环境由 tauriWindow 走 DOM 降级
+  windowMinimize(): Promise<void> {
+    return getCurrentWindow().minimize();
+  },
+  windowToggleMaximize(): Promise<void> {
+    return getCurrentWindow().toggleMaximize();
+  },
+  windowIsMaximized(): Promise<boolean> {
+    return getCurrentWindow().isMaximized();
+  },
+  windowSetTitle(title: string): Promise<void> {
+    return getCurrentWindow().setTitle(title);
+  },
+  windowClose(): Promise<void> {
+    return getCurrentWindow().close();
+  },
+  // 尺寸变化（含最大化/还原、DPI 变更），返回取消监听的函数
+  onWindowResized(cb: () => void): Promise<UnlistenFn> {
+    return getCurrentWindow().onResized(() => cb());
+  },
+
+  // ---------- 跨窗口消息 ----------
+  // 只做 Tauri 事件通道的收发，事件名与负载形状由调用方（editorWindowBus）定义
+  emitEvent<T>(event: string, payload: T): Promise<void> {
+    return emit(event, payload);
+  },
+  listenEvent<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {
+    return listen<T>(event, (e) => cb(e.payload));
+  },
+
+  // ---------- 独立窗口 ----------
+  // 等 tauri://created 才算创建成功；失败（label 重复、URL 非法、无权限）reject，由调用方退回浏览器弹窗
+  openDetachedWindow(label: string, options: DetachedWindowOptions): Promise<void> {
+    const win = new WebviewWindow(label, options);
+    return new Promise<void>((resolve, reject) => {
+      void win.once('tauri://created', () => resolve());
+      void win.once('tauri://error', (e) => reject(e));
+    });
+  },
+
+  // ---------- 自更新 ----------
+  checkUpdate(): Promise<UpdateInfo> {
+    return invoke('check_update');
+  },
+  /** 下载并校验，成功返回临时文件路径 */
+  downloadUpdate(url: string, expectedSha256: string | null): Promise<string> {
+    return invoke('download_update', { url, expectedSha256 });
+  },
+  /** 取消正在进行的下载；下载命令会以「已取消下载」失败返回 */
+  cancelUpdateDownload(): Promise<void> {
+    return invoke('cancel_update_download');
+  },
+  replaceAndRestart(): Promise<void> {
+    return invoke('replace_and_restart');
+  },
+  /** 下载进度（0-100），返回取消监听的函数 */
+  onUpdateProgress(cb: (percent: number) => void): Promise<UnlistenFn> {
+    return listen<number>('download-progress', (event) => cb(event.payload));
+  },
+
   // ---------- 文件系统 ----------
   readDirectory(path: string): Promise<FsEntry[]> {
     return invoke('fs_read_directory', { path });
@@ -85,15 +215,52 @@ export const nativeApi = {
   readFile(path: string): Promise<string> {
     return invoke('fs_read_file', { path });
   },
+  // 编辑器路径：带 mtime/size，超大文件只给只读前缀
+  readFileEx(path: string): Promise<FileReadResult> {
+    return invoke('fs_read_file_ex', { path });
+  },
+  // 超大文件续读下一块（offset 由上一块的 nextOffset 给出，按 UTF-8 边界对齐）
+  readFileChunk(path: string, offset: number): Promise<FileChunk> {
+    return invoke('fs_read_file_chunk', { path, offset });
+  },
+
   writeFile(path: string, content: string): Promise<void> {
     return invoke('fs_write_file', { path, content });
   },
   statMtime(path: string): Promise<number> {
     return invoke('fs_stat_mtime', { path });
   },
-  scanWorkspace(): Promise<WorkspaceEntry[]> {
-    return invoke('fs_scan_workspace');
+  scanWorkspace(refresh = false): Promise<WorkspaceEntry[]> {
+    return invoke('fs_scan_workspace', { refresh });
   },
+  // 退化路径：只扫指定目录（相对路径，'' 表示根），用于监听不可靠时按需对账
+  scanDirs(dirs: string[]): Promise<WorkspaceEntry[]> {
+    return invoke('fs_scan_dirs', { dirs });
+  },
+  // 开始/停止工作区监听（Rust：首扫 + notify 增量）
+  startWorkspaceWatch(): Promise<boolean> {
+    return invoke('workspace_watch_start');
+  },
+  stopWorkspaceWatch(): Promise<void> {
+    return invoke('workspace_watch_stop');
+  },
+  workspaceIndexState(): Promise<{ ready: boolean; entries: number }> {
+    return invoke('workspace_index_state');
+  },
+  // 文件树展开：直接切索引（索引未就绪会 reject，调用方退回 readDirectory）
+  listDirFromIndex(rel: string): Promise<WorkspaceEntry[]> {
+    return invoke('workspace_list_dir', { rel });
+  },
+  onWorkspaceDiff(cb: (payload: WorkspaceDiffEvent) => void): Promise<() => void> {
+    return listen<WorkspaceDiffEvent>('workspace-diff', (event) => cb(event.payload));
+  },
+  onWorkspaceStale(cb: (payload: WorkspaceStaleEvent) => void): Promise<() => void> {
+    return listen<WorkspaceStaleEvent>('workspace-stale', (event) => cb(event.payload));
+  },
+  onWorkspaceIndexReady(cb: (payload: WorkspaceIndexReadyEvent) => void): Promise<() => void> {
+    return listen<WorkspaceIndexReadyEvent>('workspace-index-ready', (event) => cb(event.payload));
+  },
+
   createDir(parentPath: string, name: string): Promise<string> {
     return invoke('fs_create_dir', { parentPath, name });
   },
@@ -138,6 +305,10 @@ export const nativeApi = {
   /** 仅编译不执行的语法检查，返回 JSON 或空字符串 */
   checkPython(code: string): Promise<string> {
     return invoke('python_check', { code });
+  },
+  /** 静态诊断（ruff）：返回 { engine, items } 的 JSON；本机没装 ruff 时 engine 为 "none" */
+  lintPython(code: string): Promise<string> {
+    return invoke('python_lint', { code });
   },
   stopPython(): Promise<void> {
     return invoke('python_stop');
@@ -223,6 +394,27 @@ export function fsEntriesToFSItems(
 export function nativeFileId(relPath: string): string {
   return `n:${relPath}`;
 }
+
+// 索引条目（workspace_list_dir / workspace-diff 的 WorkspaceEntry）转成树节点。
+// 顺序由 Rust 侧排好（文件夹优先、忽略大小写），前端不再排序。
+export function workspaceEntriesToFSItems(entries: WorkspaceEntry[], parentId: string | null = null): FSItem[] {
+  return entries.map((entry) => {
+    const name = entry.path.split('/').filter(Boolean).pop() || entry.path;
+    const node: FSItem = {
+      id: nativeFileId(entry.path),
+      name,
+      path: entry.path,
+      isFolder: entry.isFolder,
+      parentId,
+    };
+    if (!entry.isFolder) {
+      node.content = '';
+      node.mtime = entry.mtime;
+    }
+    return node;
+  });
+}
+
 
 // 工作区根目录 + 虚拟相对路径 => 磁盘绝对路径
 export function absPath(root: string, relPath: string): string {

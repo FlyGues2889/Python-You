@@ -32,8 +32,7 @@ export async function postEditorWindowMessage(message: EditorWindowMessage): Pro
   }
   if (nativeApi.available()) {
     try {
-      const { emit } = await import('@tauri-apps/api/event');
-      await emit(TAURI_EVENT, payload);
+      await nativeApi.emitEvent(TAURI_EVENT, payload);
       return;
     } catch (e) {
       // 落到 BroadcastChannel / storage 兜底
@@ -57,8 +56,7 @@ export async function onEditorWindowMessage(
 ): Promise<() => void> {
   if (nativeApi.available()) {
     try {
-      const { listen } = await import('@tauri-apps/api/event');
-      return await listen<EditorWindowMessage>(TAURI_EVENT, (event) => handler(event.payload));
+      return await nativeApi.listenEvent<EditorWindowMessage>(TAURI_EVENT, handler);
     } catch (e) {
       // 落到 BroadcastChannel / storage 兜底
     }

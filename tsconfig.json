@@ -20,6 +20,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "web/**/*.ts", "doc/**/*.ts", "doc/**/*.vue"],
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "web/**/*.ts", "docs/site/**/*.ts", "docs/site/**/*.vue"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

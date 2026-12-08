@@ -1,71 +1,29 @@
+// 窗口控制：桌面端的真实调用在 native.ts 门面，这里只负责纯浏览器环境的降级。
+import { nativeApi } from './native';
+
 export async function minimizeWindow(): Promise<void> {
-  if (typeof window !== 'undefined' && (window as any).__TAURI__) {
+  if (nativeApi.available()) {
     try {
-      const tauriWin = (window as any).__TAURI__.window;
-      if (tauriWin?.getCurrentWindow) {
-        await tauriWin.getCurrentWindow().minimize();
-        return;
-      } else if (tauriWin?.appWindow) {
-        await tauriWin.appWindow.minimize();
-        return;
-      }
+      await nativeApi.windowMinimize();
+      return;
     } catch (e) {
       console.error('Tauri minimize error:', e);
     }
   }
-
-  try {
-    const tauriWindow = await import('@tauri-apps/api/window');
-    const win = tauriWindow.getCurrentWindow ? tauriWindow.getCurrentWindow() : (tauriWindow as any).appWindow;
-    if (win?.minimize) {
-      await win.minimize();
-      return;
-    }
-  } catch (e) {
-    // Not running under Tauri
-  }
-
   console.log('Window minimize triggered (Web fallback)');
 }
 
 export async function maximizeWindow(): Promise<void> {
-  if (typeof window !== 'undefined' && (window as any).__TAURI__) {
+  if (nativeApi.available()) {
     try {
-      const tauriWin = (window as any).__TAURI__.window;
-      const win = tauriWin?.getCurrentWindow ? tauriWin.getCurrentWindow() : tauriWin?.appWindow;
-      if (win) {
-        if (win.toggleMaximize) {
-          await win.toggleMaximize();
-        } else if (win.isMaximized) {
-          const isMax = await win.isMaximized();
-          if (isMax) await win.unmaximize();
-          else await win.maximize();
-        }
-        return;
-      }
+      await nativeApi.windowToggleMaximize();
+      return;
     } catch (e) {
       console.error('Tauri maximize error:', e);
     }
   }
 
-  try {
-    const tauriWindow = await import('@tauri-apps/api/window');
-    const win = tauriWindow.getCurrentWindow ? tauriWindow.getCurrentWindow() : (tauriWindow as any).appWindow;
-    if (win) {
-      if (win.toggleMaximize) {
-        await win.toggleMaximize();
-        return;
-      } else if (win.isMaximized) {
-        const isMax = await win.isMaximized();
-        if (isMax) await win.unmaximize();
-        else await win.maximize();
-        return;
-      }
-    }
-  } catch (e) {
-    // Not running under Tauri
-  }
-
+  // 浏览器没有窗口最大化，退化成整个文档的全屏切换
   if (document.fullscreenElement) {
     document.exitFullscreen().catch(() => {});
   } else {
@@ -75,26 +33,13 @@ export async function maximizeWindow(): Promise<void> {
 
 export async function isWindowMaximized(): Promise<boolean> {
   if (typeof document !== 'undefined' && document.fullscreenElement) return true;
-
-  if (typeof window !== 'undefined' && (window as any).__TAURI__) {
-    try {
-      const tauriWin = (window as any).__TAURI__.window;
-      const win = tauriWin?.getCurrentWindow ? tauriWin.getCurrentWindow() : tauriWin?.appWindow;
-      if (win?.isMaximized) return await win.isMaximized();
-    } catch (e) {
-      console.error('Tauri isMaximized error:', e);
-    }
-  }
-
+  if (!nativeApi.available()) return false;
   try {
-    const tauriWindow = await import('@tauri-apps/api/window');
-    const win = tauriWindow.getCurrentWindow ? tauriWindow.getCurrentWindow() : (tauriWindow as any).appWindow;
-    if (win?.isMaximized) return await win.isMaximized();
+    return await nativeApi.windowIsMaximized();
   } catch (e) {
-    // Not running under Tauri
+    console.error('Tauri isMaximized error:', e);
+    return false;
   }
-
-  return false;
 }
 
 export async function onWindowMaximizedChange(callback: (maximized: boolean) => void): Promise<() => void> {
@@ -102,32 +47,13 @@ export async function onWindowMaximizedChange(callback: (maximized: boolean) => 
     void isWindowMaximized().then(callback);
   };
 
-  if (typeof window !== 'undefined' && (window as any).__TAURI__) {
+  if (nativeApi.available()) {
     try {
-      const tauriWin = (window as any).__TAURI__.window;
-      const win = tauriWin?.getCurrentWindow ? tauriWin.getCurrentWindow() : tauriWin?.appWindow;
-      if (typeof win?.onResized === 'function') {
-        const unlisten = await win.onResized(update);
-        return typeof unlisten === 'function' ? unlisten : () => {};
-      }
-      if (typeof win?.listen === 'function') {
-        const unlisten = await win.listen('tauri://resize', update);
-        return typeof unlisten === 'function' ? unlisten : () => {};
-      }
+      return await nativeApi.onWindowResized(update);
     } catch (e) {
       console.error('Tauri window resize listener error:', e);
+      // 监听不可用时退回 DOM 事件，下面的分支会接管
     }
-  }
-
-  try {
-    const tauriWindow = await import('@tauri-apps/api/window');
-    const win = tauriWindow.getCurrentWindow ? tauriWindow.getCurrentWindow() : (tauriWindow as any).appWindow;
-    if (typeof win?.onResized === 'function') {
-      const unlisten = await win.onResized(update);
-      return typeof unlisten === 'function' ? unlisten : () => {};
-    }
-  } catch (e) {
-    // Not running under Tauri
   }
 
   const handler = () => update();
@@ -139,54 +65,24 @@ export async function onWindowMaximizedChange(callback: (maximized: boolean) => 
   };
 }
 
-export async function setWindowTitle(title: string): Promise<void> {  if (typeof document !== 'undefined') document.title = title;
-
-  if (typeof window !== 'undefined' && (window as any).__TAURI__) {
-    try {
-      const tauriWin = (window as any).__TAURI__.window;
-      const win = tauriWin?.getCurrentWindow ? tauriWin.getCurrentWindow() : tauriWin?.appWindow;
-      if (win?.setTitle) {
-        await win.setTitle(title);
-        return;
-      }
-    } catch (e) {
-      console.error('Tauri setTitle error:', e);
-    }
-  }
-
+export async function setWindowTitle(title: string): Promise<void> {
+  if (typeof document !== 'undefined') document.title = title;
+  if (!nativeApi.available()) return;
   try {
-    const tauriWindow = await import('@tauri-apps/api/window');
-    const win = tauriWindow.getCurrentWindow ? tauriWindow.getCurrentWindow() : (tauriWindow as any).appWindow;
-    if (win?.setTitle) await win.setTitle(title);
+    await nativeApi.windowSetTitle(title);
   } catch (e) {
-    // Not running under Tauri
+    console.error('Tauri setTitle error:', e);
   }
 }
 
 export async function closeWindow(): Promise<void> {
-  if (typeof window !== 'undefined' && (window as any).__TAURI__) {
+  if (nativeApi.available()) {
     try {
-      const tauriWin = (window as any).__TAURI__.window;
-      const win = tauriWin?.getCurrentWindow ? tauriWin.getCurrentWindow() : tauriWin?.appWindow;
-      if (win?.close) {
-        await win.close();
-        return;
-      }
+      await nativeApi.windowClose();
+      return;
     } catch (e) {
       console.error('Tauri close error:', e);
     }
   }
-
-  try {
-    const tauriWindow = await import('@tauri-apps/api/window');
-    const win = tauriWindow.getCurrentWindow ? tauriWindow.getCurrentWindow() : (tauriWindow as any).appWindow;
-    if (win?.close) {
-      await win.close();
-      return;
-    }
-  } catch (e) {
-    // Not running under Tauri
-  }
-
   console.log('Window close triggered (Web fallback)');
 }

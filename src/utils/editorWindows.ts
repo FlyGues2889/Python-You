@@ -13,9 +13,8 @@ function browserOpen(groupId: string, title: string): boolean {
 export async function openDetachedEditorWindow(groupId: string, title: string): Promise<boolean> {
   if (nativeApi.available()) {
     try {
-      const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
       const label = `editor-${groupId}-${Date.now().toString(36)}`;
-      const win = new WebviewWindow(label, {
+      await nativeApi.openDetachedWindow(label, {
         url: detachedUrl(groupId),
         title,
         width: 1000,
@@ -25,12 +24,6 @@ export async function openDetachedEditorWindow(groupId: string, title: string): 
         center: true,
         decorations: false,
         transparent: true,
-      });
-      await new Promise<void>((resolve, reject) => {
-        const created = win.once('tauri://created', () => resolve());
-        const errored = win.once('tauri://error', (event) => reject(event));
-        void created;
-        void errored;
       });
       return true;
     } catch (e) {
