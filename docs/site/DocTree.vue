@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
+import { t } from './i18n';
 import type { DocGroup, DocPage } from './content';
 
 // 侧栏按桌面端工作区文件树组织：group 是文件夹，page 是文件；
@@ -71,11 +72,12 @@ const visibleGroups = computed(() => {
 </script>
 
 <template>
-  <nav class="doc-tree" aria-label="文档目录">
+  <nav class="doc-tree" :aria-label="t('docsAria')">
     <div class="tree-search">
       <m3e-search-bar clearable @clear="query = ''">
         <span slot="leading" class="material-symbols-rounded">search</span>
-        <input slot="input" v-model="query" placeholder="搜索文档" aria-label="搜索文档" />
+        <input slot="input" v-model="query" :placeholder="t('treeSearchPlaceholder')"
+          :aria-label="t('treeSearchAria')" />
       </m3e-search-bar>
     </div>
 
@@ -117,7 +119,7 @@ const visibleGroups = computed(() => {
             </m3e-list-action>
           </m3e-action-list>
         </div>
-        <p v-if="visibleGroups.length === 0" class="tree-empty">没有匹配的页面</p>
+        <p v-if="visibleGroups.length === 0" class="tree-empty">{{ t('treeEmpty') }}</p>
       </template>
     </div>
   </nav>

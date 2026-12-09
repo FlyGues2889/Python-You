@@ -5,17 +5,31 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description"
-    content="Python You 的安装、使用与开发文档：Windows 桌面端 Python IDE 与网页端，内置教程、测验与运行环境。" />
+    content="Python You：Windows 上的 Python 编辑器与教程，装完就能运行示例；不想装，可以在浏览器里直接试用。" />
   <meta name="theme-color" content="#fdfcff" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Python You 文档" />
-  <meta property="og:description" content="桌面端与网页端的安装、使用、插件与本地开发文档。" />
-  <link rel="icon" href="/appIcon.ico" />
-  <title>Python You · 文档</title>
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:title" content="Python You" />
+  <meta property="og:description" content="Windows 上的 Python 编辑器：内置运行环境、教程与测验；也可以直接在浏览器里用。" />
+  <link rel="icon" href="./appIcon.ico" />
+  <title>Python You</title>
 </head>
 
 <body>
   <div id="root"></div>
+  <!-- 无脚本或抓取工具不执行 JS 时的兜底：把下载入口与代码签名说清楚 -->
+  <noscript>
+    <div style="max-width:640px;margin:40px auto;padding:0 20px;font:16px/1.7 system-ui,sans-serif;color:#1a1c1e">
+      <h1 style="font-size:28px">Python You</h1>
+      <p>Windows 上的 Python 编辑器，内置 Pyodide 运行环境、教程与测验；装完不用另外装 Python。</p>
+      <p>
+        下载：<a href="https://github.com/flygues2889/Python-You/releases/latest">GitHub Releases</a>
+        （Windows 10 / 11，64 位），也可以直接使用
+        <a href="./web/">网页端</a>。
+      </p>
+      <p>桌面端安装包由 SignPath.io 提供免费代码签名，证书由 SignPath Foundation 签发。</p>
+    </div>
+  </noscript>
   <script type="module" src="./main.ts"></script>
 </body>
 
