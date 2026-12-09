@@ -399,7 +399,13 @@ const unfinishedCount = computed(() =>
         </m3e-linear-progress-indicator>
       </div>
 
-      <EmptyState v-if="!quiz || quiz.questions.length === 0" icon="quiz" :text="t('quizEmpty')" />
+      <div v-if="!quiz || quiz.questions.length === 0" class="quiz-empty">
+        <EmptyState icon="quiz" :text="t('quizEmpty')" />
+        <m3e-button variant="tonal" size="small" @click="emit('back')">
+          <span slot="icon" class="material-symbols-rounded">arrow_back</span>
+          {{ t('returnToArticle') }}
+        </m3e-button>
+      </div>
 
       <template v-else>
         <!-- 单选 / 多选 / 填空 / 排序（卡片与设置界面同款） -->
@@ -560,6 +566,14 @@ const unfinishedCount = computed(() =>
   --m3e-content-pane-container-color: var(--surface-1);
   --m3e-content-pane-container-padding: 32px;
   user-select: text;
+}
+
+.quiz-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 24px 0;
 }
 
 .quiz-wrapper {

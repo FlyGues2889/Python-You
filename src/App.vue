@@ -15,6 +15,7 @@ import REPLConsole from './components/REPLConsole.vue';
 import PackageManager from './components/PackageManager.vue';
 import TutorialView from './components/tutor/TutorialView.vue';
 import TutorialReaderPane from './components/tutor/TutorialReaderPane.vue';
+import WrongBookView from './components/tutor/WrongBookView.vue';
 import { getQuizCodeDraft, setQuizCodeDraft } from './components/tutor/quizDrafts';
 import SettingsView from './components/SettingsView.vue';
 import PluginPanel from './components/PluginPanel.vue';
@@ -1254,6 +1255,7 @@ const isCommandPaletteOpen = ref(false);
 const appCommands = computed<PaletteCommand[]>(() => [
   { id: 'view.explorer', title: t('explorer'), group: t('commandGroupView'), icon: 'code', run: () => { activeNavTab.value = 'explorer'; } },
   { id: 'view.tutorial', title: t('navTutorial'), group: t('commandGroupView'), icon: 'school', run: () => { activeNavTab.value = 'tutorial'; } },
+  { id: 'view.wrongbook', title: t('navWrongBook'), group: t('commandGroupView'), icon: 'history_edu', run: () => { activeNavTab.value = 'wrongbook'; } },
   { id: 'view.console', title: t('navConsole'), group: t('commandGroupView'), icon: 'terminal', run: () => { activeNavTab.value = 'console'; } },
   { id: 'view.packages', title: t('navPackages'), group: t('commandGroupView'), icon: 'package_2', run: () => { activeNavTab.value = 'packages'; } },
   { id: 'view.settings', title: t('navSettings'), group: t('commandGroupView'), icon: 'settings', run: () => { activeNavTab.value = 'settings'; } },
@@ -1711,6 +1713,13 @@ const isWelcomeOpen = ref(false);
 const startTutorial = () => {
   isWelcomeOpen.value = false;
   activeNavTab.value = 'tutorial';
+};
+
+// 错题本「重新作答」：切回学习页，再把该题的测验直接打开
+const openWrongBookQuizTopic = (topicId: string) => {
+  if (!topicId) return;
+  activeNavTab.value = 'tutorial';
+  nextTick(() => tutorialViewRef.value?.openQuizExternally(topicId));
 };
 
 // 使用帮助弹窗
@@ -2669,6 +2678,11 @@ onBeforeUnmount(() => {
         <span slot="selected-icon" class="material-symbols-rounded-fill">school</span>
         {{ t('navTutorial') }}
       </m3e-nav-item>
+      <m3e-nav-item data-tab="wrongbook" :selected="activeNavTab === 'wrongbook'" @click="activeNavTab = 'wrongbook'">
+        <span slot="icon" class="material-symbols-rounded">history_edu</span>
+        <span slot="selected-icon" class="material-symbols-rounded-fill">history_edu</span>
+        {{ t('navWrongBook') }}
+      </m3e-nav-item>
       <m3e-nav-item v-if="!isWebEnv" data-tab="console" :selected="activeNavTab === 'console'" @click="activeNavTab = 'console'">
         <span slot="icon" class="material-symbols-rounded">terminal</span>
         <span slot="selected-icon" class="material-symbols-rounded-fill">terminal</span>
@@ -2986,7 +3000,12 @@ onBeforeUnmount(() => {
             :dark="isDarkAppearance" @toggle-theme="toggleAppTheme"
             @update-active-topic="setTutorialTopicId" @load-code-to-editor="handleLoadTutorialCodeToEditor"
             @open-editor-pane="openEditorTutorialPane"
+            @open-wrongbook="activeNavTab = 'wrongbook'"
             @contextmenu-tutorial="e => openContextMenu(e, 'tutorial')" />
+
+          <!-- Wrong Book View -->
+          <WrongBookView v-else-if="activeNavTab === 'wrongbook'" @open-quiz-topic="openWrongBookQuizTopic"
+            @open-tutorial="activeNavTab = 'tutorial'" />
 
           <!-- Interactive Python REPL Console View -->
           <REPLConsole v-else-if="activeNavTab === 'console'" :config="config" :logs="replLogs"
@@ -2999,7 +3018,8 @@ onBeforeUnmount(() => {
             @add-console-output="out => consoleOutputs.push(out)" @show-toast="showToast" />
 
           <!-- Settings View -->
-          <SettingsView v-else-if="activeNavTab === 'settings'" :config="config" :update-dialog-trigger="updateDialogTrigger" />
+          <SettingsView v-else-if="activeNavTab === 'settings'" :config="config" :update-dialog-trigger="updateDialogTrigger"
+            @open-wrongbook="activeNavTab = 'wrongbook'" />
 
           <!-- Plugin Panel View -->
           <PluginPanel v-else-if="activePluginPanel" :plugin-id="activePluginPanel.pluginId"

@@ -16,6 +16,11 @@ import { safeStorage } from '../utils/storage';
 
 const props = defineProps<{ config: AppConfig; updateDialogTrigger?: number }>();
 
+const emit = defineEmits<{
+  /** 数据管理里跳到错题本分页 */
+  (e: 'open-wrongbook'): void;
+}>();
+
 const { t } = useI18n();
 
 // 设置页导航：单级列表，右侧只渲染当前页
@@ -784,6 +789,9 @@ const clearLocalData = () => {
                         <span class="data-usage-row-label">{{ row.label }}</span>
                         <span class="data-usage-row-meta">{{ formatBytes(row.bytes) }} · {{ formatPercent(row.percent)
                         }}</span>
+                        <m3e-button v-if="row.id === 'quiz'" variant="text" size="small" @click="emit('open-wrongbook')">
+                          {{ t('navWrongBook') }}
+                        </m3e-button>
                       </div>
                       <m3e-linear-progress-indicator class="data-usage-bar" :value="row.percent" aria-hidden="true">
                       </m3e-linear-progress-indicator>

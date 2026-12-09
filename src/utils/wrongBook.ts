@@ -119,6 +119,75 @@ export function isWrongRecordDue(record: QuizWrongRecord, now = Date.now()): boo
   return !record.masteredAt && record.dueAt <= now;
 }
 
+export interface WrongBookStats {
+  /** 今天到期 */
+  due: number;
+  /** 未到期、仍在复习队列 */
+  upcoming: number;
+  /** 已答对移出队列 */
+  mastered: number;
+  /** 记录总数 */
+  total: number;
+}
+
+export function getWrongStats(now = Date.now()): WrongBookStats {
+  const stats: WrongBookStats = { due: 0, upcoming: 0, mastered: 0, total: 0 };
+  for (const record of loadWrongRecords()) {
+    stats.total++;
+    if (record.masteredAt) stats.mastered++;
+    else if (record.dueAt <= now) stats.due++;
+    else stats.upcoming++;
+  }
+  return stats;
+}
+
+export interface WrongSeriesGroup {
+  /** 解析不到系列的记录归到空字符串分组，不丢数据 */
+  seriesId: string;
+  seriesTitle: string;
+  records: QuizWrongRecord[];
+}
+
+/**
+ * 按系列分组：系列归属由调用方通过 resolveSeries 解析——utils 不能反向依赖 tutorialData，
+ * 所以这里只收一个查询函数，分组逻辑仍留在数据层。分组顺序按首次出现的顺序。
+ */
+export function groupWrongRecordsBySeries(
+  records: QuizWrongRecord[],
+  resolveSeries: (topicId: string) => { id: string; title: string } | null,
+): WrongSeriesGroup[] {
+  const groups = new Map<string, WrongSeriesGroup>();
+  for (const record of records) {
+    const series = resolveSeries(record.topicId);
+    const key = series?.id || '';
+    const existing = groups.get(key);
+    if (existing) {
+      existing.records.push(record);
+      continue;
+    }
+    groups.set(key, { seriesId: key, seriesTitle: series?.title || '', records: [record] });
+  }
+  return [...groups.values()];
+}
+
+/** 手动标记为已掌握（与答对同一个出口：移出复习队列，统计保留） */
+export function markWrongMastered(topicId: string, questionId: string, now = Date.now()): boolean {
+  if (!topicId || !questionId) return false;
+  const records = loadWrongRecords();
+  if (!applyCorrect(records, topicId, questionId, now)) return false;
+  save(records);
+  return true;
+}
+
+/** 从错题本移除一条记录（含统计），用于「这题不用再练」 */
+export function removeWrongRecord(topicId: string, questionId: string): boolean {
+  const records = loadWrongRecords();
+  const kept = records.filter(r => !(r.topicId === topicId && r.questionId === questionId));
+  if (kept.length === records.length) return false;
+  save(kept);
+  return true;
+}
+
 /** 答错：已有记录则累加次数并把间隔档位抬一档，否则按 1 天排期新建 */
 function applyWrong(
   records: QuizWrongRecord[],

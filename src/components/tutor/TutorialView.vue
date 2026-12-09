@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import TutorialTree from './TutorialTree.vue';
 import TutorialContent from './TutorialContent.vue';
 import QuizDirectory from './QuizDirectory.vue';
@@ -8,6 +8,7 @@ import LearningHome from './LearningHome.vue';
 import { type TutorialTopic, type TutorialSeries, getSeriesById, getSeriesByTopicId } from './tutorialData';
 import type { TopicTarget } from './searchIndex';
 import { getTopicQuizScore } from './quizData';
+import { markStudyTime } from './studyStats';
 import { safeStorage } from '../../utils/storage';
 import { useI18n } from '../../utils/i18n';
 
@@ -27,6 +28,8 @@ const emit = defineEmits<{
   (e: 'update-active-topic', topicId: string): void;
   (e: 'open-editor-pane'): void;
   (e: 'toggle-theme'): void;
+  /** 学习首页错题本概览的「查看全部」：由 App 切到独立的错题本分页 */
+  (e: 'open-wrongbook'): void;
 }>();
 
 const { t } = useI18n();
@@ -228,6 +231,45 @@ const openQuizExternally = (topicId: string) => {
 
 defineExpose({ openQuizExternally });
 
+// 学习时长/连续天数：只统计本视图可见的时间。按「开始计时 → 结算」累计，
+// 切标签、失焦、卸载时都把已过秒数结算掉，不会像固定步长那样每次丢掉半分钟。
+const FLUSH_MS = 30_000;
+let heartbeatTimer: number | undefined;
+let activeSince = 0;
+
+const flushStudyTime = () => {
+  if (!activeSince) return;
+  const seconds = Math.round((Date.now() - activeSince) / 1000);
+  activeSince = 0;
+  if (seconds > 0) markStudyTime(seconds);
+};
+
+const resumeStudyClock = () => {
+  if (document.visibilityState === 'hidden') {
+    flushStudyTime();
+    return;
+  }
+  if (!activeSince) activeSince = Date.now();
+};
+
+onMounted(() => {
+  markStudyTime(0); // 当天只要进过学习页就记一天，时长从 0 开始累积
+  activeSince = Date.now();
+  heartbeatTimer = window.setInterval(flushStudyTime, FLUSH_MS);
+  document.addEventListener('visibilitychange', resumeStudyClock);
+  window.addEventListener('blur', flushStudyTime);
+  window.addEventListener('focus', resumeStudyClock);
+});
+
+onBeforeUnmount(() => {
+  flushStudyTime();
+  if (heartbeatTimer !== undefined) window.clearInterval(heartbeatTimer);
+  heartbeatTimer = undefined;
+  document.removeEventListener('visibilitychange', resumeStudyClock);
+  window.removeEventListener('blur', flushStudyTime);
+  window.removeEventListener('focus', resumeStudyClock);
+});
+
 // 记录最后进入的系列：回学习首页后仍能给出「继续上次学习」入口
 watch(activeSeriesId, (seriesId) => {
   if (seriesId) safeStorage.setItem(LAST_SERIES_KEY, seriesId);
@@ -386,18 +428,8 @@ const openQuiz = (topicId: string) => {
   refreshQuizStats();
 };
 
-// 学习首页错题本的「重新作答」：先进所属系列，再直接落到该题的测验页
-const openQuizTopic = (topicId: string) => {
-  if (props.mobile) return;
-  const series = getSeriesByTopicId(topicId);
-  if (!series) return;
-  activeSeriesId.value = series.id;
-  openQuiz(topicId);
-  // 从首页进来没有可返回的上一步，返回按钮回学习首页而不是上一篇
-  viewHistory.value = [];
-};
-
-const backToArticle = () => {  // 从测验 / 测验目录返回时，回到测验所属的那篇文章（而不是进入测验前的那篇）
+// 从测验 / 测验目录返回时，回到测验所属的那篇文章（而不是进入测验前的那篇）
+const backToArticle = () => {
   if (quizTopicId.value) {
     activeTopicId.value = quizTopicId.value;
     safeStorage.setItem('python_you_last_tutorial_topic', quizTopicId.value);
@@ -446,7 +478,7 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
         @open-series="openSeries"
         @open-quiz-directory="openQuizDirectory"
         @open-topic="openTopicFromSearch"
-        @open-quiz-topic="openQuizTopic"
+        @open-wrongbook="emit('open-wrongbook')"
       />
 
       <template v-else>

@@ -5,16 +5,20 @@ import { getTopicQuizScore, getTopicQuiz, getQuizAnswers, loadQuizResults } from
 import { useI18n } from '../../utils/i18n';
 import { safeStorage } from '../../utils/storage';
 import {
-  isWrongRecordDue,
-  loadWrongRecords,
+  getWrongStats,
   reconcileWrongBook,
-  sortWrongRecordsForReview,
   wrongBookRevision,
-  type QuizQuestionType,
   type WrongObservation,
 } from '../../utils/wrongBook';
 import TutorSearchResults from './TutorSearchResults.vue';
 import TutorialFormattedText from './TutorialFormattedText.vue';
+import StudyReport from './StudyReport.vue';
+import {
+  dismissOnboarding,
+  getOnboardingState,
+  resetOnboarding,
+  type OnboardingState,
+} from './studyStats';
 import type { TopicTarget } from './searchIndex';
 
 const props = defineProps<{
@@ -28,8 +32,8 @@ const emit = defineEmits<{
   (e: 'open-series', seriesId: string): void;
   (e: 'open-quiz-directory', seriesId: string): void;
   (e: 'open-topic', target: TopicTarget): void;
-  /** 错题本「重新作答」：直接进入该题所属主题的测验页 */
-  (e: 'open-quiz-topic', topicId: string): void;
+  /** 错题本「查看全部」：切到独立的错题本分页 */
+  (e: 'open-wrongbook'): void;
 }>();
 
 const { t, tf } = useI18n();
@@ -186,59 +190,53 @@ const reconcileWrongBookFromResults = () => {
 };
 reconcileWrongBookFromResults();
 
-const QUESTION_TYPE_LABELS: Record<QuizQuestionType, string> = {
-  choice: '单选题',
-  multi: '多选题',
-  blank: '填空题',
-  order: '排序题',
-  code: '代码题',
+// 错题本只留概览：列表、筛选、复习都在独立分页里（查看全部 → 错题本页）
+const wrongStats = computed(() => {
+  void wrongBookRevision.value;
+  return getWrongStats();
+});
+
+// 学习报告：进入后整块替换首页内容，返回即复原（不新增路由）
+const showReport = ref(false);
+
+const onboarding = ref<OnboardingState>(getOnboardingState());
+// 「重看引导」要能把已经走完 / 跳过的人重新拉回引导卡，但不能重置真实进度
+const forceOnboarding = ref(false);
+
+const showOnboarding = computed(() =>
+  forceOnboarding.value || (!onboarding.value.dismissed && onboarding.value.done < 3));
+
+const onboardingSteps = computed(() => [
+  { key: 'pick', done: onboarding.value.picked, label: t('onboardingStepPick'), hint: t('onboardingStepPickHint') },
+  { key: 'read', done: onboarding.value.read, label: t('onboardingStepRead'), hint: t('onboardingStepReadHint') },
+  { key: 'run', done: onboarding.value.ran, label: t('onboardingStepRun'), hint: t('onboardingStepRunHint') },
+]);
+
+const firstSeriesId = computed(() => seriesList.value.find(series => series.stages.length > 0)?.id || '');
+
+const firstTopicId = computed(() => {
+  const series = seriesList.value.find(item => item.stages.length > 0);
+  if (!series) return '';
+  return topicsOf(series).find(topic => topic.kind !== 'reference')?.id || '';
+});
+
+// 引导链路的每一步都落到真实位置：选系列 → 打开系列，读文章 / 跑示例 → 打开第一篇
+const onOnboardingStep = (key: string) => {
+  if (key === 'pick' && firstSeriesId.value) emit('open-series', firstSeriesId.value);
+  else if (firstTopicId.value) emit('open-topic', { topicId: firstTopicId.value });
 };
 
-interface WrongRow {
-  key: string;
-  topicId: string;
-  topicTitle: string;
-  label: string;
-  due: boolean;
-  meta: string;
-}
+const skipOnboarding = () => {
+  dismissOnboarding();
+  forceOnboarding.value = false;
+  onboarding.value = getOnboardingState();
+};
 
-const wrongExpanded = ref(false);
-
-const topicTitleMap = computed<Record<string, string>>(() => {
-  const map: Record<string, string> = {};
-  for (const series of seriesList.value) {
-    for (const topic of topicsOf(series)) map[topic.id] = topic.title;
-  }
-  return map;
-});
-
-// 复习队列：到期题置顶（sortWrongRecordsForReview 负责），已答对的题移出列表
-const wrongRows = computed<WrongRow[]>(() => {
-  void wrongBookRevision.value;
-  const now = Date.now();
-  const rows: WrongRow[] = [];
-  for (const record of sortWrongRecordsForReview(loadWrongRecords(), now)) {
-    if (record.masteredAt) continue;
-    const quiz = getTopicQuiz(record.topicId);
-    const index = quiz ? quiz.questions.findIndex(q => q.id === record.questionId) : -1;
-    const due = isWrongRecordDue(record, now);
-    const days = Math.max(Math.ceil((record.dueAt - now) / 86_400_000), 1);
-    rows.push({
-      key: `${record.topicId}#${record.questionId}`,
-      topicId: record.topicId,
-      topicTitle: topicTitleMap.value[record.topicId] || record.topicId,
-      label: `${index >= 0 ? `第 ${index + 1} 题` : '题目'} · ${QUESTION_TYPE_LABELS[record.type]}`,
-      due,
-      meta: `错 ${record.wrongCount} 次 · ${due ? '今天到期' : `${days} 天后复习`}`,
-    });
-  }
-  return rows;
-});
-
-const wrongDueCount = computed(() => wrongRows.value.filter(row => row.due).length);
-const visibleWrongRows = computed(() => (wrongExpanded.value ? wrongRows.value : wrongRows.value.slice(0, 3)));
-const hiddenWrongCount = computed(() => Math.max(wrongRows.value.length - visibleWrongRows.value.length, 0));
+const replayOnboarding = () => {
+  resetOnboarding();
+  forceOnboarding.value = true;
+  onboarding.value = getOnboardingState();
+};
 
 // 首页搜索：与教程侧栏共用同一个结果视图（同一份索引），点结果直接进对应主题
 const searchQuery = ref('');
@@ -250,13 +248,53 @@ const onOpenSearchResult = (target: TopicTarget) => {
 
 <template>
   <m3e-content-pane class="learn-home">
-    <div class="home-wrapper">
+    <StudyReport v-if="showReport" @back="showReport = false" />
+    <div v-else class="home-wrapper">
       <!-- 欢迎区 -->
       <header class="home-hero">
         <span class="material-symbols-rounded-fill home-hero-icon">school</span>
         <h2 class="home-hero-title">{{ t('learnWelcomeTitle') }}</h2>
       </header>
 
+      <!-- 首次使用引导：三步都能点，进度取自真实学习记录；可跳过，跳过之后仍能重看 -->
+      <m3e-card v-if="showOnboarding" variant="outlined" class="onboarding-card">
+        <div slot="header" class="onboarding-head">
+          <span class="material-symbols-rounded-fill onboarding-icon">rocket_launch</span>
+          <div class="onboarding-head-text">
+            <div class="card-title">{{ t('onboardingTitle') }}</div>
+            <div class="card-meta">{{ tf('onboardingProgress', { done: onboarding.done }) }}</div>
+          </div>
+          <m3e-button variant="text" size="small" @click="skipOnboarding">{{ t('onboardingSkip') }}</m3e-button>
+        </div>
+        <div slot="content" class="onboarding-body">
+          <button v-for="step in onboardingSteps" :key="step.key" type="button" class="onboarding-step"
+            :class="{ 'is-done': step.done }" @click="onOnboardingStep(step.key)">
+            <span class="material-symbols-rounded step-icon">{{ step.done ? 'check_circle' : 'radio_button_unchecked'
+              }}</span>
+            <span class="step-text">
+              <span class="step-label">{{ step.label }}</span>
+              <span class="step-hint">{{ step.hint }}</span>
+            </span>
+            <span class="material-symbols-rounded step-go">chevron_right</span>
+          </button>
+          <p class="onboarding-shortcut">
+            <span class="material-symbols-rounded">keyboard</span>
+            {{ t('onboardingShortcut') }}
+          </p>
+        </div>
+      </m3e-card>
+
+      <!-- 首页动作：学习报告；引导被跳过后从这里重看 -->
+      <div class="home-actions">
+        <m3e-button v-if="!showOnboarding" variant="text" size="small" @click="replayOnboarding">
+          <span slot="icon" class="material-symbols-rounded">replay</span>
+          {{ t('onboardingReplay') }}
+        </m3e-button>
+        <m3e-button variant="outlined" size="small" @click="showReport = true">
+          <span slot="icon" class="material-symbols-rounded">insights</span>
+          {{ t('reportButton') }}
+        </m3e-button>
+      </div>
 
       <!-- 全站搜索：主题 + 各板块的函数 / 方法 / API（与教程侧栏同一份索引） -->
       <div class="home-search">
@@ -305,40 +343,22 @@ const onOpenSearchResult = (target: TopicTarget) => {
         </m3e-list-item>
       </m3e-list>
 
-      <!-- 错题本：入口 + 复习队列（到期置顶），面板留在首页内部，不新增路由 -->
+      <!-- 错题本概览：明细、筛选与复习都在独立分页里 -->
       <m3e-card v-if="!mobile" variant="outlined" class="wrong-card">
         <div slot="header" class="wrong-head">
           <span class="material-symbols-rounded-fill wrong-icon">history_edu</span>
           <div class="wrong-head-text">
-            <div class="card-title">错题本</div>
+            <div class="card-title">{{ t('navWrongBook') }}</div>
             <div class="card-meta">
-              {{ wrongRows.length === 0 ? '暂无错题'
-                : `${wrongRows.length} 道待复习 · 今天到期 ${wrongDueCount} 道` }}
+              {{ wrongStats.total === 0
+                ? t('wrongBookEmpty')
+                : `${wrongStats.due} ${t('wrongBookDueToday')} · ${wrongStats.upcoming} ${t('wrongBookUpcoming')}` }}
             </div>
           </div>
-          <m3e-button v-if="wrongRows.length > 3" variant="text" size="small"
-            @click="wrongExpanded = !wrongExpanded">
-            {{ wrongExpanded ? '收起' : '展开' }}
-            <span slot="trailing-icon" class="material-symbols-rounded">{{ wrongExpanded ? 'expand_less' :
-              'expand_more' }}</span>
+          <m3e-button variant="outlined" size="small" @click="emit('open-wrongbook')">
+            {{ t('wrongBookViewAll') }}
+            <span slot="trailing-icon" class="material-symbols-rounded">arrow_forward</span>
           </m3e-button>
-        </div>
-
-        <div v-if="wrongRows.length > 0" slot="content" class="wrong-list">
-          <div v-for="row in visibleWrongRows" :key="row.key" class="wrong-row" :class="{ 'is-due': row.due }">
-            <span class="wrong-dot" aria-hidden="true"></span>
-            <div class="wrong-text">
-              <div class="wrong-label">{{ row.label }}</div>
-              <div class="wrong-topic">{{ row.topicTitle }}</div>
-            </div>
-            <span class="wrong-meta">{{ row.meta }}</span>
-            <m3e-button variant="outlined" size="small" @click="emit('open-quiz-topic', row.topicId)">
-              重新作答
-            </m3e-button>
-          </div>
-          <button v-if="hiddenWrongCount > 0" class="wrong-more" @click="wrongExpanded = true">
-            还有 {{ hiddenWrongCount }} 道待复习
-          </button>
         </div>
       </m3e-card>
 
@@ -559,12 +579,124 @@ const onOpenSearchResult = (target: TopicTarget) => {
   --tutor-search-sticky-top: -32px;
 }
 
-/* 错题本：与系列卡片同底色、同圆角，宽度对齐「继续上次」栏 */
-.wrong-card {
+/* 错题本：与系列卡片同底色、同圆角，宽度对齐「继续上次」栏 */.wrong-card {
   max-width: 40rem;
   margin: 0 auto 20px;
   --m3e-card-container-shape: 1.5rem;
   --m3e-card-container-color: var(--surface-color);
+}
+
+/* 首次引导：与错题本卡同宽，步骤整行可点 */
+.onboarding-card {
+  max-width: 40rem;
+  margin: 0 auto 12px;
+  --m3e-card-container-shape: 1.5rem;
+  --m3e-card-container-color: var(--surface-color);
+}
+
+.onboarding-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.onboarding-icon {
+  font-size: 1.5rem;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.onboarding-head-text {
+  min-width: 0;
+  margin-right: auto;
+}
+
+.onboarding-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.onboarding-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border: none;
+  border-radius: 0.75rem;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color var(--motion-effects-fast);
+}
+
+.onboarding-step:hover {
+  background-color: color-mix(in srgb, var(--secondary) 8%, transparent);
+}
+
+.step-icon {
+  font-size: 1.125rem;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.onboarding-step.is-done .step-icon {
+  color: var(--accent-emerald-text);
+}
+
+.step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.step-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.onboarding-step.is-done .step-label {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.step-hint {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.step-go {
+  font-size: 1.125rem;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.onboarding-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 8px 0;
+  font-size: 0.6875rem;
+  color: var(--text-tertiary);
+}
+
+.onboarding-shortcut .material-symbols-rounded {
+  font-size: 0.875rem;
+}
+
+.home-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 40rem;
+  margin: 0 auto 8px;
 }
 
 .wrong-head {
@@ -584,81 +716,6 @@ const onOpenSearchResult = (target: TopicTarget) => {
 .wrong-head-text {
   min-width: 0;
   margin-right: auto;
-}
-
-.wrong-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.wrong-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 4px;
-  border-radius: 0.75rem;
-}
-
-.wrong-row.is-due {
-  background-color: color-mix(in srgb, var(--primary) 6%, transparent);
-}
-
-.wrong-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background-color: var(--border-color-muted);
-}
-
-.wrong-row.is-due .wrong-dot {
-  background-color: var(--primary);
-}
-
-.wrong-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.wrong-label {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.wrong-topic {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.wrong-meta {
-  flex-shrink: 0;
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-}
-
-.wrong-more {
-  align-self: flex-start;
-  margin-top: 4px;
-  padding: 4px 6px;
-  border: none;
-  border-radius: 0.5rem;
-  background: none;
-  color: var(--primary);
-  font-family: inherit;
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.wrong-more:hover {
-  background-color: color-mix(in srgb, var(--primary) 8%, transparent);
 }
 
 /* 一行三张：容器留够 3×300 + 2×16 的宽度，窄窗口再自动降为两列/一列 */

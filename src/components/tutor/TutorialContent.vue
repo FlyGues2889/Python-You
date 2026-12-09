@@ -2,6 +2,7 @@
 import { computed, ref, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue';
 import { type TutorialTopic, type TutorialStage, type TutorialCalloutVariant } from './tutorialData';
 import { getTopicQuiz } from './quizData';
+import { markOnboardingRan } from './studyStats';
 import { safeStorage } from '../../utils/storage';
 import { copyToClipboard } from '../../utils/clipboard';
 import { paneScroller, whenPaneScroller } from '../../utils/contentPane';
@@ -428,6 +429,8 @@ const copyCode = async (code: string, key: string) => {
 };
 
 const openInEditor = (code: string) => {
+  // 首次引导的第三步「跑一个示例」以这个动作为准：代码进了编辑器就算走通链路
+  markOnboardingRan();
   emit('load-code-to-editor', {
     code,
     topicId: props.topic.id,
