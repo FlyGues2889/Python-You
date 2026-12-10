@@ -196,15 +196,16 @@ export function getUsage(word: string): string | null {
 
 // 从工作区所有 .py 文件里收集标识符。
 // callables：def/class 定义的函数与类；names：其余 import/变量等普通标识符。
+// 标识符按 PEP 3131 允许 Unicode（如中文变量名），因此用 XID 属性转义而非 [A-Za-z_]。
 export function collectWorkspaceIdentifiers(files: FSItem[]): { names: string[]; callables: string[] } {
   const names = new Set<string>();
   const callables = new Set<string>();
   const scan = (code: string) => {
     if (!code) return;
-    const reCallable = /(?:def|class)\s+([A-Za-z_]\w*)/g;
+    const reCallable = /(?:def|class)\s+([\p{ID_Start}_][\p{ID_Continue}]*)/gu;
     let m: RegExpExecArray | null;
     while ((m = reCallable.exec(code))) callables.add(m[1]);
-    const reName = /(?:import|from)\s+([A-Za-z_]\w*)|^([A-Za-z_]\w*)\s*=/gm;
+    const reName = /(?:import|from)\s+([\p{ID_Start}_][\p{ID_Continue}]*)|^([\p{ID_Start}_][\p{ID_Continue}]*)\s*=/gmu;
     while ((m = reName.exec(code))) {
       if (m[1]) names.add(m[1]);
       if (m[2]) names.add(m[2]);
@@ -220,12 +221,15 @@ export function collectWorkspaceIdentifiers(files: FSItem[]): { names: string[];
   return { names: Array.from(names), callables: Array.from(callables) };
 }
 
-// 光标前的单词范围（含字母/数字/下划线/点，点用于 module.attr 前缀）
+// 光标前后的单词范围（PEP 3131 标识符字符 + 点，点用于 module.attr 前缀）。
+// 用 \p{ID_Continue} 以覆盖中文等 Unicode 标识符；不含起始字符限制，保持与原实现一致。
+const WORD_CHAR = /[\p{ID_Continue}.]/u;
+
 export function getWordAt(text: string, pos: number): { word: string; start: number; end: number } {
   let start = pos;
-  while (start > 0 && /[A-Za-z0-9_.]/.test(text[start - 1])) start--;
+  while (start > 0 && WORD_CHAR.test(text[start - 1])) start--;
   let end = pos;
-  while (end < text.length && /[A-Za-z0-9_.]/.test(text[end])) end++;
+  while (end < text.length && WORD_CHAR.test(text[end])) end++;
   return { word: text.slice(start, end), start, end };
 }
 
