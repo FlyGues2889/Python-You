@@ -88,9 +88,21 @@ const quizAverageLabel = (series: TutorialSeries): string => {
   return average === null ? t('learnSeriesQuizNone') : tf('learnSeriesQuizAvg', { score: average });
 };
 
+// 预计算每个系列的元信息（有无测验、是否可标记完成），避免模板每次重渲染都 O(n) 遍历
+const seriesMetaMap = computed<Record<string, { hasQuiz: boolean; completable: boolean }>>(() => {
+  const map: Record<string, { hasQuiz: boolean; completable: boolean }> = {};
+  for (const series of seriesList.value) {
+    const topics = topicsOf(series);
+    map[series.id] = {
+      hasQuiz: topics.some(topic => !!getTopicQuiz(topic.id)),
+      completable: topics.some(topic => topic.kind !== 'reference'),
+    };
+  }
+  return map;
+});
+
 // 有测验的系列才给「测验」入口（参考手册整册无测验，按钮会指向空目录）
-const seriesHasQuiz = (series: TutorialSeries): boolean =>
-  topicIdsOf(series).some(id => !!getTopicQuiz(id));
+const seriesHasQuiz = (series: TutorialSeries): boolean => seriesMetaMap.value[series.id]?.hasQuiz ?? false;
 
 // 「继续上次学习」：最后进入的系列 + 该系列最后读到的文章。
 // 回学习首页会把 TutorialView 的 session.seriesId 清空，所以最后系列单独存一份。
@@ -110,8 +122,7 @@ const resume = computed(() => {
 });
 
 // 有可标完成主题的系列才显示进度条（参考手册整册是查阅材料，标不了完成）
-const seriesCompletable = (series: TutorialSeries): boolean =>
-  topicsOf(series).some(topic => topic.kind !== 'reference');
+const seriesCompletable = (series: TutorialSeries): boolean => seriesMetaMap.value[series.id]?.completable ?? false;
 
 interface NextStep {
   seriesId: string;
