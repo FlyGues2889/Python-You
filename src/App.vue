@@ -49,6 +49,7 @@ import { minimizeWindow, maximizeWindow, closeWindow, isWindowMaximized, onWindo
 import ContextMenu from './components/ContextMenu.vue';
 import { safeStorage } from './utils/storage';
 import { usePaneLayout } from './composables/usePaneLayout';
+import { useInterpreter } from './composables/useInterpreter';
 import {
   TREE_PANE_MIN_PX, DETACHED_GROUPS_KEY, DETACHED_PLACEMENTS_KEY,
   readDetachedGroupIds, readDetachedPlacements,
@@ -67,7 +68,7 @@ import { resolveCodeTheme } from './utils/theme';
 import { onEditorWindowMessage, postEditorWindowMessage } from './utils/editorWindowBus';
 import { openDetachedEditorWindow } from './utils/editorWindows';
 import { checkUpdateOnStartup, appUpdate } from './utils/appUpdate';
-import { addBackendTask, updateBackendTask, finishBackendTask } from './utils/backendTasks';
+import { addBackendTask, finishBackendTask } from './utils/backendTasks';
 import { pushNotification } from './utils/notifications';
 import { setQuizQuestionResult, syncQuizCompletion, getQuizQuestionResult, getTopicQuiz } from './components/tutor/quizData';
 import { useEditorTabs, type SplitOrientation, type DetachedGroupPlacement } from './composables/useEditorTabs';
@@ -1127,139 +1128,13 @@ const handlePluginContextAction = (id: string) => {
   contextMenuState.value.visible = false;
 };
 
-// 切换解释器（设置页 / 编辑器版本管理器弹窗）：写入配置并应用
-const selectInterpreter = async (id: string) => {
-  config.value.interpreter = id;
-  addBackendTask('apply-interpreter', t('statusApplyingInterpreter'));
-  try {
-    await nativePython.applyInterpreter(id);
-  } finally {
-    finishBackendTask('apply-interpreter');
-  }
-};
-
-// 版本管理器弹窗
-const isInterpreterOpen = ref(false);
-const interpreterError = ref('');
-// 添加自定义解释器：选择 Python 可执行文件 → Rust 探测版本与真实路径 → 并入列表并切换
-const handleAddInterpreter = async () => {
-  interpreterError.value = '';
-  const path = await nativeApi.pickFile();
-  if (!path) return;
-  addBackendTask('add-interpreter', t('statusAddingInterpreter'));
-  try {
-    const entry = await nativePython.addInterpreter(path);
-    await selectInterpreter(entry.id);
-    showToast(tf('interpreterAdded', { label: entry.label }));
-  } catch (err: any) {
-    interpreterError.value = t('interpreterAddFailed') + (err?.message || err);
-    showToast(interpreterError.value);
-  } finally {
-    finishBackendTask('add-interpreter');
-  }
-};
-const onInterpreterDialogChange = async (e: Event) => {
-  await selectInterpreter((e.target as any).value as string);
-};
-
-// 依赖提示里的「安装本机 Python」：关掉提示，打开解释器弹窗 ——
-// 本机一个 Python 都没检测到时，弹窗正文里会出现安装引导项（含后台下载）
-const openInterpreterGuide = () => {
-  resolveInstallConfirm(false);
-  isInterpreterOpen.value = true;
-};
-
-/* ==================== 本机 Python 安装引导（解释器弹窗内） ==================== */
-// 只在本机一个解释器都没检测到时出现：从清华镜像后台下载官方安装包（官方签名文件，
-// 按版本号缓存在临时目录），下载完直接拉起安装程序；装好后点「重新检测」刷新列表，
-// 引导项随本机解释器出现而消失。
-const PYTHON_GUIDE_TASK = 'python-install';
-const pythonGuideState = ref<'idle' | 'downloading' | 'installing'>('idle');
-const pythonGuidePercent = ref<number | null>(null);
-const pythonInstallerPath = ref('');
-let stopPythonProgress: (() => void) | null = null;
-
-const showPythonGuide = computed(
-  () => nativeApi.available() && nativePython.versions.value.length === 0
-);
-
-// 可选的安装版本：列表来自镜像目录（Rust 侧会话内缓存，拉不到时退回内置默认版本），
-// 默认选最新的一个
-const pythonVersions = ref<string[]>([]);
-const pythonVersion = ref('');
-
-const loadPythonVersions = async () => {
-  if (pythonVersions.value.length > 0) return;
-  try {
-    pythonVersions.value = await nativeApi.listPythonInstallers();
-    pythonVersion.value = pythonVersions.value[0] || '';
-  } catch {
-    // 列表拿不到时不挡路：下载按钮在没选中版本时禁用，重开弹窗会再试
-  }
-};
-
-const onPythonVersionChange = (e: Event) => {
-  pythonVersion.value = String((e.target as any).value || '');
-};
-
-// 打开解释器弹窗时才去取版本列表（对话场景下用户就在等这个弹窗）
-watch(isInterpreterOpen, (open) => {
-  if (open) void loadPythonVersions();
-});
-
-const pythonGuideText = computed(() => {
-  if (pythonGuideState.value === 'downloading') {
-    return pythonGuidePercent.value === null
-      ? t('pythonGuideDownloading')
-      : tf('pythonGuideDownloadingPercent', { percent: pythonGuidePercent.value });
-  }
-  if (pythonGuideState.value === 'installing') return t('pythonGuideInstalling');
-  return t('pythonGuideDesc');
-});
-
-const runPythonInstaller = async () => {
-  try {
-    await nativeApi.runPythonInstaller(pythonInstallerPath.value);
-    pythonGuideState.value = 'installing';
-  } catch (err: any) {
-    pythonGuideState.value = 'idle';
-    showToast(String(err?.message || err));
-  }
-};
-
-const downloadPythonInstaller = async () => {
-  if (pythonGuideState.value !== 'idle') return;
-  pythonGuideState.value = 'downloading';
-  pythonGuidePercent.value = null;
-  addBackendTask(PYTHON_GUIDE_TASK, t('pythonGuideDownloading'));
-  try {
-    stopPythonProgress = await nativeApi.onPythonDownloadProgress((p) => {
-      const percent = Math.min(100, Math.max(0, Math.round(p)));
-      // 只接受单调递增：服务端长度与实际字节数不符时不来回跳
-      if (pythonGuidePercent.value !== null && percent < pythonGuidePercent.value) return;
-      pythonGuidePercent.value = percent;
-      updateBackendTask(PYTHON_GUIDE_TASK, { progress: percent });
-    });
-    pythonInstallerPath.value = await nativeApi.downloadPythonInstaller(pythonVersion.value);
-    finishBackendTask(PYTHON_GUIDE_TASK, 'done');
-    showToast(t('pythonGuideDownloadedToast'));
-    await runPythonInstaller();
-  } catch (err: any) {
-    finishBackendTask(PYTHON_GUIDE_TASK, 'failed');
-    pythonGuideState.value = 'idle';
-    showToast(t('pythonGuideFailedToast') + (err?.message || err));
-  } finally {
-    stopPythonProgress?.();
-    stopPythonProgress = null;
-  }
-};
-
-// 安装完成后重新检测：列表刷新，引导项随本机解释器出现而消失
-const rescanInterpreters = async () => {
-  await nativePython.applyInterpreter(config.value.interpreter);
-  const count = nativePython.versions.value.length;
-  showToast(count > 0 ? tf('pythonGuideDetected', { count }) : t('pythonGuideStillMissing'));
-};
+// 解释器选择与本机 Python 安装引导见 src/composables/useInterpreter.ts
+const {
+  isInterpreterOpen, interpreterError, handleAddInterpreter,
+  onInterpreterDialogChange, openInterpreterGuide, pythonGuideState, pythonGuidePercent,
+  showPythonGuide, pythonVersions, pythonVersion, onPythonVersionChange,
+  pythonGuideText, downloadPythonInstaller, rescanInterpreters,
+} = useInterpreter({ config, showToast });
 
 
 // 在（可能懒加载的）文件树中按路径查找文件；沿途未加载的文件夹从磁盘补载
