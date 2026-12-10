@@ -1651,7 +1651,8 @@ onMounted(async () => {
 
   // Update theme mode
   updateTheme();
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateTheme);
+  colorSchemeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+  colorSchemeMedia.addEventListener('change', updateTheme);
 
   // 关闭/刷新前确保会话（标签页 + 光标）落盘
   window.addEventListener('beforeunload', saveSession);
@@ -2628,10 +2629,10 @@ const handleGlobalFocusIn = (e: FocusEvent) => {
 };
 
 let unlistenEditorWindow: (() => void) | null = null;
+let colorSchemeMedia: MediaQueryList | null = null;
+const preventContextMenu = (e: Event) => e.preventDefault();
 onMounted(async () => {
-  document.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-  });
+  document.addEventListener('contextmenu', preventContextMenu);
   document.addEventListener('focusin', handleGlobalFocusIn, true);
   document.addEventListener('mousedown', handleDocumentMousedown, true);
   document.addEventListener('mouseover', handleScrollHover);
@@ -2652,9 +2653,16 @@ onBeforeUnmount(() => {
   unlistenEditorWindow = null;
   stopWindowMaximizedWatch?.();
   stopWindowMaximizedWatch = null;
+  document.removeEventListener('contextmenu', preventContextMenu);
   document.removeEventListener('focusin', handleGlobalFocusIn, true);
+  document.removeEventListener('mousedown', handleDocumentMousedown, true);
+  document.removeEventListener('mouseover', handleScrollHover);
+  document.removeEventListener('mouseleave', clearScrollHover);
   document.removeEventListener('keydown', handleGlobalKeydown);
   document.removeEventListener('fullscreenchange', syncFullscreenState);
+  window.removeEventListener('beforeunload', saveSession);
+  colorSchemeMedia?.removeEventListener('change', updateTheme);
+  colorSchemeMedia = null;
   workbenchObserver?.disconnect();
   workbenchSplitObserver?.disconnect();
   workbenchObserver = null;

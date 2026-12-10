@@ -11,9 +11,15 @@ const bumpUserAction = () => {
   userActionSeq++;
 };
 
-// 捕获阶段：不论事件落在哪个组件或浮层里都能记到
-document.addEventListener('pointerdown', bumpUserAction, true);
-document.addEventListener('keydown', bumpUserAction, true);
+// 捕获阶段：不论事件落在哪个组件或浮层里都能记到。
+// 懒挂载：只有真正用到内联输入框时才注册，避免模块被 import 就在全局留下永不回收的监听。
+let listenersAttached = false;
+const ensureListeners = () => {
+  if (listenersAttached) return;
+  listenersAttached = true;
+  document.addEventListener('pointerdown', bumpUserAction, true);
+  document.addEventListener('keydown', bumpUserAction, true);
+};
 
 interface GuardedInput extends HTMLElement {
   __inlineEditSeqAtMount?: number;
@@ -21,6 +27,7 @@ interface GuardedInput extends HTMLElement {
 
 /** 聚焦内联输入框并全选；同时记下当前用户操作序号（isOverlayCloseBlur 据此判断） */
 export const focusInlineInput = (el: HTMLElement) => {
+  ensureListeners();
   (el as GuardedInput).__inlineEditSeqAtMount = userActionSeq;
   el.focus();
   if (el instanceof HTMLInputElement) el.select();
