@@ -48,6 +48,13 @@ import MD3LoadingModal from './components/selfComponents/loadingModal.vue';
 import { minimizeWindow, maximizeWindow, closeWindow, isWindowMaximized, onWindowMaximizedChange } from './utils/tauriWindow';
 import ContextMenu from './components/ContextMenu.vue';
 import { safeStorage } from './utils/storage';
+import {
+  TREE_PANE_MIN_PX, TREE_PANE_DEFAULT_VALUE, TREE_PANE_LAYOUT_KEY,
+  TUTORIAL_PANE_RATIO_KEY, DETACHED_GROUPS_KEY, DETACHED_PLACEMENTS_KEY,
+  readTreePaneLayout, readTutorialPaneLayout,
+  readDetachedGroupIds, readDetachedPlacements,
+  type TutorialPaneLayout,
+} from './utils/layoutStorage';
 import { nativeApi, fsEntriesToFSItems, workspaceEntriesToFSItems, nativeFileId, absPath, type WorkspaceEntry } from './utils/native';
 import { WorkspaceWatcher, type WorkspaceChange } from './utils/workspaceWatcher';
 import { prefetchCache, schedulePrefetch } from './utils/filePrefetch';
@@ -110,33 +117,8 @@ watch(isWebNarrowWorkbench, (narrow) => {
 });
 
 // 工作区布局：文件树比例 + 编辑器/终端固定像素高度（阻尼、折叠等后续再补）
-const TREE_PANE_MIN_PX = 170;
-const TREE_PANE_DEFAULT_VALUE = 18;
-// 布局记录：{ ratio: 上次宽度百分比, collapsed: 用户是否主动收起 }
-const TREE_PANE_LAYOUT_KEY = 'python_you_editor_tree_layout';
-// 旧键只存比例，且会被“窗口过窄自动收起”误写成 0，仅用于迁移宽度
-const TREE_PANE_RATIO_KEY = 'python_you_editor_tree_ratio';
-type TreePaneLayout = { ratio: number; collapsed: boolean; recorded: boolean };
-const clampTreePaneValue = (value: number) => Math.min(55, Math.max(0, value));
-const readTreePaneLayout = (): TreePaneLayout => {
-  const raw = safeStorage.getItem(TREE_PANE_LAYOUT_KEY);
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as Partial<TreePaneLayout> | null;
-      if (parsed && typeof parsed.ratio === 'number' && Number.isFinite(parsed.ratio)) {
-        return { ratio: clampTreePaneValue(parsed.ratio), collapsed: parsed.collapsed === true, recorded: true };
-      }
-    } catch (e) {
-      // 记录损坏：按首次启动处理
-    }
-  }
-  // 没有新记录（首次启动或旧版本升级）一律展开；旧键里的 0 可能来自自动收起，不能当成用户意愿
-  const legacy = Number(safeStorage.getItem(TREE_PANE_RATIO_KEY));
-  if (Number.isFinite(legacy) && legacy > 0) {
-    return { ratio: clampTreePaneValue(legacy), collapsed: false, recorded: true };
-  }
-  return { ratio: TREE_PANE_DEFAULT_VALUE, collapsed: false, recorded: false };
-};
+// 布局常量、类型与读取逻辑见 src/utils/layoutStorage.ts
+
 const initialTreePaneLayout = readTreePaneLayout();
 const treePaneRef = ref<HTMLElement | null>(null);
 const treePaneValue = ref(initialTreePaneLayout.collapsed ? 0 : initialTreePaneLayout.ratio);
@@ -631,7 +613,6 @@ const focusTerminal = () => {
   focusedArea.value = 'terminal';
 };
 
-const TUTORIAL_PANE_RATIO_KEY = 'python_you_editor_tutorial_ratio';
 // 教程面板固定宽度按 M3 断点取值：expanded 360、large/xlarge 412
 const TUTORIAL_PANE_FIXED_PX: Record<string, number> = {
   compact: 360,
@@ -641,28 +622,7 @@ const TUTORIAL_PANE_FIXED_PX: Record<string, number> = {
   xlarge: 412,
 };
 const tutorialPaneFixedWidth = computed(() => TUTORIAL_PANE_FIXED_PX[sizeClass.value] ?? 400);
-type TutorialPaneLayout = { ratio?: number; collapsed?: boolean };
-const readTutorialPaneLayout = (): TutorialPaneLayout => {
-  const raw = safeStorage.getItem(TUTORIAL_PANE_RATIO_KEY);
-  if (!raw) return {};
-  // 旧版本只存一个数字：100 表示用户主动收起，其余当成用户拖出来的比例
-  const legacy = Number(raw);
-  if (Number.isFinite(legacy)) {
-    return legacy >= 100 ? { collapsed: true } : { ratio: Math.max(45, legacy) };
-  }
-  try {
-    const parsed = JSON.parse(raw) as TutorialPaneLayout | null;
-    if (parsed && typeof parsed === 'object') {
-      const ratio = typeof parsed.ratio === 'number' && Number.isFinite(parsed.ratio)
-        ? Math.min(99, Math.max(45, parsed.ratio))
-        : undefined;
-      return { ratio, collapsed: parsed.collapsed === true };
-    }
-  } catch {
-    // 记录损坏：按首次启动处理
-  }
-  return {};
-};
+// readTutorialPaneLayout 见 src/utils/layoutStorage.ts
 // ratio 只在用户拖过分隔条后存在；为 null 时按断点的固定宽度取值（M3 固定面板）
 const tutorialPaneUserRatio = ref<number | null>(readTutorialPaneLayout().ratio ?? null);
 const tutorialPaneCollapsed = ref(readTutorialPaneLayout().collapsed === true);
@@ -766,24 +726,7 @@ const handleResetSplitRatios = () => {
 
 // ---- 独立编辑器窗口 ----
 const mainWindowId = uid();
-const DETACHED_GROUPS_KEY = 'python_you_detached_groups';
-const DETACHED_PLACEMENTS_KEY = 'python_you_detached_placements';
-const readDetachedGroupIds = (): string[] => {
-  try {
-    const raw = window.sessionStorage.getItem(DETACHED_GROUPS_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    return [];
-  }
-};
-const readDetachedPlacements = (): Record<string, DetachedGroupPlacement> => {
-  try {
-    const raw = window.sessionStorage.getItem(DETACHED_PLACEMENTS_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch (e) {
-    return {};
-  }
-};
+// 独立窗口的存储键与读取见 src/utils/layoutStorage.ts
 const detachedGroupIds = ref<string[]>(readDetachedGroupIds());
 const detachedPlacements = ref<Record<string, DetachedGroupPlacement>>(readDetachedPlacements());
 const persistDetachedGroupIds = () => {
