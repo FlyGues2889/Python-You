@@ -48,12 +48,10 @@ import MD3LoadingModal from './components/selfComponents/loadingModal.vue';
 import { minimizeWindow, maximizeWindow, closeWindow, isWindowMaximized, onWindowMaximizedChange } from './utils/tauriWindow';
 import ContextMenu from './components/ContextMenu.vue';
 import { safeStorage } from './utils/storage';
+import { usePaneLayout } from './composables/usePaneLayout';
 import {
-  TREE_PANE_MIN_PX, TREE_PANE_DEFAULT_VALUE, TREE_PANE_LAYOUT_KEY,
-  TUTORIAL_PANE_RATIO_KEY, DETACHED_GROUPS_KEY, DETACHED_PLACEMENTS_KEY,
-  readTreePaneLayout, readTutorialPaneLayout,
+  TREE_PANE_MIN_PX, DETACHED_GROUPS_KEY, DETACHED_PLACEMENTS_KEY,
   readDetachedGroupIds, readDetachedPlacements,
-  type TutorialPaneLayout,
 } from './utils/layoutStorage';
 import { nativeApi, fsEntriesToFSItems, workspaceEntriesToFSItems, nativeFileId, absPath, type WorkspaceEntry } from './utils/native';
 import { WorkspaceWatcher, type WorkspaceChange } from './utils/workspaceWatcher';
@@ -116,91 +114,21 @@ watch(isWebNarrowWorkbench, (narrow) => {
   }
 });
 
-// 工作区布局：文件树比例 + 编辑器/终端固定像素高度（阻尼、折叠等后续再补）
-// 布局常量、类型与读取逻辑见 src/utils/layoutStorage.ts
+// 布局分栏状态、计算与持久化见 src/composables/usePaneLayout.ts
+const {
+  treePaneRef, workbenchSplitRef,
+  isTreePaneCollapsed, effectiveTreePaneValue,
+  onTreePaneInput, onTreePaneCollapse, onTreePaneExpand, openTreePane, toggleTreePane,
+  editorPaneValue, updateEditorPane, onEditorPaneInput, attachWorkbenchObserver,
+  tutorialPaneFixedWidth, tutorialPaneCollapsed, isTutorialPaneCollapsed,
+  effectiveWorkbenchValue, persistWorkbenchRatio, onWorkbenchPaneInput, collapseEditorTutorialPane,
+  resetPaneSizes, disconnectObservers,
+} = usePaneLayout({ isWebNarrowWorkbench, narrowPaneUserOpened, sizeClass });
+// 模板以 ref="..." 字符串绑定，TS 看不到引用，显式标记为已使用
+void treePaneRef;
+void workbenchSplitRef;
 
-const initialTreePaneLayout = readTreePaneLayout();
-const treePaneRef = ref<HTMLElement | null>(null);
-const treePaneValue = ref(initialTreePaneLayout.collapsed ? 0 : initialTreePaneLayout.ratio);
-const lastTreePaneValue = ref(initialTreePaneLayout.ratio > 0 ? initialTreePaneLayout.ratio : TREE_PANE_DEFAULT_VALUE);
-const treePaneUserCollapsed = ref(initialTreePaneLayout.collapsed);
-// 是否已有布局记录：没有记录表示首次启动，默认按展开处理
-const treePaneLayoutRecorded = ref(initialTreePaneLayout.recorded);
-const isTreePaneCollapsed = computed(() => (isWebNarrowWorkbench.value && !narrowPaneUserOpened.tree
-  ? true
-  : treePaneValue.value <= 0));
-// 分栏实际取值：窄档默认收起但保留用户记录，展开一次后按用户选择走
-const effectiveTreePaneValue = computed(() => (isTreePaneCollapsed.value ? 0 : treePaneValue.value));
-const persistTreePaneLayout = () => {
-  treePaneLayoutRecorded.value = true;
-  safeStorage.setItem(TREE_PANE_LAYOUT_KEY, JSON.stringify({
-    ratio: lastTreePaneValue.value > 0 ? lastTreePaneValue.value : TREE_PANE_DEFAULT_VALUE,
-    collapsed: treePaneUserCollapsed.value,
-  }));
-};
-const treePaneWidthForValue = (value: number) => {
-  const host = treePaneRef.value?.closest('.resizable-pane') as HTMLElement | null;
-  const width = host?.clientWidth ?? 0;
-  return width > 0 ? Math.max(0, (value / 100) * width - 4) : 0;
-};
-const onTreePaneInput = (value: number) => {
-  treePaneValue.value = value;
-  // 只在展开状态记录宽度：被宽度约束挤到 0 时由 collapse 事件决定是否属于用户意愿
-  if (value > 0) {
-    treePaneUserCollapsed.value = false;
-    if (treePaneWidthForValue(value) >= TREE_PANE_MIN_PX) {
-      lastTreePaneValue.value = value;
-    }
-    persistTreePaneLayout();
-  }
-};
-const onTreePaneCollapse = (side: 'start' | 'end', lastValue?: number, reason: 'user' | 'constraint' = 'user') => {
-  if (side !== 'start') return;
-  // 窗口变窄导致的自动收起不是用户选择：保留原记录，窗口恢复后仍按上次的展开意愿显示
-  if (reason === 'constraint') {
-    // 首次启动还没记录过布局时按“默认展开”处理：宽度不够就退到最小宽度，而不是首屏直接收起
-    const minValue = treePaneMinValue();
-    if (!treePaneLayoutRecorded.value && treePaneWidthForValue(minValue) >= TREE_PANE_MIN_PX) {
-      treePaneValue.value = minValue;
-    }
-    return;
-  }
-  if (lastValue && lastValue > 0 && lastValue <= 55) lastTreePaneValue.value = lastValue;
-  treePaneValue.value = 0;
-  treePaneUserCollapsed.value = true;
-  narrowPaneUserOpened.tree = false;
-  persistTreePaneLayout();
-};
-const collapseTreePane = () => {
-  if (treePaneValue.value > 0 && treePaneWidthForValue(treePaneValue.value) >= TREE_PANE_MIN_PX) {
-    lastTreePaneValue.value = treePaneValue.value;
-  }
-  treePaneValue.value = 0;
-  treePaneUserCollapsed.value = true;
-  narrowPaneUserOpened.tree = false;
-  persistTreePaneLayout();
-};
-const treePaneMinValue = () => {
-  const host = treePaneRef.value?.closest('.resizable-pane') as HTMLElement | null;
-  const width = host?.clientWidth ?? 0;
-  return width > 0
-    ? Math.min(55, ((TREE_PANE_MIN_PX + 4.5) / width) * 100)
-    : TREE_PANE_DEFAULT_VALUE;
-};
-const openTreePane = () => {
-  const restore = lastTreePaneValue.value > 0 ? lastTreePaneValue.value : TREE_PANE_DEFAULT_VALUE;
-  treePaneValue.value = treePaneWidthForValue(restore) >= TREE_PANE_MIN_PX ? restore : treePaneMinValue();
-  treePaneUserCollapsed.value = false;
-  narrowPaneUserOpened.tree = true;
-  persistTreePaneLayout();
-};
-const toggleTreePane = () => {
-  if (isTreePaneCollapsed.value) openTreePane();
-  else collapseTreePane();
-};
-const onTreePaneExpand = (side: 'start' | 'end') => {
-  if (side === 'start') openTreePane();
-};
+// 新建文件/文件夹依赖 fileTreeRef，留在 App.vue
 const startTreeCreateFile = () => {
   if (isTreePaneCollapsed.value) openTreePane();
   nextTick(() => fileTreeRef.value?.startCreateFile(null));
@@ -209,49 +137,7 @@ const startTreeCreateFolder = () => {
   if (isTreePaneCollapsed.value) openTreePane();
   nextTick(() => fileTreeRef.value?.startCreateFolder(null));
 };
-const editorPaneValue = ref(75);
-const workbenchSplitRef = ref<HTMLElement | null>(null);
-let terminalHeightPx: number | null = null;
-let workbenchObserver: ResizeObserver | null = null;
-let workbenchSplitObserver: ResizeObserver | null = null;
-
-const updateEditorPane = () => {
-  const host = workbenchSplitRef.value;
-  if (!host) return;
-  const height = host.clientHeight;
-  if (height <= 0) return;
-  const available = Math.max(0, height - 8);
-  if (terminalHeightPx === null) {
-    terminalHeightPx = Math.max(28, ((100 - editorPaneValue.value) / 100) * available);
-  }
-  const px = Math.min(terminalHeightPx, available);
-  editorPaneValue.value = Math.max(0, Math.min(100, ((available - px) / height) * 100));
-};
-
-const onEditorPaneInput = (value: number) => {
-  editorPaneValue.value = value;
-  const height = workbenchSplitRef.value?.clientHeight || 0;
-  if (height > 0) {
-    terminalHeightPx = Math.max(0, ((100 - value) / 100) * Math.max(0, height - 8));
-  }
-};
-
-const attachWorkbenchObserver = () => {
-  const host = workbenchSplitRef.value;
-  if (!host) return;
-  if (!workbenchObserver) workbenchObserver = new ResizeObserver(updateEditorPane);
-  workbenchObserver.disconnect();
-  workbenchObserver.observe(host);
-  // 横向分栏宽度决定教程面板固定宽度换算出的比例，窗口或文件树变化时都要重算
-  const split = host.closest('.workbench-tutorial-split');
-  if (split) {
-    if (!workbenchSplitObserver) workbenchSplitObserver = new ResizeObserver(measureWorkbenchSplitWidth);
-    workbenchSplitObserver.disconnect();
-    workbenchSplitObserver.observe(split);
-  }
-  measureWorkbenchSplitWidth();
-  updateEditorPane();
-};
+// 编辑器/终端分栏见 usePaneLayout（editorPaneValue / workbenchSplitRef / updateEditorPane / onEditorPaneInput / attachWorkbenchObserver）
 
 // Context menu state
 type ContextMenuTabTarget = {
@@ -613,71 +499,7 @@ const focusTerminal = () => {
   focusedArea.value = 'terminal';
 };
 
-// 教程面板固定宽度按 M3 断点取值：expanded 360、large/xlarge 412
-const TUTORIAL_PANE_FIXED_PX: Record<string, number> = {
-  compact: 360,
-  medium: 360,
-  expanded: 360,
-  large: 412,
-  xlarge: 412,
-};
-const tutorialPaneFixedWidth = computed(() => TUTORIAL_PANE_FIXED_PX[sizeClass.value] ?? 400);
-// readTutorialPaneLayout 见 src/utils/layoutStorage.ts
-// ratio 只在用户拖过分隔条后存在；为 null 时按断点的固定宽度取值（M3 固定面板）
-const tutorialPaneUserRatio = ref<number | null>(readTutorialPaneLayout().ratio ?? null);
-const tutorialPaneCollapsed = ref(readTutorialPaneLayout().collapsed === true);
-// 横向分栏宽度：固定宽度换算成比例要用它，随窗口与文件树展开变化
-const workbenchSplitWidth = ref(0);
-const measureWorkbenchSplitWidth = () => {
-  const split = workbenchSplitRef.value?.closest('.workbench-tutorial-split') as HTMLElement | null;
-  workbenchSplitWidth.value = split?.clientWidth ?? 0;
-};
-const tutorialPaneFixedValue = computed(() => {
-  const width = workbenchSplitWidth.value;
-  if (width <= 0) return 68;
-  return Math.min(99, Math.max(45, ((width - tutorialPaneFixedWidth.value - 8 + 4.5) / width) * 100));
-});
-// 网页端默认收起：medium 只留一个主窗格；expanded 在编辑器放不下 420px 时也不强制并排
-const TUTORIAL_PANE_MIN_EDITOR_PX = 420;
-const isTutorialPaneDefaultCollapsed = computed(() => isWebNarrowWorkbench.value
-  && (sizeClass.value === 'medium'
-    || workbenchSplitWidth.value - tutorialPaneFixedWidth.value < TUTORIAL_PANE_MIN_EDITOR_PX));
-const isTutorialPaneCollapsed = computed(() => (isTutorialPaneDefaultCollapsed.value && !narrowPaneUserOpened.tutorial
-  ? true
-  : tutorialPaneCollapsed.value));// 分栏实际取值：收起为 100；否则优先用户比例，其次按固定宽度换算
-const effectiveWorkbenchValue = computed(() => (isTutorialPaneCollapsed.value
-  ? 100
-  : tutorialPaneUserRatio.value ?? tutorialPaneFixedValue.value));
-const persistWorkbenchRatio = () => {
-  safeStorage.setItem(TUTORIAL_PANE_RATIO_KEY, JSON.stringify({
-    ratio: tutorialPaneUserRatio.value ?? undefined,
-    collapsed: tutorialPaneCollapsed.value,
-  } satisfies TutorialPaneLayout));
-};
-const tutorialPaneWidthForValue = (value: number) => {
-  const width = workbenchSplitWidth.value;
-  if (width <= 0) return Number.POSITIVE_INFINITY;
-  return width - Math.max(0, (value / 100) * width - 4) - 8;
-};
-const onWorkbenchPaneInput = (value: number) => {
-  if (value >= 100) {
-    tutorialPaneCollapsed.value = true;
-  } else {
-    tutorialPaneCollapsed.value = false;
-    // 最小宽度兜底也会回传一个值：与固定宽度基本一致时不算用户拖拽，否则会被当成偏好保存下来
-    const isFixedWidth = Math.abs(tutorialPaneWidthForValue(value) - tutorialPaneFixedWidth.value) <= 12;
-    tutorialPaneUserRatio.value = isFixedWidth ? null : value;
-  }
-  persistWorkbenchRatio();
-};
-const collapseEditorTutorialPane = () => {
-  tutorialPaneCollapsed.value = true;
-  persistWorkbenchRatio();
-  nextTick(() => {
-    attachWorkbenchObserver();
-    updateEditorPane();
-  });
-};
+// 教程分栏状态与计算见 usePaneLayout；以下依赖 App 核心状态，留在 App.vue
 const openEditorTutorialPane = () => {
   if (mobileTutorialOnly.value) {
     showToast(t('mobileTutorialOnly'));
@@ -699,21 +521,6 @@ const openTutorialQuizFromPane = (topicId: string) => {
   setTutorialTopicId(topicId);
   activeNavTab.value = 'tutorial';
   nextTick(() => tutorialViewRef.value?.openQuizExternally(topicId));
-};
-
-const resetPaneSizes = () => {
-  treePaneValue.value = TREE_PANE_DEFAULT_VALUE;
-  lastTreePaneValue.value = TREE_PANE_DEFAULT_VALUE;
-  treePaneUserCollapsed.value = false;
-  narrowPaneUserOpened.tree = false;
-  narrowPaneUserOpened.tutorial = false;
-  persistTreePaneLayout();
-  editorPaneValue.value = 75;
-  terminalHeightPx = null;
-  tutorialPaneUserRatio.value = null;
-  tutorialPaneCollapsed.value = false;
-  persistWorkbenchRatio();
-  nextTick(updateEditorPane);
 };
 const handleResetLayout = () => {
   resetLayout();
@@ -2606,9 +2413,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', saveSession);
   colorSchemeMedia?.removeEventListener('change', updateTheme);
   colorSchemeMedia = null;
-  workbenchObserver?.disconnect();
-  workbenchSplitObserver?.disconnect();
-  workbenchObserver = null;
+  disconnectObservers();
   setPluginHostBridge(null);
 });
 </script>
