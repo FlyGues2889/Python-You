@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { storeToRefs } from 'pinia';
 import CodeEditor from './CodeEditor.vue';
-import type { AppConfig, EditorTab } from '../types';
-import { safeStorage } from '../utils/storage';
-import { resolveCodeTheme } from '../utils/theme';
+import type { EditorTab } from '../types';
+import { useConfigStore } from '../stores/config';
 import { uid } from '../utils/id';
 import { useI18n } from '../utils/i18n';
 import { closeWindow, isWindowMaximized, maximizeWindow, minimizeWindow, onWindowMaximizedChange, setWindowTitle } from '../utils/tauriWindow';
@@ -17,24 +17,9 @@ const params = new URLSearchParams(window.location.search);
 const groupId = params.get('detachedGroup') || '';
 const windowId = uid();
 
-const defaultConfig: AppConfig = {
-  themeMode: 'dark',
-  fontSize: 15,
-  tabSize: 4,
-  wordWrap: true,
-  autoSave: true,
-  showLineNumbers: true,
-  codeTheme: 'github-dark',
-  contrastLevel: 'low',
-  enableWheelZoom: true,
-  autoPairQuotes: true,
-  demoMode: false,
-  disableUpdateCheck: false,
-  detachedKeepLayout: false,
-  interpreter: 'auto',
-};
-
-const config = ref<AppConfig>({ ...defaultConfig });
+// 配置与主窗口共用同一 store（各窗口独立实例，初始化读同一 localStorage 键）
+const configStore = useConfigStore();
+const { config, resolvedCodeTheme } = storeToRefs(configStore);
 const tabs = ref<EditorTab[]>([]);
 const activeTabId = ref<string | null>(null);
 const initialCursors = ref<Record<string, { line: number; col: number }>>({});
@@ -44,7 +29,7 @@ const cursorLine = ref(1);
 const cursorCol = ref(1);
 const cursorText = computed(() => tf('cursorPositionText', { line: cursorLine.value, col: cursorCol.value }));
 
-const codeTheme = computed(() => resolveCodeTheme(config.value.codeTheme, config.value.themeMode));
+const codeTheme = resolvedCodeTheme;
 const activeTabName = computed(
   () => tabs.value.find((tab) => tab.id === activeTabId.value)?.name || '',
 );
@@ -67,24 +52,9 @@ watch(windowTitle, (value) => {
   void setWindowTitle(value);
 }, { immediate: true });
 
-const applyTheme = () => {
-  const root = document.documentElement;
-  const dark =
-    config.value.themeMode === 'dark'
-    || (config.value.themeMode === 'system'
-      && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  root.classList.toggle('dark', dark);
-  root.dataset.contrast = config.value.contrastLevel || 'low';
-};
-
 const loadConfig = () => {
-  try {
-    const raw = safeStorage.getItem('python_you_config');
-    if (raw) config.value = { ...config.value, ...JSON.parse(raw) };
-  } catch (e) {
-    // 配置损坏时使用默认值
-  }
-  applyTheme();
+  // 合并已保存配置并应用主题，逻辑见 src/stores/config.ts
+  configStore.hydrate();
 };
 
 let unlisten: (() => void) | null = null;

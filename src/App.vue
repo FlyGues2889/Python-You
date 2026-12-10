@@ -1,6 +1,11 @@
 ﻿<script setup lang="ts">
 import { ref, reactive, onMounted, onBeforeUnmount, watch, computed, nextTick, provide } from 'vue';
-import { FSItem, ConsoleOutput, AppConfig, EditorTab } from './types';
+import { storeToRefs } from 'pinia';
+import { useConfigStore } from './stores/config';
+import { useUiStore } from './stores/ui';
+import { useWorkspaceStore } from './stores/workspace';
+import { useEditorStore, setEditorPluginRescanHook, setEditorDidSaveHook } from './stores/editor';
+import { FSItem, ConsoleOutput, EditorTab } from './types';
 import type { PaletteCommand } from './types/palette';
 import { DEFAULT_WORKSPACE_ITEMS } from './utils/defaultWorkspace';
 import { pythonRunner } from './utils/pythonRunner';
@@ -55,28 +60,37 @@ import {
   readDetachedGroupIds, readDetachedPlacements,
 } from './utils/layoutStorage';
 import { nativeApi, fsEntriesToFSItems, workspaceEntriesToFSItems, nativeFileId, absPath, type WorkspaceEntry } from './utils/native';
+import { findItemById, findFileByPath, findOrLoadFileByPath } from './utils/workspaceTree';
 import { WorkspaceWatcher, type WorkspaceChange } from './utils/workspaceWatcher';
 import { prefetchCache, schedulePrefetch } from './utils/filePrefetch';
-import { perfMarkAfterFrame, perfOpenDone, perfOpenStart } from './utils/perf';
+import { perfMarkAfterFrame } from './utils/perf';
 import { diagnosticsState } from './utils/diagnostics';
 import { pendingDependencies, resolveInstallConfirm } from './utils/dependencyGate';
 import { nativePython } from './utils/nativePython';
 import { copyToClipboard } from './utils/clipboard';
 
 import { uid } from './utils/id';
-import { resolveCodeTheme } from './utils/theme';
 import { onEditorWindowMessage, postEditorWindowMessage } from './utils/editorWindowBus';
 import { openDetachedEditorWindow } from './utils/editorWindows';
 import { checkUpdateOnStartup, appUpdate } from './utils/appUpdate';
 import { addBackendTask, finishBackendTask } from './utils/backendTasks';
-import { pushNotification } from './utils/notifications';
 import { setQuizQuestionResult, syncQuizCompletion, getQuizQuestionResult, getTopicQuiz } from './components/tutor/quizData';
-import { useEditorTabs, type SplitOrientation, type DetachedGroupPlacement } from './composables/useEditorTabs';
+import type { SplitOrientation, DetachedGroupPlacement } from './composables/useEditorTabs';
 import type { TabDropTarget } from './utils/tabDrag';
 import { useLearningSession } from './composables/useLearningSession';
 import { useEditorCommands } from './composables/useEditorCommands';
 
 const { t, tf } = useI18n();
+
+// 跨域共享的界面状态（导航页 / 提示 / 焦点区）见 src/stores/ui.ts。
+// 必须在下方 useEditorCommands、useEditorTabs 的依赖注入之前完成解构，否则触发 TDZ。
+const uiStore = useUiStore();
+const { activeNavTab, focusedArea } = storeToRefs(uiStore);
+const { showToast, focusTerminal } = uiStore;
+
+// 工作区文件树 / 根路径 / 控制台输出见 src/stores/workspace.ts
+const workspaceStore = useWorkspaceStore();
+const { workspaceItems, workspaceRootPath, consoleOutputs } = storeToRefs(workspaceStore);
 
 // Component refs
 const editorInstances = reactive<Record<string, any>>({});
@@ -393,8 +407,7 @@ const handleFileInputChange = (e: Event) => {
 const isInitializing = ref(true);
 const loadingStatus = ref<MessageKey>('loadingStart');
 
-// Navigation State
-const activeNavTab = ref<string>('explorer');
+// Navigation State：activeNavTab / showToast / focusedArea 见 src/stores/ui.ts
 const updateDialogTrigger = ref(0);
 
 // 导出到本地依赖浏览器下载；桌面端已有原生保存路径，入口不展示
@@ -411,76 +424,37 @@ watch(
   }
 );
 
-// App Config State
-const config = ref<AppConfig>({
-  themeMode: 'dark', // 默认深色（用户可在设置里改回浅色/跟随系统）
-  fontSize: 15,
-  tabSize: 4,
-  wordWrap: true,
-  autoSave: true,
-  showLineNumbers: true,
-  codeTheme: 'github-dark',
-  contrastLevel: 'low',
-  enableWheelZoom: true,
-  autoPairQuotes: true,
-  demoMode: false,
-  disableUpdateCheck: false,
-  detachedKeepLayout: false,
-  interpreter: 'auto',
-  // B-22：诊断默认开启、只报语法错（静态规则要用户显式选「完整」才跑 ruff）
-  diagnosticsEnabled: true,
-  diagnosticsLevel: 'syntax'
-});
+// App Config State：状态、启动合并、持久化与主题派生见 src/stores/config.ts
+const configStore = useConfigStore();
+const { config, isDarkAppearance, resolvedCodeTheme } = storeToRefs(configStore);
+const {
+  hydrate: hydrateConfig,
+  applyTheme: updateTheme,
+  toggleAppTheme,
+  changeFontSize,
+} = configStore;
 
-// 已解析的代码主题：'system'（跟随系统主题）按外观主题映射为实际浅/深色主题
-const resolvedCodeTheme = computed(() => resolveCodeTheme(config.value.codeTheme, config.value.themeMode));
-
-// Toast message notifier — 通过标题栏通知区显示，3 秒自动消失
-function showToast(msg: string, action?: string, actionCallback?: () => void) {
-  pushNotification(msg, action, actionCallback);
-}
+// Toast 通知见 src/stores/ui.ts 的 showToast（标题栏通知区，3 秒自动消失）
 
 
-// Workspace File System & Editor Tabs State
-const workspaceItems = ref<FSItem[]>([]);
-const consoleOutputs = ref<ConsoleOutput[]>([]);
+// Workspace File System State：文件树 / 根路径 / 控制台输出见 src/stores/workspace.ts
 
-// 编辑器标签会话（useEditorTabs）：标签列表 / 活动标签 / 会话保存恢复 / 保存冲突 / 光标记忆
-// 依赖以惰性箭头传入：文件树助手在下方定义，调用时（而非 setup 时）才解引用
-const editorTabs = useEditorTabs({
-  getWorkspaceItems: () => workspaceItems.value,
-  getWorkspaceRoot: () => workspaceRootPath.value,
-  // 下面这些助手都在本文件下方才声明：必须惰性传（箭头内解引用），
-  // 直接按值传会在 setup 期触发 TDZ —— "Cannot access 'X' before initialization"
-  findItemById: (items, id) => findItemById(items, id),
-  findFileByPath: (items, path) => findFileByPath(items, path),
-  findOrLoadFileByPath: (items, path, root) => findOrLoadFileByPath(items, path, root),
-  ensureFileContent: (file, force) => ensureFileContent(file, force),
-  writeDiskFile: (item, abs, content) => writeDiskFile(item, abs, content),
-  showToast: (msg) => showToast(msg),
-  setActiveNavTab: (v: string) => { activeNavTab.value = v; },
-  onDidSave: (path, content) => {
-    const tab = openTabs.value.find((item) => item.path === path);
-    emitEditorEvent(editorSaveListeners, {
-      path,
-      name: tab?.name || path.split('/').filter(Boolean).pop() || path,
-      content,
-      isDirty: false,
-    });
-  },
-});
+// 编辑器标签与分栏状态见 src/stores/editor.ts（内部仍以 useEditorTabs 实现）
+const editorStore = useEditorStore();
 const {
   openTabs, activeEditorTabId, sessionCursors, unsavedDialogState, conflictState, activeTabObject,
+  groups, layout: editorLayout, activeGroupId,
+} = storeToRefs(editorStore);
+const {
   saveSession, handleCursorChange, restoreSession, openFileInTab,
   handleSelectTab, handleCloseTab, forceCloseTab,
   handleUnsavedSave, handleUnsavedDontSave, handleUnsavedCancel,
   handleContentChange, handleSaveTab, handleConflictOverwrite, handleConflictCancel,
   closeTabForFileId, resetTabs, renameTabForFile, refreshTabContent,
-  groups, layout: editorLayout, activeGroupId, setActiveGroup,
-  splitActiveGroup, splitGroup, moveTab, closeGroup, setSplitRatio, collapseSplit,
-  detachGroupFromLayout, reattachGroupToLayout,
-  resetLayout, resetSplitRatios,
-} = editorTabs;
+  setActiveGroup, splitActiveGroup, splitGroup, moveTab, closeGroup, setSplitRatio, collapseSplit,
+  detachGroupFromLayout, reattachGroupToLayout, resetLayout, resetSplitRatios,
+  ensureFileContent, writeDiskFile,
+} = editorStore;
 
 const activeEditor = computed(() => editorInstances[activeGroupId.value] || null);
 
@@ -495,10 +469,7 @@ watch(() => diagnosticsState.jumpSeq, async () => {
   await nextTick();
   editorInstances[group.id]?.jumpTo?.(diagnosticsState.jumpLine, diagnosticsState.jumpCol);
 });
-const focusedArea = ref<'editor' | 'terminal'>('editor');
-const focusTerminal = () => {
-  focusedArea.value = 'terminal';
-};
+// 键盘焦点区（focusedArea / focusTerminal）见 src/stores/ui.ts
 
 // 教程分栏状态与计算见 usePaneLayout；以下依赖 App 核心状态，留在 App.vue
 const openEditorTutorialPane = () => {
@@ -731,8 +702,7 @@ watch(activeGroupId, (id) => {
 // REPL 交互终端会话记录：提升到 App 级，切换页面时保留；内存态，应用重启自动清空
 const replLogs = ref<ConsoleOutput[]>([]);
 
-// 本地工作区根目录（Tauri 原生文件系统模式），null 表示纯虚拟工作区
-const workspaceRootPath = ref<string | null>(null);
+// 本地工作区根目录（Tauri 原生文件系统模式），null 表示纯虚拟工作区：见 stores/workspace.ts
 const engineLabel = computed(() => {
   const local = nativePython.statusLabel.value;
   if (local && local !== 'Pyodide') return local;
@@ -1138,25 +1108,7 @@ const {
 
 
 // 在（可能懒加载的）文件树中按路径查找文件；沿途未加载的文件夹从磁盘补载
-const findOrLoadFileByPath = async (items: FSItem[], path: string, root: string): Promise<FSItem | null> => {
-  for (const item of items) {
-    if (item.path === path && !item.isFolder) return item;
-    if (item.isFolder && (path.startsWith(item.path + '/') || path.startsWith(item.path + '\\'))) {
-      if (item.children === undefined) {
-        try {
-          const entries = await nativeApi.readDirectory(absPath(root, item.path));
-          item.children = fsEntriesToFSItems(entries, item.id, item.path);
-        } catch (e) {
-          item.children = [];
-        }
-      }
-      const found = await findOrLoadFileByPath(item.children || [], path, root);
-      if (found) return found;
-    }
-  }
-  return null;
-};
-
+// 文件树查找（按路径/按 id/按需加载）见 src/utils/workspaceTree.ts
 
 // Initialize Workspace from LocalStorage / 本地工作区
 onMounted(async () => {
@@ -1250,18 +1202,8 @@ onMounted(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 16));
   }
 
-  const savedConfig = safeStorage.getItem('python_you_config');
-  if (savedConfig) {
-    try {
-      config.value = { ...config.value, ...JSON.parse(savedConfig) };
-    } catch (e) { }
-  }
-  // FR-3.7：字号三入口统一为 12-24，历史配置可能存有区间外的旧值，启动时归一到区间内
-  config.value.fontSize = Math.min(24, Math.max(12, Number(config.value.fontSize) || 15));
-  // 网页端没有本机 Python：解释器一律用内置 WASM（导入的桌面端配置可能指向不存在的本机解释器）
-  if (!nativeApi.available() && config.value.interpreter !== 'pyodide') {
-    config.value.interpreter = 'pyodide';
-  }
+  // 已保存配置的合并、字号归一与网页端解释器回落见 src/stores/config.ts
+  hydrateConfig();
 
   // Open default main.py tab
   const mainFile = findFileByPath(workspaceItems.value, '/main.py');
@@ -1308,26 +1250,9 @@ onMounted(async () => {
 
 });
 
-// Sync Workspace to LocalStorage
-watch(workspaceItems, (newVal) => {
-  // 原生模式磁盘即真相，无需把整棵树写回 localStorage——
-  // 否则每次懒加载/读取文件内容都会触发深监听，同步序列化大工作区会阻塞主线程拖慢启动。
-  if (!workspaceRootPath.value) {
-    safeStorage.setItem('python_you_workspace', JSON.stringify(newVal));
-  }
-}, { deep: true });
+// 工作区树的持久化（仅虚拟工作区）由 stores/workspace.ts 的深监听负责
 
-watch(config, (newVal) => {
-  safeStorage.setItem('python_you_config', JSON.stringify(newVal));
-  updateTheme();
-}, { deep: true });
-
-// 工具栏字号加减：更新 config.fontSize，由上方 deep watch 自动持久化；
-// 范围 12-24px（FR-3.7：与 Ctrl+滚轮缩放、设置页滑块三入口统一）
-const changeFontSize = (delta: number) => {
-  const cur = config.value.fontSize || 15;
-  config.value.fontSize = Math.min(24, Math.max(12, cur + delta));
-};
+// 配置的持久化与主题重算由 stores/config.ts 内部的 deep watch 负责
 
 const handleJumpToSearchResult = async (p: { file: FSItem; line: number }) => {
   await handleSelectFile(p.file);
@@ -1352,89 +1277,22 @@ const openWrongBookQuizTopic = (topicId: string) => {
 const isHelpOpen = ref(false);
 
 
-// Theme handling
-const isDarkAppearance = ref(false);
-const updateTheme = () => {
-  const root = window.document.documentElement;
-  const isDark =
-    config.value.themeMode === 'dark' ||
-    (config.value.themeMode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  isDarkAppearance.value = isDark;
+// Theme handling 见 src/stores/config.ts（applyTheme / toggleAppTheme / isDarkAppearance）
 
-  if (isDark) {
-    root.classList.add('dark');
-  } else {
-    root.classList.remove('dark');
-  }
-  root.dataset.contrast = config.value.contrastLevel || 'low';
-};
-
-// 手机端顶栏的亮暗切换：直接锁定到用户当前看到的反面，避免「跟随系统」状态下点按无变化
-const toggleAppTheme = () => {
-  config.value.themeMode = isDarkAppearance.value ? 'light' : 'dark';
-  updateTheme();
-};
-
-// File Navigation & Helpers
-function findFileByPath(items: FSItem[], path: string): FSItem | null {
-  for (const item of items) {
-    if (item.path === path && !item.isFolder) return item;
-    if (item.isFolder && item.children) {
-      const found = findFileByPath(item.children, path);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-// 写盘并记录 mtime（保存前外部修改检测用）
-const writeDiskFile = async (item: FSItem, abs: string, content: string) => {
-  try {
-    await nativeApi.writeFile(abs, content);
-    item.mtime = await nativeApi.statMtime(abs);
-    noteSelfChange(abs);
-    // 应用内保存会刷新 watcher 基线，插件目录的改动要在这里主动触发重扫
-    if (isPluginPath(item.path)) schedulePluginRescan();
-  } catch (e) { }
-};
-
-// 读盘结果落到树节点 + 已打开标签页（只读/截断标记同步过去，编辑器据此出横幅）
-const applyFileRead = (file: FSItem, read: { content: string; mtime: number; size: number; truncated: boolean }) => {
-  file.content = read.content;
-  file.mtime = read.mtime;
-  file.size = read.size;
-  file.readOnly = read.truncated;
-  // 同步已打开的标签页；有未保存修改时保留用户内容（写盘前仍会走冲突检测）
-  refreshTabContent(file, read.content);
-  const tab = openTabs.value.find((item) => item.fileId === file.id || item.path === file.path);
-  if (tab) {
-    tab.readOnly = read.truncated;
-    tab.truncatedBytes = read.truncated ? read.size : undefined;
-    tab.size = read.size;
-  }
-};
-
-// 按需加载文件内容（目录扫描时不预读，打开/运行/下载时才从磁盘读取）。
-// force = true 忽略内存缓存强制回读：文件可能已被其他程序修改，重新打开时应看到磁盘上的最新内容。
-// 先看预取缓存：hover 停留 120ms 已经读过一遍的话，这里省掉一次 IPC 往返；
-// 命中要过 path+mtime(+size) 校验，校验不过按未命中处理。
-const ensureFileContent = async (file: FSItem, force = false): Promise<void> => {
-  if (!workspaceRootPath.value || file.isFolder) return;
-  if (!force && file.content && file.content.length > 0) return;
-  try {
-    const abs = absPath(workspaceRootPath.value, file.path);
-    perfOpenStart();
-    const cached = prefetchCache.take(abs, { mtime: file.mtime, size: file.size });
-    if (cached) {
-      applyFileRead(file, cached);
-      perfOpenDone();
-      return;
-    }
-    const read = await nativeApi.readFileEx(abs);
-    applyFileRead(file, read);
-    perfOpenDone();
-  } catch (e) { }
-};
+// 文件读写实现已迁到 src/stores/editor.ts；此处只注入插件侧的两个副作用：
+// 插件目录保存后重扫、保存成功后通知插件宿主（host.editor.onDidSave）。
+setEditorPluginRescanHook((path) => {
+  if (isPluginPath(path)) schedulePluginRescan();
+});
+setEditorDidSaveHook((path, content) => {
+  const tab = openTabs.value.find((item) => item.path === path);
+  emitEditorEvent(editorSaveListeners, {
+    path,
+    name: tab?.name || path.split('/').filter(Boolean).pop() || path,
+    content,
+    isDirty: false,
+  });
+});
 
 // ---- 工作区外部变更检测（轮询 + 后台状态显示） ----
 let workspaceWatcher: WorkspaceWatcher | null = null;
@@ -1843,16 +1701,7 @@ const handleImportFiles = async (files: FileList) => {
 
 
 // Tree Helper Utilities
-function findItemById(items: FSItem[], id: string): FSItem | null {
-  for (const item of items) {
-    if (item.id === id) return item;
-    if (item.isFolder && item.children) {
-      const found = findItemById(item.children, id);
-      if (found) return found;
-    }
-  }
-  return null;
-}
+// File Navigation & Helpers（findItemById / findFileByPath / findOrLoadFileByPath 见 src/utils/workspaceTree.ts）
 
 function getParentPath(parentId: string): string {
   const parent = findItemById(workspaceItems.value, parentId);
