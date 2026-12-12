@@ -13,6 +13,16 @@ import EditorPreview from './EditorPreview.vue';
 import PluginSettingsView from './PluginSettingsView.vue';
 import EmptyState from './selfComponents/emptyState.vue';
 import { safeStorage } from '../utils/storage';
+import { pushNotification } from '../utils/notifications';
+import {
+  buildStudyExport,
+  hasStudyData,
+  studyExportFileName,
+  toStudyJson,
+  toStudyMarkdown,
+} from '../utils/studyExport';
+import { saveStudyExport } from '../utils/studyExportIo';
+import { readStudyExportInput } from './tutor/studyExportData';
 
 const props = defineProps<{ config: AppConfig; updateDialogTrigger?: number }>();
 
@@ -21,7 +31,7 @@ const emit = defineEmits<{
   (e: 'open-wrongbook'): void;
 }>();
 
-const { t } = useI18n();
+const { t, tf } = useI18n();
 
 // 设置页导航：单级列表，右侧只渲染当前页
 type SettingsPageId = 'editor' | 'application' | 'runtime' | 'plugins' | 'about' | 'data';
@@ -441,6 +451,31 @@ onBeforeUnmount(() => {
   downloadToken++; // 让在途回调失效
 });
 
+// 学习成果导出（B-12）：只读聚合，桌面端选路径保存、网页端下载；没有数据时不产出空文件
+const isExportingStudy = ref(false);
+
+const exportStudy = async (format: 'markdown' | 'json') => {
+  if (isExportingStudy.value) return;
+  const model = buildStudyExport(readStudyExportInput());
+  if (!hasStudyData(model)) {
+    pushNotification(t('exportStudyEmpty'));
+    return;
+  }
+  const name = studyExportFileName(format);
+  const content = format === 'markdown' ? toStudyMarkdown(model) : toStudyJson(model);
+  isExportingStudy.value = true;
+  try {
+    const outcome = await saveStudyExport(name, content, format);
+    if (outcome.canceled) return;
+    if (outcome.path) pushNotification(tf('exportStudySaved', { path: outcome.path }));
+    else pushNotification(tf('exportStudyDownloaded', { name }));
+  } catch (error) {
+    pushNotification(tf('exportStudyFailed', { error: String(error) }));
+  } finally {
+    isExportingStudy.value = false;
+  }
+};
+
 // 清除本地数据（FR-8.2）：删除全部 python_you_* 键（工作区/配置/会话/教程进度）后重置
 const isClearDataDialogOpen = ref(false);
 const clearLocalData = () => {
@@ -804,6 +839,23 @@ const clearLocalData = () => {
             <section class="settings-group">
               <h3 class="settings-group-title">{{ t('settingsGroupLocalData') }}</h3>
               <m3e-list variant="segmented">
+                <m3e-list-item>
+                  <span slot="leading" class="material-symbols-rounded">ios_share</span>
+                  {{ t('exportStudyTitle') }}
+                  <span slot="supporting-text">{{ t('exportStudyDesc') }}</span>
+                  <div slot="trailing" class="settings-trailing">
+                    <m3e-button variant="outlined" size="small" :disabled="isExportingStudy"
+                      @click="exportStudy('markdown')">
+                      <span slot="icon" class="material-symbols-rounded">description</span>
+                      {{ t('exportStudyMarkdown') }}
+                    </m3e-button>
+                    <m3e-button variant="outlined" size="small" :disabled="isExportingStudy"
+                      @click="exportStudy('json')">
+                      <span slot="icon" class="material-symbols-rounded">data_object</span>
+                      {{ t('exportStudyJson') }}
+                    </m3e-button>
+                  </div>
+                </m3e-list-item>
                 <m3e-list-item>
                   <span slot="leading" class="material-symbols-rounded">delete_forever</span>
                   {{ t('clearData') }}

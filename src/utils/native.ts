@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { open } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { FSItem } from '../types';
 
@@ -280,6 +280,10 @@ export const nativeApi = {
   // 导出到「下载」文件夹，返回实际保存的绝对路径
   exportFile(name: string, content: string): Promise<string> {
     return invoke('fs_export_file', { name, content });
+  },
+  // 选路径保存（系统保存对话框）；用户取消返回 null
+  saveAs(defaultPath: string, extensions: string[], filterName: string): Promise<string | null> {
+    return save({ defaultPath, filters: [{ name: filterName, extensions }] });
   },
   ensureDefaultWorkspace(): Promise<string> {
     return invoke('ensure_default_workspace');
