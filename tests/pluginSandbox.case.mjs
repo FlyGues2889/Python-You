@@ -122,8 +122,10 @@ test('沙箱禁项：不支持的 export 形式被拒绝', () => {
 });
 
 test('示例插件：permission-demo 的脚本能通过沙箱包装并在沙箱里跑起来', async () => {
+  // 读 fixture 而不是 plugins/：后者是运行时数据目录（.gitignore 已忽略），
+  // clone 下来的仓库里没有它，CI 上必然 ENOENT。
   const root = process.env.PYSTUDIO_ROOT || process.cwd();
-  const file = path.join(root, 'plugins', 'permission-demo', 'main.js');
+  const file = path.join(root, 'tests', 'fixtures', 'permission-demo', 'main.js');
   const code = fs.readFileSync(file, 'utf8');
   const result = sandboxPluginSource(code);
   assertEq(result.ok, true, result.reason || '脚本应能过沙箱');
