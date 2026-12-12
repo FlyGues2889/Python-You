@@ -35,6 +35,8 @@ pub fn run() {
             fs::ensure_default_workspace,
             fs::set_workspace_root,
             fs::ensure_plugins_dir,
+            fs::open_plugin_dir,
+            fs::open_local_path,
             workspace::workspace_watch_start,
             workspace::workspace_watch_stop,
             workspace::workspace_index_state,

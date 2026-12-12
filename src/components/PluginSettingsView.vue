@@ -138,13 +138,10 @@ const reloadPlugin = async (plugin: InstalledPlugin) => {
 };
 
 const openPluginFolder = async (plugin?: InstalledPlugin) => {
-  const target = plugin?.dir || pluginsDirectoryPath();
-  if (!target) {
-    toast(t('pluginFolderUnavailable'));
-    return;
-  }
+  // 目标交给 Rust 解析：根目录未知时它按应用根重新计算并创建，不再依赖扫描是否跑过
+  const target = plugin?.dir || pluginsDirectoryPath() || undefined;
   try {
-    await nativeApi.openPath(target);
+    await nativeApi.openPluginDir(target);
   } catch {
     toast(t('pluginFolderUnavailable'));
   }

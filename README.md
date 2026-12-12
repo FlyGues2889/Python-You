@@ -331,10 +331,10 @@ export function activate(host) {
       "questions": [
         {
           "id": "q1",
-          "type": "single",
+          "type": "choice",
           "question": "监督学习需要什么数据？",
           "options": ["标注数据", "无标注数据"],
-          "answer": 0,
+          "answerIndex": 0,
           "explanation": "监督学习依赖带标签的样本。"
         }
       ]
@@ -343,7 +343,17 @@ export function activate(host) {
 }
 ```
 
-题目结构与内置测验一致，支持单选、多选、填空和代码题。
+题目结构必须与 `src/types/quiz.ts` 的 `QuizQuestion` 一致，题型取值为：
+
+| `type` | 必填字段 |
+| :--- | :--- |
+| `choice` | `options: string[]`、`answerIndex: number` |
+| `multi` | `options: string[]`、`answerIndexes: number[]` |
+| `blank` | `question` 中用 `____` 占位、`blanks: string[][]`（每个空的可接受答案） |
+| `order` | `items: string[]`、`correctOrder: number[]`（`items` 的下标序列） |
+| `code` | `starterCode: string`、`expectedOutput`（字符串，或含 `mode: 'include'` / `mode: 'regex'` 的对象） |
+
+除 `code` 在编辑器里作答并运行判分外，其余题型都在测验页内作答。题型写错（例如 `"single"`、`"answer"`）不会被渲染，也不会报错——清单校验只要求 `id` 与 `type` 是字符串。
 
 #### 全局样式注入（`contributes.css`）
 

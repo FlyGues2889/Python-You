@@ -87,6 +87,59 @@ pub fn ensure_plugins_dir(app: AppHandle) -> Result<String, String> {
     Ok(plugins.to_string_lossy().to_string())
 }
 
+// 打开插件目录（或其中的某个插件子目录）。
+// 走 Rust 侧 Opener：JS 的 open_path 命令带空 scope，任何路径都会被 ForbiddenPath 拒掉。
+#[tauri::command]
+pub fn open_plugin_dir(app: AppHandle, path: Option<String>) -> Result<(), String> {
+    let root = PathBuf::from(ensure_plugins_dir(app.clone())?);
+    let target = match path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
+        Some(p) => {
+            let target = PathBuf::from(p);
+            // 只允许打开插件目录内的路径，避免这条命令变成任意目录浏览器
+            ensure_within_root(&target)?;
+            target
+        }
+        None => root,
+    };
+    if !target.exists() {
+        fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+    }
+    open_allowed(app, &target, false)
+}
+
+// 打开/定位应用已知范围内的本地路径：插件根、工作区，以及导出用的下载目录与临时目录。
+// JS 侧 open_path / reveal_item_in_dir 因 capability 的 scope 为空而恒被拒绝，统一走这里。
+#[tauri::command]
+pub fn open_local_path(app: AppHandle, path: String, reveal: Option<bool>) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    ensure_openable(&target)?;
+    open_allowed(app, &target, reveal.unwrap_or(false))
+}
+
+// 可打开范围：工作区或插件根（ensure_within_root 已覆盖），加导出目录与系统临时目录
+fn ensure_openable(path: &Path) -> Result<(), String> {
+    if ensure_within_root(path).is_ok() {
+        return Ok(());
+    }
+    let candidates = [downloads_dir(), Some(temp_output_dir()), Some(std::env::temp_dir())];
+    for dir in candidates.into_iter().flatten() {
+        if target_within(&dir, path).unwrap_or(false) {
+            return Ok(());
+        }
+    }
+    Err(format!("不允许打开的路径: {}", path.display()))
+}
+
+fn open_allowed(app: AppHandle, target: &Path, reveal: bool) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let target = target.to_string_lossy().to_string();
+    if reveal {
+        app.opener().reveal_item_in_dir(target).map_err(|e| e.to_string())
+    } else {
+        app.opener().open_path(target, None::<String>).map_err(|e| e.to_string())
+    }
+}
+
 fn canonical_target(path: &Path) -> Result<PathBuf, String> {
     if path.exists() {
         return path.canonicalize().map_err(|e| e.to_string());

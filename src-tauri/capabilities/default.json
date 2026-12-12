@@ -17,8 +17,6 @@
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-set-fullscreen",
     "dialog:default",
-    "opener:allow-open-path",
-    "opener:allow-reveal-item-in-dir",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

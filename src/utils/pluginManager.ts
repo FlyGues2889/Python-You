@@ -153,12 +153,48 @@ function normalizeSetting(raw: unknown): PluginSettingDescriptor | null {
   };
 }
 
+const QUIZ_QUESTION_TYPES = ['choice', 'multi', 'blank', 'order', 'code'] as const;
+
+function isQuizQuestionType(value: unknown): boolean {
+  return typeof value === 'string' && (QUIZ_QUESTION_TYPES as readonly string[]).includes(value);
+}
+
 function normalizeQuiz(raw: unknown): PluginQuiz | null {
   if (!isRecord(raw)) return null;
   const topicId = nonEmptyString(raw.topicId);
   if (!topicId || !Array.isArray(raw.questions)) return null;
-  const questions = raw.questions.filter((question) => isRecord(question) && nonEmptyString(question.id) && nonEmptyString(question.type));
+  // 题型不在契约内的题既渲染不出也判不了分（QuizView 按 type 精确分支），整题丢弃
+  const questions = raw.questions.filter((question) =>
+    isRecord(question) && nonEmptyString(question.id) && isQuizQuestionType(question.type)
+  );
+  if (!questions.length) return null;
   return { topicId, questions: questions as unknown as TopicQuiz['questions'] };
+}
+
+/** 清单里被丢弃的测验题：topicId、条数与原因，用于扫描期给出可见提示 */
+function invalidQuizQuestions(raw: unknown): { topicId: string; count: number; detail: string }[] {
+  const contributes = isRecord(raw) && isRecord(raw.contributes) ? raw.contributes : null;
+  const quizzes = contributes && Array.isArray(contributes.quizzes) ? contributes.quizzes : [];
+  const issues: { topicId: string; count: number; detail: string }[] = [];
+  for (const quiz of quizzes) {
+    if (!isRecord(quiz) || !Array.isArray(quiz.questions)) continue;
+    let count = 0;
+    const reasons = new Set<string>();
+    for (const question of quiz.questions) {
+      const reason = !isRecord(question)
+        ? '(格式错误)'
+        : !nonEmptyString(question.id)
+          ? '(缺少 id)'
+          : !isQuizQuestionType(question.type)
+            ? (typeof question.type === 'string' && question.type ? question.type : '(缺少 type)')
+            : null;
+      if (!reason) continue;
+      count++;
+      reasons.add(reason);
+    }
+    if (count) issues.push({ topicId: nonEmptyString(quiz.topicId) || '(未命名)', count, detail: [...reasons].join(', ') });
+  }
+  return issues;
 }
 
 type TutorialSection = TutorialTopic['content']['sections'][number];
@@ -463,8 +499,10 @@ export function missingPluginPermissions(plugin: InstalledPlugin): PluginPermiss
 }
 
 export async function scanPlugins(): Promise<PluginScanResult> {
+  // 插件目录与工作区解耦：根目录没拿到就先自愈，换工作区/启动竞态下也能直接扫描
+  if (!pluginsRootPath()) await ensurePluginsDir();
   const root = pluginsRootPath();
-  if (!root) return { ok: false, count: 0, skipped: 0, error: 'no-workspace' };
+  if (!root) return { ok: false, count: 0, skipped: 0, error: t('pluginScanNoRoot') };
   try {
     clearPluginDiagnosticsPhase('scan');
     const runtimeBefore = storedRuntimeMap();
@@ -487,8 +525,10 @@ export async function scanPlugins(): Promise<PluginScanResult> {
       }
 
       let manifest: PluginManifest | null = null;
+      let rawManifest: unknown = null;
       try {
-        manifest = normalizeManifest(JSON.parse(content));
+        rawManifest = JSON.parse(content);
+        manifest = normalizeManifest(rawManifest);
         if (!manifest) throw new Error(t('pluginDiagnosticMissingId'));
       } catch (err) {
         skipped++;
@@ -519,6 +559,16 @@ export async function scanPlugins(): Promise<PluginScanResult> {
       // 旧记录没有 runtime 字段时按当时默认的 trusted 处理，避免升级后把已启用插件全停掉
       const recordedRuntime = runtimeBefore.get(manifest.id);
       const trustedBefore = recordedRuntime === undefined || recordedRuntime === 'trusted';
+      for (const issue of invalidQuizQuestions(rawManifest)) {
+        reportPluginDiagnostic({
+          pluginId: manifest.id,
+          pluginName: manifest.name,
+          level: 'warning',
+          phase: 'scan',
+          message: tf('pluginDiagnosticQuizIssue', { topic: issue.topicId, count: issue.count, detail: issue.detail }),
+          silent: !existing?.enabled,
+        });
+      }
       if (existing) {
         const missing = declared.filter((permission) => !existing.grantedPermissions.includes(permission));
         const escalated = manifest.runtime === 'trusted' && !trustedBefore;
@@ -574,7 +624,7 @@ export async function ensurePluginsDir(): Promise<void> {
   try {
     pluginRoot = await nativeApi.ensurePluginsDir();
   } catch {
-    pluginRoot = null;
+    // 单次失败不清空已知根：Rust 侧的目录每次按应用根计算，旧值仍然可用
   }
 }
 

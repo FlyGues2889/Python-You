@@ -6,7 +6,7 @@ import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { open } from '@tauri-apps/plugin-dialog';
-import { openPath as openerOpenPath, openUrl, revealItemInDir as openerRevealItemInDir } from '@tauri-apps/plugin-opener';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import type { FSItem } from '../types';
 
 interface FsEntry {
@@ -131,15 +131,16 @@ export const nativeApi = {
     return Promise.resolve();
   },
 
-  // 用系统文件管理器打开本地路径（插件目录等）
+  // 用系统文件管理器打开本地路径（插件目录、导出文件所在目录等）
+  // 走 Rust 命令：opener 插件的 open_path 受 capability 空 scope 限制，直接调用恒被拒绝
   openPath(path: string): Promise<void> {
-    if (this.available()) return openerOpenPath(path);
+    if (this.available()) return invoke('open_local_path', { path, reveal: false });
     return Promise.resolve();
   },
 
   // 在系统文件管理器中选中该路径（桌面端专有，网页端静默跳过）
   revealItemInDir(path: string): Promise<void> {
-    if (this.available()) return openerRevealItemInDir(path);
+    if (this.available()) return invoke('open_local_path', { path, reveal: true });
     return Promise.resolve();
   },
 
@@ -290,6 +291,11 @@ export const nativeApi = {
   // 确保并返回与 WorkSpace 同级的 plugins/ 目录
   ensurePluginsDir(): Promise<string> {
     return invoke('ensure_plugins_dir');
+  },
+
+  // 打开插件目录（Rust 侧直接调 Opener，绕开 JS open_path 的空 scope）
+  openPluginDir(path?: string): Promise<void> {
+    return invoke('open_plugin_dir', { path: path ?? null });
   },
 
   // ---------- Python 子进程 ----------

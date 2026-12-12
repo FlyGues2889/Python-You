@@ -22,6 +22,8 @@ export interface PluginDiagnosticInput {
   level?: PluginDiagnosticLevel;
   phase: PluginDiagnostic['phase'];
   message: string;
+  /** 只写诊断列表，不进通知中心：用于清单静态缺陷这类不涉及运行现场的问题 */
+  silent?: boolean;
 }
 
 export function reportPluginDiagnostic(input: PluginDiagnosticInput, error?: unknown): PluginDiagnostic {
@@ -40,7 +42,7 @@ export function reportPluginDiagnostic(input: PluginDiagnosticInput, error?: unk
   next.unshift(diagnostic);
   pluginDiagnostics.value = next.slice(0, MAX_DIAGNOSTICS);
   // 诊断信息同时进入通知中心；浏览器外（如 Node 测试）不触发通知计时器
-  if (typeof window !== 'undefined' && diagnostic.level !== 'info') {
+  if (!input.silent && typeof window !== 'undefined' && diagnostic.level !== 'info') {
     const text = `[${diagnostic.pluginName}] ${diagnostic.message}`;
     if (!notifications.value.some((item) => item.message === text)) {
       pushNotification(text);
