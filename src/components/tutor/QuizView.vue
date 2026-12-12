@@ -938,8 +938,6 @@ const unfinishedCount = computed(() =>
 .code-preview {
   margin: 0;
   padding: 14px 16px;
-  background-color: #1e1e2e;
-  color: #cdd6f4;
   font-family: var(--font-mono);
   font-size: 0.8125rem;
   line-height: 1.55;
