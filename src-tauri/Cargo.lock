@@ -2868,7 +2868,7 @@ dependencies = [
 
 [[package]]
 name = "python-you"
-version = "0.8.15"
+version = "0.9.15"
 dependencies = [
  "chrono",
  "hex",

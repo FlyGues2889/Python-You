@@ -1,13 +1,13 @@
 {
   "name": "python-you",
   "private": true,
-  "version": "0.8.15",
+  "version": "0.9.15",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "dev:site": "vite --config vite.config.site.ts",
-    "build:site": "vite build --config vite.config.site.ts && node scripts/sync-site.mjs",
+    "build:site": "vite build --config vite.config.site.ts && node scripts/sync-site.mjs && node scripts/check-site-build.mjs",
     "preview:site": "node scripts/preview-site.mjs",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
