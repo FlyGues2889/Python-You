@@ -62,55 +62,23 @@ jobs:
           Copy-Item -Path $exePath -Destination $destName
           "EXE_PATH=$destName" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      # 正文由 build.mjs 生成：与同步工作流共用同一份逻辑，避免两条路径产生不同结果
       - name: Generate release notes
-        id: notes
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-
-          # First line must be "sha256: <hash>": the updater reads it from the release body first line.
-          $root = $env:GITHUB_WORKSPACE
-          $tag = $env:GITHUB_REF_NAME
-          $hash = (Get-FileHash -Path (Join-Path $root $env:EXE_PATH) -Algorithm SHA256).Hash.ToLower()
-          $intro = Get-Content (Join-Path $root '.github/release-notes/intro.md') -Raw -Encoding utf8
-          $changelog = (Get-Content (Join-Path $root 'CHANGELOG.md') -Raw -Encoding utf8) -replace "`r`n", "`n"
-
-          # Take the section that starts with "## <tag>" up to the next "## " or end of file.
-          $pattern = '(?ms)^##\s+' + [regex]::Escape($tag) + '(?=\s|$).*?(?=^##\s|\z)'
-          $m = [regex]::Match($changelog, $pattern)
-          if (-not $m.Success) { throw "CHANGELOG.md has no section for $tag" }
-          $section = $m.Value.Trim()
-
-          $content = $intro.Replace('{{SECTION}}', $section)
-          $content = "sha256: $hash`n`n" + $content
-
-          # Pass the body through step output: body_path proved unreliable when a release already exists.
-          $delimiter = 'RELEASE_BODY_EOF'
-          $lines = @("body<<$delimiter", $content, $delimiter)
-          $lines | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          [System.IO.File]::WriteAllText((Join-Path $root 'release-notes.md'), $content, (New-Object System.Text.UTF8Encoding($false)))
-
-          @(
-            '### Release notes debug',
-            '',
-            "- section chars: $($section.Length)",
-            "- body chars: $($content.Length)",
-            "- section head: $($section.Substring(0, [Math]::Min(60, $section.Length)))"
-          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-
-          Write-Host 'release notes prepared'
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME" EXE_PATH="$EXE_PATH" node .github/release-notes/build.mjs
 
       - name: Delete existing release for this tag
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          status=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ github.ref_name }}")
-          echo "delete release status: $status"
-          echo "- delete status: $status" >> "$GITHUB_STEP_SUMMARY"
+          echo "delete release status: $code"
 
       - name: Upload green version
         uses: softprops/action-gh-release@v2
@@ -121,18 +89,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # action 的 body/body_path 在 Windows runner 上未生效，改用 gh 直接写入
       - name: Set release body
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          node -e "const fs=require('fs');fs.writeFileSync('release.json',JSON.stringify({body:fs.readFileSync('release-notes.md','utf8')}))"
-          status=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            -H "Content-Type: application/json" \
-            --data @release.json \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ github.ref_name }}")
-          echo "patch body status: $status"
-          test "$status" = "200"
+        run: gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md

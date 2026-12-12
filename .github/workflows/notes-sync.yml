@@ -1,16 +1,13 @@
 name: Sync release notes
 
+# 事后修正：改完 CHANGELOG.md 后手动运行，把对应 tag 的 Release 正文重新同步一次。
+# 不订阅 push，避免新版本段落提交后误同步到上一个 tag。
 on:
   workflow_dispatch:
     inputs:
       tag:
         description: 'Tag to sync (empty = latest)'
         required: false
-  push:
-    paths:
-      - 'CHANGELOG.md'
-      - '.github/release-notes/**'
-      - '.github/workflows/notes-sync.yml'
 
 permissions:
   contents: write
