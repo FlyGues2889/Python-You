@@ -6,8 +6,7 @@
 - 系统要求：Windows 10 / 11（64 位）。若启动提示缺少 WebView2，安装微软官方 WebView2 Runtime 后重试。
 - 当前版本未做代码签名，首次运行可能出现「Windows 已保护你的电脑」，选择「更多信息 → 仍要运行」即可。
 
-{{RANGE_HEADING}}
-{{CHANGES}}
+{{SECTION}}
 
 ### 数据与隐私
 

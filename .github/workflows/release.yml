@@ -1,11 +1,8 @@
-﻿name: Release Tauri App
+name: Release Tauri App
 on:
   push:
     tags:
       - 'v*'
-
-permissions:
-  contents: write
 
 jobs:
   release:
@@ -49,6 +46,7 @@ jobs:
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
+
       - name: Build Tauri app
         run: pnpm tauri build --target x86_64-pc-windows-msvc
 
@@ -61,79 +59,30 @@ jobs:
           Copy-Item -Path $exePath -Destination $destName
           "EXE_PATH=$destName" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Collect commit log
-        shell: bash
-        run: |
-          set -euo pipefail
-          prev="$(git describe --tags --abbrev=0 --exclude "${GITHUB_REF_NAME}" "${GITHUB_REF_NAME}" 2>/dev/null || true)"
-          if [ -n "$prev" ]; then
-            git log "$prev..HEAD" --no-merges --pretty=format:'%s' > commits.txt
-          else
-            git log -60 --no-merges --pretty=format:'%s' > commits.txt
-          fi
-          printf '%s' "$prev" > prev-tag.txt
-
       - name: Generate release notes
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
 
-          # The first line must be "sha256: <hash>": the updater extracts it from the release body first line.
+          # First line must be "sha256: <hash>": the updater reads it from the release body first line.
           $root = $env:GITHUB_WORKSPACE
+          $tag = $env:GITHUB_REF_NAME
           $hash = (Get-FileHash -Path (Join-Path $root $env:EXE_PATH) -Algorithm SHA256).Hash.ToLower()
-          $labels = Get-Content (Join-Path $root '.github/release-notes/labels.json') -Raw -Encoding utf8 | ConvertFrom-Json
           $intro = Get-Content (Join-Path $root '.github/release-notes/intro.md') -Raw -Encoding utf8
-          $prev = (Get-Content (Join-Path $root 'prev-tag.txt') -Raw -Encoding utf8).Trim()
-          $subjects = Get-Content (Join-Path $root 'commits.txt') -Encoding utf8
+          $changelog = (Get-Content (Join-Path $root 'CHANGELOG.md') -Raw -Encoding utf8) -replace "`r`n", "`n"
 
-          $order = @('feat', 'fix', 'perf', 'refactor')
-          $collected = @{}
-          foreach ($k in $order) { $collected[$k] = New-Object System.Collections.ArrayList }
+          # Take the section that starts with "## <tag>" up to the next "## " or end of file.
+          $pattern = '(?ms)^##\s+' + [regex]::Escape($tag) + '(?=\s|$).*?(?=^##\s|\z)'
+          $m = [regex]::Match($changelog, $pattern)
+          if (-not $m.Success) { throw "CHANGELOG.md has no section for $tag" }
+          $section = $m.Value.Trim()
 
-          foreach ($line in $subjects) {
-            $s = $line.Trim()
-            if (-not $s) { continue }
-            if ($s -match '^(feat|fix|perf|refactor|docs|i18n|chore)\s*:\s*(.+)$') {
-              $type = $Matches[1]
-              $text = $Matches[2].Trim()
-              if ($type -eq 'chore') { continue }
-              if ($collected.ContainsKey($type)) { [void]$collected[$type].Add($text) }
-            }
-          }
-
-          $limit = 12
-          $changes = New-Object System.Collections.ArrayList
-          $emitted = 0
-          foreach ($k in $order) {
-            $items = $collected[$k]
-            if ($items.Count -eq 0) { continue }
-            [void]$changes.Add('')
-            [void]$changes.Add("**$($labels.groups.$k)**")
-            $shown = 0
-            foreach ($item in $items) {
-              if ($shown -ge $limit) { break }
-              [void]$changes.Add("- $item")
-              $shown++
-              $emitted++
-            }
-            if ($items.Count -gt $shown) {
-              [void]$changes.Add($labels.more -replace '\{count\}', ($items.Count - $shown))
-            }
-          }
-          if ($emitted -eq 0) { [void]$changes.Add($labels.fallback) }
-
-          $rangeHeading = if ($prev) { $labels.rangeWithPrev -replace '\{prev\}', $prev } else { $labels.rangeFirst }
-          $content = $intro.Replace('{{RANGE_HEADING}}', $rangeHeading).Replace('{{CHANGES}}', ($changes -join "`n"))
+          $content = $intro.Replace('{{SECTION}}', $section)
           $content = "sha256: $hash`n`n" + $content
 
-          $outPath = Join-Path $env:GITHUB_WORKSPACE 'release-notes.md'
+          $outPath = Join-Path $root 'release-notes.md'
           [System.IO.File]::WriteAllText($outPath, $content, (New-Object System.Text.UTF8Encoding($false)))
-
-          # Version entry without the fixed intro, reused by CHANGELOG
-          $date = (Get-Date).ToString('yyyy-MM-dd')
-          $entry = "## $($env:GITHUB_REF_NAME) - $date`n`n" + (($changes -join "`n").Trim())
-          [System.IO.File]::WriteAllText((Join-Path $env:GITHUB_WORKSPACE 'changelog-entry.md'), $entry + "`n", (New-Object System.Text.UTF8Encoding($false)))
-          Write-Host "release notes written"
+          Write-Host 'release notes written'
 
       - name: Upload green version
         uses: softprops/action-gh-release@v2
@@ -144,30 +93,3 @@ jobs:
           body_path: ${{ github.workspace }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Append to CHANGELOG
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $root = $env:GITHUB_WORKSPACE
-          $entry = (Get-Content (Join-Path $root 'changelog-entry.md') -Raw -Encoding utf8).TrimEnd()
-          $path = Join-Path $root 'CHANGELOG.md'
-          $doc = (Get-Content $path -Raw -Encoding utf8) -replace "`r`n", "`n"
-
-          $m = [regex]::Match($doc, '(?m)^## ')
-          if ($m.Success) {
-            $updated = $doc.Substring(0, $m.Index) + $entry + "`n`n" + $doc.Substring($m.Index)
-          } else {
-            $updated = $doc.TrimEnd() + "`n`n" + $entry + "`n"
-          }
-          $updated = ($updated -replace "`r`n", "`n")
-          [System.IO.File]::WriteAllText($path, $updated, (New-Object System.Text.UTF8Encoding($false)))
-
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add CHANGELOG.md
-          git diff --cached --quiet
-          if ($LASTEXITCODE -eq 0) { Write-Host 'CHANGELOG unchanged, skip commit'; exit 0 }
-          git commit -m "docs: update CHANGELOG for $($env:GITHUB_REF_NAME) [skip ci]"
-          git push origin 'HEAD:main'
