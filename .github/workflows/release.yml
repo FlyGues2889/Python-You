@@ -48,11 +48,81 @@ jobs:
           Copy-Item -Path $exePath -Destination $destName
           "EXE_PATH=$destName" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      - name: Collect commit log
+        shell: bash
+        run: |
+          set -euo pipefail
+          prev="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          if [ -n "$prev" ]; then
+            git log "$prev..HEAD" --no-merges --pretty=format:'%s' > commits.txt
+          else
+            git log -60 --no-merges --pretty=format:'%s' > commits.txt
+          fi
+          printf '%s' "$prev" > prev-tag.txt
+
+      - name: Generate release notes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # The first line must be "sha256: <hash>": the updater extracts it from the release body first line.
+          $root = $env:GITHUB_WORKSPACE
+          $hash = (Get-FileHash -Path (Join-Path $root $env:EXE_PATH) -Algorithm SHA256).Hash.ToLower()
+          $labels = Get-Content (Join-Path $root '.github/release-notes/labels.json') -Raw -Encoding utf8 | ConvertFrom-Json
+          $intro = Get-Content (Join-Path $root '.github/release-notes/intro.md') -Raw -Encoding utf8
+          $prev = (Get-Content (Join-Path $root 'prev-tag.txt') -Raw -Encoding utf8).Trim()
+          $subjects = Get-Content (Join-Path $root 'commits.txt') -Encoding utf8
+
+          $order = @('feat', 'fix', 'perf', 'refactor')
+          $collected = @{}
+          foreach ($k in $order) { $collected[$k] = New-Object System.Collections.ArrayList }
+
+          foreach ($line in $subjects) {
+            $s = $line.Trim()
+            if (-not $s) { continue }
+            if ($s -match '^(feat|fix|perf|refactor|docs|i18n|chore)\s*:\s*(.+)$') {
+              $type = $Matches[1]
+              $text = $Matches[2].Trim()
+              if ($type -eq 'chore') { continue }
+              if ($collected.ContainsKey($type)) { [void]$collected[$type].Add($text) }
+            }
+          }
+
+          $limit = 12
+          $changes = New-Object System.Collections.ArrayList
+          $emitted = 0
+          foreach ($k in $order) {
+            $items = $collected[$k]
+            if ($items.Count -eq 0) { continue }
+            [void]$changes.Add('')
+            [void]$changes.Add("**$($labels.groups.$k)**")
+            $shown = 0
+            foreach ($item in $items) {
+              if ($shown -ge $limit) { break }
+              [void]$changes.Add("- $item")
+              $shown++
+              $emitted++
+            }
+            if ($items.Count -gt $shown) {
+              [void]$changes.Add($labels.more -replace '\{count\}', ($items.Count - $shown))
+            }
+          }
+          if ($emitted -eq 0) { [void]$changes.Add($labels.fallback) }
+
+          $rangeHeading = if ($prev) { $labels.rangeWithPrev -replace '\{prev\}', $prev } else { $labels.rangeFirst }
+          $content = $intro.Replace('{{RANGE_HEADING}}', $rangeHeading).Replace('{{CHANGES}}', ($changes -join "`n"))
+          $content = "sha256: $hash`n`n" + $content
+
+          $outPath = Join-Path $env:GITHUB_WORKSPACE 'release-notes.md'
+          [System.IO.File]::WriteAllText($outPath, $content, (New-Object System.Text.UTF8Encoding($false)))
+          Write-Host "release notes written"
+
       - name: Upload green version
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           files: ${{ env.EXE_PATH }}
-          name: "Release ${{ github.ref_name }}"
+          name: "Python You ${{ github.ref_name }}"
+          body_path: ${{ github.workspace }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

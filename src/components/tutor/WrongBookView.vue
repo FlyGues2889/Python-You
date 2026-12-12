@@ -569,18 +569,6 @@ onBeforeUnmount(() => {
 .filter-select {
   min-width: 140px;
   flex: 0 1 auto;
-  /* m3e-select 自身只画文字，容器由外层补：不加这层就看不出是可点的选择框 */
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--secondary) 18%, transparent);
-  border-radius: 8px;
-  background-color: var(--surface-color);
-  cursor: pointer;
-  --m3e-select-container-shape: 8px;
-  --m3e-form-field-font-size: 0.8125rem;
-}
-
-.filter-select:hover {
-  border-color: color-mix(in srgb, var(--secondary) 32%, transparent);
 }
 
 .wrongbook-empty {
