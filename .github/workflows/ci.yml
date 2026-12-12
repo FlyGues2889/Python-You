@@ -42,8 +42,11 @@ jobs:
           node tests/run.mjs 2>&1 | tee test.log
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            # 失败用例名与构建错误直接抛成 annotation，便于在 run 页一眼定位
+            # 失败用例名、具体断言与期望/实际值都抛成 annotation，便于在 run 页直接定位
             grep -E '^(FAIL|构建失败)' test.log | head -8 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            grep -A4 '^not ok' test.log | head -20 | while IFS= read -r line; do
               echo "::error::${line}"
             done
           fi
