@@ -38,6 +38,11 @@ const openPanel = ref<'tasks' | 'notifications' | null>(null);
 
 const runningTasks = computed(() => backendTasks.value.filter((task) => task.status === 'running'));
 const activeTask = computed(() => runningTasks.value[0] ?? null);
+// 有确定进度时底栏改用环形进度指示器，进度未知才回到转动加载器
+const activeTaskProgress = computed(() => {
+  const progress = activeTask.value?.progress;
+  return typeof progress === 'number' ? progress : null;
+});
 const leftPluginItems = computed(() => (props.pluginItems || []).filter((item) => item.alignment === 'left'));
 const rightPluginItems = computed(() => (props.pluginItems || []).filter((item) => item.alignment !== 'left'));
 
@@ -134,7 +139,9 @@ onBeforeUnmount(() => {
       <button class="status-item status-task" :class="{ 'is-active': openPanel === 'tasks' }"
         :title="runningTasks.length > 0 ? taskStatusText : t('backendTasksTitle')"
         :aria-expanded="openPanel === 'tasks'" @click="togglePanel('tasks')">
-        <m3e-loading-indicator v-if="runningTasks.length > 0" class="status-spinner"></m3e-loading-indicator>
+        <m3e-circular-progress-indicator v-if="activeTaskProgress !== null" class="status-ring"
+          :value="activeTaskProgress"></m3e-circular-progress-indicator>
+        <m3e-loading-indicator v-else-if="runningTasks.length > 0" class="status-spinner"></m3e-loading-indicator>
         <span v-else class="material-symbols-rounded status-icon">sync</span>
         <span class="status-text">{{ taskStatusText }}</span>
       </button>
@@ -183,8 +190,9 @@ onBeforeUnmount(() => {
         @click="togglePanel('notifications')">
         <span class="status-icon-wrap">
           <span class="material-symbols-rounded status-icon">notifications</span>
-          <span v-if="unreadNotifications > 0" class="status-badge">{{ unreadNotifications > 99 ? '99+' :
-            unreadNotifications }}</span>
+          <m3e-badge v-if="unreadNotifications > 0" class="status-badge">
+            {{ unreadNotifications > 99 ? '99+' : unreadNotifications }}
+          </m3e-badge>
         </span>
       </button>
     </div>
@@ -263,7 +271,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .status-bar {
   position: relative;
-  z-index: 8;
+  /* 状态栏自身承载两个非模态浮层：面板的层级受父级层叠上下文封顶，
+     所以整条栏取浮层层级，面板才能压住任何普通平面上的浮层 */
+  z-index: var(--layer-overlay);
   flex-shrink: 0;
   height: var(--statusbar-height);
   display: flex;
@@ -361,6 +371,14 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
+/* 确定进度：16px 环，与转动加载器同占位，避免按钮宽度跳动 */
+.status-ring {
+  --m3e-circular-flat-progress-indicator-diameter: 16px;
+  --m3e-circular-progress-indicator-thickness: 2px;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
 .status-text {
   min-width: 0;
   overflow: hidden;
@@ -386,21 +404,16 @@ onBeforeUnmount(() => {
 }
 
 .status-badge {
+  /* 未读数用小号 badge 形态，位置仍贴图标右上角 */
   position: absolute;
   top: -4px;
   right: -6px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  border-radius: 8px;
-  background-color: var(--tertiary);
-  color: var(--md-sys-color-on-error);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-  letter-spacing: 0.1px;
+  --m3e-badge-container-color: var(--tertiary);
+  --m3e-badge-color: var(--on-tertiary);
+  --m3e-badge-medium-size: 16px;
+  --m3e-badge-medium-font-size: 11px;
+  --m3e-badge-medium-font-weight: 600;
+  pointer-events: none;
 }
 
 /* ---- 浮层 ---- */
@@ -646,7 +659,7 @@ onBeforeUnmount(() => {
   position: fixed;
   right: 12px;
   bottom: calc(var(--statusbar-height) + 12px);
-  z-index: 20000;
+  z-index: var(--layer-toast);
   display: flex;
   align-items: center;
   gap: 8px;

@@ -520,7 +520,7 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
           :search-target="searchTarget"
           :return-to-quiz-topic-id="pendingQuizReturn"
           :mobile="mobile"
-          back-mode="previous"
+          back-mode="home"
           @select-topic="handleSelectTopic"
           @load-code-to-editor="handleLoadCode"
           @toggle-completed="toggleCompleted(activeTopicId)"
@@ -674,6 +674,14 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
   display: none;
 }
 
+/* 网页端窄窗口（<1200，桌面端窗口最小 1200 不会命中）：目录入口由左侧教程树和
+   顶栏菜单承担，正文里再挂一个「目录」FAB 是重复入口 */
+@media (max-width: 1199.98px) {
+  .tutorial-main-view :deep(.tutorial-toc-fab) {
+    display: none;
+  }
+}
+
 .tutorial-main-view.is-mobile :deep(.tutorial-run-btn),
 .tutorial-main-view.is-mobile :deep(.code-question-actions) {
   display: none;
@@ -686,9 +694,14 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
   background-color: rgba(0, 0, 0, 0.42);
 }
 
-.tutorial-main-view.is-mobile :deep(.tutorial-content-view) {
+/* 手机端阅读区贴边全宽：圆角要连同 shadow 内的 shape 一起归零，
+   否则 m3e-content-pane 仍是 1rem 圆角，抽屉遮罩的直角矩形会把这四个角切掉 */
+.tutorial-main-view.is-mobile :deep(.tutorial-content-view),
+.tutorial-main-view.is-mobile :deep(.learn-home),
+.tutorial-main-view.is-mobile :deep(.quiz-directory) {
   margin: 0;
   border-radius: 0;
+  --m3e-content-pane-container-shape: 0;
   --m3e-content-pane-container-padding: 16px;
 }
 
@@ -700,6 +713,7 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
   .tutorial-main-view :deep(.quiz-directory) {
     margin: 0;
     border-radius: 0;
+    --m3e-content-pane-container-shape: 0;
     --m3e-content-pane-container-padding: 16px;
   }
 }

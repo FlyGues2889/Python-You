@@ -544,7 +544,7 @@ const handleUninstall = async (pkgName: string) => {
       <m3e-tab-panel id="pkg-recent">
         <div v-if="visitedPkgTabs.has('recent')" v-show="activePkgTab === 'recent'" class="pkg-tab-body">
           <div class="pkg-tab-summary">
-            <span class="count-tag">{{ tf('pkgCountText', { count: recentPackages.length }) }}</span>
+            <m3e-badge class="count-tag">{{ tf('pkgCountText', { count: recentPackages.length }) }}</m3e-badge>
           </div>
           <div v-if="packagesLoading" class="pkg-loading">
             <m3e-loading-indicator></m3e-loading-indicator>
@@ -574,7 +574,7 @@ const handleUninstall = async (pkgName: string) => {
       <m3e-tab-panel id="pkg-recommended">
         <div v-if="visitedPkgTabs.has('recommended')" v-show="activePkgTab === 'recommended'" class="pkg-tab-body">
           <div class="pkg-tab-summary">
-            <span class="count-tag">{{ tf('pkgCountText', { count: availablePackages.length }) }}</span>
+            <m3e-badge class="count-tag">{{ tf('pkgCountText', { count: availablePackages.length }) }}</m3e-badge>
             <span v-if="filterQuery.trim() && catalogLoaded && Object.keys(lockPackages).length > 0" class="pkg-catalog-hint">
               {{ tf('pkgSearchHint', { count: String(Object.keys(lockPackages).length) }) }}
             </span>
@@ -623,7 +623,7 @@ const handleUninstall = async (pkgName: string) => {
                 }}</span>
               {{ showBuiltin ? t('pkgHideBuiltin') : t('pkgShowBuiltin') }}
             </m3e-button>
-            <span class="count-tag">{{ tf('pkgCountText', { count: installedPackages.length }) }}</span>
+            <m3e-badge class="count-tag">{{ tf('pkgCountText', { count: installedPackages.length }) }}</m3e-badge>
           </div>
           <div v-if="packagesLoading" class="pkg-loading">
             <m3e-loading-indicator></m3e-loading-indicator>
@@ -753,10 +753,14 @@ const handleUninstall = async (pkgName: string) => {
   color: var(--text-tertiary);
 }
 
+/* 分区计数统一走 m3e-badge，保持与其它分类计数同一形态 */
 .count-tag {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--text-tertiary);
+  --m3e-badge-container-color: var(--surface-variant);
+  --m3e-badge-color: var(--text-secondary);
+  --m3e-badge-medium-size: 18px;
+  --m3e-badge-medium-font-size: 0.75rem;
+  --m3e-badge-medium-font-weight: 500;
+  vertical-align: middle;
 }
 
 .item-actions {

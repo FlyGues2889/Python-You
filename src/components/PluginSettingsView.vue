@@ -42,9 +42,9 @@ const themeEntries = computed(() => getPluginThemes());
 const settingsEntries = computed(() => getPluginSettings());
 
 const filters = computed(() => [
-  { id: 'all' as const, label: `${t('pluginFilterAll')} ${pluginList.value.length}` },
-  { id: 'active' as const, label: `${t('pluginFilterActive')} ${enabledCount.value}` },
-  { id: 'inactive' as const, label: `${t('pluginFilterInactive')} ${pluginList.value.length - enabledCount.value}` },
+  { id: 'all' as const, label: t('pluginFilterAll'), count: pluginList.value.length },
+  { id: 'active' as const, label: t('pluginFilterActive'), count: enabledCount.value },
+  { id: 'inactive' as const, label: t('pluginFilterInactive'), count: pluginList.value.length - enabledCount.value },
 ]);
 
 const filteredPlugins = computed(() => {
@@ -197,7 +197,8 @@ const regrant = (plugin: InstalledPlugin) => {
     <m3e-tabs class="plugin-tabs density-3" variant="primary">
       <m3e-tab v-for="filter in filters" :key="filter.id" :selected="activeFilter === filter.id"
         @click="activeFilter = filter.id">
-        {{ filter.label }}
+        <span>{{ filter.label }}</span>
+        <m3e-badge class="plugin-tab-badge">{{ filter.count }}</m3e-badge>
       </m3e-tab>
     </m3e-tabs>
 
@@ -358,6 +359,15 @@ const regrant = (plugin: InstalledPlugin) => {
 
 .plugin-tabs {
   margin-bottom: 2px;
+}
+
+.plugin-tab-badge {
+  --m3e-badge-container-color: var(--secondary-container);
+  --m3e-badge-color: var(--on-secondary-container);
+  --m3e-badge-medium-size: 18px;
+  --m3e-badge-medium-font-size: 0.6875rem;
+  --m3e-badge-medium-font-weight: 600;
+  vertical-align: middle;
 }
 
 .plugin-search {

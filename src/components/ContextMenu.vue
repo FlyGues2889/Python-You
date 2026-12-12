@@ -303,7 +303,7 @@ const handlePluginAction = (id: string) => {
   position: fixed;
   width: 0;
   height: 0;
-  z-index: 999999;
+  z-index: var(--layer-menu);
 }
 
 

@@ -203,13 +203,13 @@ onUnmounted(() => {
           :aria-selected="activeTab === 'output'" @click="activeTab = 'output'">
           <span class="material-symbols-rounded tab-icon">terminal</span>
           <span>{{ t('outputTerminalTitle') }}</span>
-          <span v-if="lineCount > 0" class="logs-count">{{ lineCount }}</span>
+          <m3e-badge v-if="lineCount > 0" class="logs-count">{{ lineCount }}</m3e-badge>
         </button>
         <button type="button" class="terminal-tab" :class="{ 'is-active': activeTab === 'problems' }" role="tab"
           :aria-selected="activeTab === 'problems'" @click="activeTab = 'problems'">
           <span class="material-symbols-rounded tab-icon">error</span>
           <span>{{ t('diagnosticsProblems') }}</span>
-          <span v-if="diagnosticsCounts.total > 0" class="logs-count">{{ diagnosticsCounts.total }}</span>
+          <m3e-badge v-if="diagnosticsCounts.total > 0" class="logs-count">{{ diagnosticsCounts.total }}</m3e-badge>
         </button>
       </div>
 
@@ -275,7 +275,7 @@ onUnmounted(() => {
           <span slot="leading" class="material-symbols-rounded">description</span>
           <div class="problem-group-title">
             <span class="problem-group-name" :title="file.path || file.name">{{ file.name }}</span>
-            <span class="problem-group-count">{{ file.items.length }}</span>
+            <m3e-badge class="problem-group-count">{{ file.items.length }}</m3e-badge>
           </div>
           <div slot="items" class="problem-items">
             <m3e-list-action v-for="(item, index) in file.items" :key="`${file.tabId}-${item.line}-${item.col}-${index}`"
@@ -346,12 +346,16 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 
+/* 计数统一走 m3e-badge：只覆盖颜色与字号，形状/内边距由组件负责 */
 .logs-count {
-  padding: 0 6px;
-  border-radius: 9999px;
-  background-color: var(--tertiary-container);
-  color: var(--tertiary);
-  font-size: 0.75rem;
+  --m3e-badge-container-color: var(--tertiary-container);
+  --m3e-badge-color: var(--on-tertiary-container);
+  --m3e-badge-medium-size: 18px;
+  --m3e-badge-medium-font-size: 0.6875rem;
+  --m3e-badge-medium-font-weight: 500;
+  flex: 0 0 auto;
+  /* 行内对齐文字中线，否则会贴着基线抬高一截 */
+  vertical-align: middle;
 }
 
 .terminal-actions {
@@ -741,19 +745,13 @@ onUnmounted(() => {
 }
 
 .problem-group-count {
+  --m3e-badge-container-color: var(--surface-variant);
+  --m3e-badge-color: var(--text-secondary);
+  --m3e-badge-medium-size: 18px;
+  --m3e-badge-medium-font-size: 0.6875rem;
+  --m3e-badge-medium-font-weight: 500;
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: fit-content;
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9999px;
-  font-size: 0.6875rem;
-  line-height: 16px;
-  text-align: center;
-  color: var(--text-secondary);
-  background-color: var(--surface-variant);
+  vertical-align: middle;
 }
 
 .problem-row {

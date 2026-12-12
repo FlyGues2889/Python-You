@@ -106,10 +106,10 @@ onBeforeUnmount(() => saveScroll(lastSeriesId));
       </m3e-breadcrumb>
 
       <div class="quiz-dir-header">
-        <!-- 回上一步：与文章正文标题栏、测验题头同一位置同一款式 -->
-        <m3e-icon-button class="dir-back-btn" variant="outlined" :title="t('backToPrevious')"
-          @click="emit('back')">
-          <span class="material-symbols-rounded">arrow_back</span>
+        <!-- 回学习首页：与文章正文标题栏、测验题头同一位置同一款式 -->
+        <m3e-icon-button class="dir-back-btn" variant="outlined" :title="t('backToLearnHome')"
+          @click="emit('back-to-home')">
+          <span class="material-symbols-rounded">home</span>
         </m3e-icon-button>
         <div>
           <div class="dir-title">{{ t('quizDirectoryTitle') }}</div>

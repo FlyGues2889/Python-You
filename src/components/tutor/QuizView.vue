@@ -437,10 +437,10 @@ watch(reviewProgress, (progress) => {
       </m3e-breadcrumb>
 
       <div class="quiz-header">
-        <!-- 题头返回按钮：回上一步（通常是所属文章），面包屑的「学习」仍可回首页 -->
-        <m3e-icon-button v-if="!isReviewMode" class="quiz-back-btn" variant="tonal" :title="t('backToPrevious')"
-          @click="emit('back')">
-          <span class="material-symbols-rounded">arrow_back</span>
+        <!-- 题头返回按钮：直接回学习首页；面包屑的「学习」同样可回首页 -->
+        <m3e-icon-button v-if="!isReviewMode" class="quiz-back-btn" variant="tonal" :title="t('backToLearnHome')"
+          @click="emit('back-to-home')">
+          <span class="material-symbols-rounded">home</span>
         </m3e-icon-button>
         <div class="quiz-title-group">
           <div>

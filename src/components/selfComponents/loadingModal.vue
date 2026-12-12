@@ -29,7 +29,7 @@ defineProps<Props>();
   display: flex;
   justify-content: center;
   align-items: center;
-  z-index: 30000;
+  z-index: var(--layer-dialog);
 }
 
 .m3-loading-content {
