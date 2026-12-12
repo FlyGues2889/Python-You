@@ -36,7 +36,16 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
+          toolchain: 1.96.0
+
+      - name: Verify toolchain
+        shell: bash
+        run: |
+          node -v
+          pnpm -v
+          rustc -V
+          cargo -V
+          pnpm exec tauri --version
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
