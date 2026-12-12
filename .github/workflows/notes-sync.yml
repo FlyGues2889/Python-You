@@ -1,0 +1,41 @@
+name: Sync release notes
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to sync (empty = latest)'
+        required: false
+  push:
+    paths:
+      - 'CHANGELOG.md'
+      - '.github/release-notes/**'
+      - '.github/workflows/notes-sync.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync release body
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-}"
+          if [ -z "$TAG" ]; then TAG="$(git describe --tags --abbrev=0)"; fi
+          echo "syncing $TAG"
+
+          gh release download "$TAG" --pattern '*.exe' --output app.exe --clobber
+          SHA="$(sha256sum app.exe | cut -d' ' -f1)"
+
+          TAG="$TAG" SHA256="$SHA" node .github/release-notes/build.mjs
+          gh release edit "$TAG" --notes-file release-notes.md
+          echo "release body updated"
