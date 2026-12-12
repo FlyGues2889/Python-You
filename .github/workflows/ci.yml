@@ -1,0 +1,43 @@
+name: CI
+
+# 前端侧回归关卡（B-19）：类型 + 测试套件 + 架构不变量。
+# 只覆盖仓库内可直接运行的部分；Rust 编译与 cargo test 留给发版构建（release.yml），
+# 这里不装 Rust 工具链、不构建产物、不上传 artifact。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # pnpm 必须先就位：setup-node 的 cache: pnpm 要调用 pnpm store path 解析缓存目录
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.8.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck (.ts / .vue)
+        run: pnpm typecheck
+
+      - name: Test suite
+        run: node tests/run.mjs
+
+      - name: Architecture invariants
+        run: node tests/invariants.mjs

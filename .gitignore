@@ -46,6 +46,9 @@ promo/
 !scripts/*.mjs
 !.github/release-notes/*.mjs
 
+# 例外：仓库内测试套件随提交入库（B-19）
+!tests/**/*.mjs
+
 # 站点构建的临时目录
 .site-build/
 
