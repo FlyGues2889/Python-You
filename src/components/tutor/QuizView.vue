@@ -39,6 +39,8 @@ const props = defineProps<{
   /** 当前系列的阶段（由 TutorialView 传入；题目与「下一节」都限定在本系列内） */
   stages?: TutorialStage[];
   seriesTitle?: string;
+  /** 复习模式：只渲染这些题（按传入顺序），并隐藏跨主题导航；不传时行为与原先完全一致 */
+  questionIds?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -48,6 +50,8 @@ const emit = defineEmits<{
   (e: 'load-code-to-editor', payload: { code: string; topicId: string; topicTitle: string; isQuiz: boolean; questionId: string; expectedOutput: string; question: string; hint?: string }): void;
   (e: 'results-changed'): void;
   (e: 'next-topic', topicId: string): void;
+  /** 仅复习模式：这一轮的题全部判过之后发出一次 */
+  (e: 'review-finished', payload: { total: number; passed: number }): void;
 }>();
 
 const seriesTopics = computed<TutorialTopic[]>(() => {
@@ -65,14 +69,29 @@ const topic = computed<TutorialTopic | undefined>(() =>
 
 const quiz = computed(() => getTopicQuiz(props.topicId));
 
-// 在测验页内作答的题目（单选 / 多选 / 填空 / 排序）与代码题分开渲染
-const inlineQuestions = computed(() =>
-  (quiz.value?.questions.filter(q => q.type !== 'code') || []) as QuizInlineQuestion[]
+// 复习模式：questionIds 非空时只保留这些题，并按传入顺序排列
+const reviewIds = computed<string[] | null>(() =>
+  (props.questionIds && props.questionIds.length > 0 ? [...props.questionIds] : null)
 );
+const isReviewMode = computed(() => reviewIds.value !== null);
 
-const codeQuestions = computed(() =>
+const pickQuestions = <T extends { id: string }>(list: T[]): T[] => {
+  const ids = reviewIds.value;
+  if (!ids) return list;
+  const rank = new Map(ids.map((id, index) => [id, index]));
+  return list
+    .filter(item => rank.has(item.id))
+    .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+};
+
+// 在测验页内作答的题目（单选 / 多选 / 填空 / 排序）与代码题分开渲染
+const inlineQuestions = computed(() => pickQuestions(
+  (quiz.value?.questions.filter(q => q.type !== 'code') || []) as QuizInlineQuestion[]
+));
+
+const codeQuestions = computed(() => pickQuestions(
   (quiz.value?.questions.filter(q => q.type === 'code') || []) as QuizCodeQuestion[]
-);
+));
 
 const answers = ref<Record<string, QuizAnswerValue>>({});
 const submitted = ref(false);
@@ -82,6 +101,21 @@ const syncSubmitted = () => {
   submitted.value = inlineQuestions.value.some(q => getQuizQuestionResult(props.topicId, q.id));
 };
 
+// 复习模式的入口快照：进题时的判定状态，用来区分「进来前就判过」和「这一轮真的判过」
+const reviewBaseline = new Map<string, 'pass' | 'fail' | null>();
+const reviewEmitted = ref(false);
+const reviewTouched = ref(false);
+
+const snapshotReviewBaseline = () => {
+  reviewBaseline.clear();
+  reviewEmitted.value = false;
+  reviewTouched.value = false;
+  if (!reviewIds.value) return;
+  for (const q of [...inlineQuestions.value, ...codeQuestions.value]) {
+    reviewBaseline.set(q.id, getQuizQuestionResult(props.topicId, q.id) ?? null);
+  }
+};
+
 watch(
   () => props.topicId,
   () => {
@@ -89,9 +123,13 @@ watch(
     refreshTick.value++;
     syncSubmitted();
     syncQuizCompletion(props.topicId);
+    snapshotReviewBaseline();
   },
   { immediate: true }
 );
+
+// 子集是在挂载之后才传进来的（App 先切 tab 再调 openQuizExternally），子集变化要重新取快照
+watch(() => props.questionIds, () => snapshotReviewBaseline());
 
 // 每道测验的滚动位置：换题前存旧题，换题后恢复新题（没有记录就回到顶部）。
 // 同一个 QuizView 实例承接不同题目，不处理会停在上一题的滚动位置。
@@ -312,6 +350,7 @@ const submitAnswers = () => {
   syncSubmitted();
   syncQuizCompletion(props.topicId);
   refreshTick.value++;
+  if (isReviewMode.value) reviewTouched.value = true;
   emit('results-changed');
   // 提交反馈：全部答对 → 通过提示；否则给出得分
   showQuizSnack(correct === total ? t('quizSubmitPassed') : tf('quizSubmitScore', { correct, total }));
@@ -360,13 +399,38 @@ const isQuestionPass = (q: QuizQuestion) => questionResult(q) === 'pass';
 const unfinishedCount = computed(() =>
   inlineQuestions.value.filter(q => questionResult(q) !== 'pass').length
 );
+
+// 复习模式收尾：这一轮的题全部判过、且确实产生过新判定，才发一次 review-finished
+const reviewProgress = computed(() => {
+  void refreshTick.value;
+  if (!reviewIds.value) return null;
+  const all = [...inlineQuestions.value, ...codeQuestions.value];
+  let judged = 0;
+  let passed = 0;
+  let changed = 0;
+  for (const q of all) {
+    const result = getQuizQuestionResult(props.topicId, q.id) ?? null;
+    if (result) judged++;
+    if (result === 'pass') passed++;
+    if (result !== (reviewBaseline.get(q.id) ?? null)) changed++;
+  }
+  return { total: all.length, judged, passed, changed };
+});
+
+watch(reviewProgress, (progress) => {
+  if (!progress || reviewEmitted.value || progress.total === 0) return;
+  if (!reviewTouched.value && progress.changed === 0) return;
+  if (progress.judged < progress.total) return;
+  reviewEmitted.value = true;
+  emit('review-finished', { total: progress.total, passed: progress.passed });
+}, { immediate: true });
 </script>
 
 <template>
   <m3e-content-pane ref="viewRef" class="quiz-view">
     <div class="quiz-wrapper">
       <!-- 面包屑：保留学习首页、当前系列与当前题目；中间的「测验」层级由题头承担 -->
-      <m3e-breadcrumb class="quiz-breadcrumb density-3">
+      <m3e-breadcrumb v-if="!isReviewMode" class="quiz-breadcrumb density-3">
         <m3e-breadcrumb-item @click="emit('back-to-home')">{{ t('navTutorial') }}</m3e-breadcrumb-item>
         <m3e-breadcrumb-item @click="emit('back-to-tutorial')">{{ seriesTitle }}</m3e-breadcrumb-item>
         <m3e-breadcrumb-item>{{ topic?.title || topicId }}</m3e-breadcrumb-item>
@@ -374,13 +438,13 @@ const unfinishedCount = computed(() =>
 
       <div class="quiz-header">
         <!-- 题头返回按钮：回上一步（通常是所属文章），面包屑的「学习」仍可回首页 -->
-        <m3e-icon-button class="quiz-back-btn" variant="tonal" :title="t('backToPrevious')"
+        <m3e-icon-button v-if="!isReviewMode" class="quiz-back-btn" variant="tonal" :title="t('backToPrevious')"
           @click="emit('back')">
           <span class="material-symbols-rounded">arrow_back</span>
         </m3e-icon-button>
         <div class="quiz-title-group">
           <div>
-            <div class="quiz-title">{{ t('quizAfterClass') }}</div>
+            <div class="quiz-title">{{ isReviewMode ? t('reviewSessionLabel') : t('quizAfterClass') }}</div>
             <div class="quiz-topic-title">
               <TutorialFormattedText :text="topic?.title || topicId" />
             </div>
@@ -537,12 +601,12 @@ const unfinishedCount = computed(() =>
             <span slot="icon" class="material-symbols-rounded">task_alt</span>
             {{ submitted ? (unfinishedCount === 0 ? t('choiceSubmitted') : t('quizResubmit')) : t('submitQuizText') }}
           </m3e-button>
-          <m3e-button variant="tonal" size="medium" @click="resetQuiz">
+          <m3e-button v-if="!isReviewMode" variant="tonal" size="medium" @click="resetQuiz">
             <span slot="icon" class="material-symbols-rounded">restart_alt</span>
             {{ t('retakeQuiz') }}
           </m3e-button>
           <!-- 测验全部通过后才出现：跳到课程目录的下一节 -->
-          <m3e-button v-if="allPassed && nextTopic" variant="filled" size="medium"
+          <m3e-button v-if="!isReviewMode && allPassed && nextTopic" variant="filled" size="medium"
             @click="emit('next-topic', nextTopic.id)">
             <span slot="icon" class="material-symbols-rounded">arrow_forward</span>
             {{ t('nextSectionBtn') }}

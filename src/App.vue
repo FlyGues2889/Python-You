@@ -1267,10 +1267,26 @@ const startTutorial = () => {
 };
 
 // 错题本「重新作答」：切回学习页，再把该题的测验直接打开
-const openWrongBookQuizTopic = (topicId: string) => {
-  if (!topicId) return;
+// 错题本「重新作答」/「开始今日复习」：切回学习页，再把该题的测验（可带复习子集）直接打开
+const openWrongBookQuizTopic = (payload: { topicId: string; questionIds?: string[] }) => {
+  if (!payload?.topicId) return;
   activeNavTab.value = 'tutorial';
-  nextTick(() => tutorialViewRef.value?.openQuizExternally(topicId));
+  // 切 tab 会重建 TutorialView，ref 可能要等一两拍才就位：短暂重试而不是只 nextTick 一次
+  const tryOpen = (left: number) => {
+    const view = tutorialViewRef.value;
+    if (view) {
+      view.openQuizExternally(payload.topicId, payload.questionIds);
+      return;
+    }
+    if (left > 0) window.setTimeout(() => tryOpen(left - 1), 30);
+  };
+  nextTick(() => tryOpen(20));
+};
+
+// 复习会话结束：回到错题本，并提示本轮成绩
+const handleReviewFinished = (payload: { total: number; passed: number }) => {
+  activeNavTab.value = 'wrongbook';
+  showToast(tf('reviewRoundDone', { total: payload.total, passed: payload.passed }));
 };
 
 // 使用帮助弹窗
@@ -2481,6 +2497,7 @@ onBeforeUnmount(() => {
             @update-active-topic="setTutorialTopicId" @load-code-to-editor="handleLoadTutorialCodeToEditor"
             @open-editor-pane="openEditorTutorialPane"
             @open-wrongbook="activeNavTab = 'wrongbook'"
+            @review-finished="handleReviewFinished"
             @contextmenu-tutorial="e => openContextMenu(e, 'tutorial')" />
 
           <!-- Wrong Book View -->

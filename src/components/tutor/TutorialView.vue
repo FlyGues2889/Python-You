@@ -30,6 +30,8 @@ const emit = defineEmits<{
   (e: 'toggle-theme'): void;
   /** 学习首页错题本概览的「查看全部」：由 App 切到独立的错题本分页 */
   (e: 'open-wrongbook'): void;
+  /** 复习会话结束：App 负责回错题本并提示本轮成绩 */
+  (e: 'review-finished', payload: { total: number; passed: number }): void;
 }>();
 
 const { t } = useI18n();
@@ -224,9 +226,10 @@ watch(() => props.activeTopicIdProp, (newVal) => {
 });
 
 // 供外部（编辑器返回）一次性调用：直接打开对应教程的测验界面
-const openQuizExternally = (topicId: string) => {
+// 供外部（编辑器返回 / 错题本复习会话）一次性调用：直接打开对应教程的测验界面
+const openQuizExternally = (topicId: string, questionIds?: string[]) => {
   if (props.mobile) return;
-  openQuiz(topicId);
+  openQuiz(topicId, questionIds);
 };
 
 defineExpose({ openQuizExternally });
@@ -310,6 +313,8 @@ const currentTopic = computed<TutorialTopic>(() => {
 // ---- Quiz view state ----
 const viewMode = ref<ViewMode>(props.mobile ? 'article' : session.mode);
 const quizTopicId = ref(!props.mobile && session.mode !== 'article' ? session.topicId : '');
+// 复习会话的题目子集；null = 整卷测验
+const externalQuestionIds = ref<string[] | null>(null);
 const quizRefreshTick = ref(0);
 
 // 离开文章去测验时清掉定位目标：回到文章应恢复阅读位置，而不是再跳一次搜索命中项
@@ -413,7 +418,8 @@ const handleSelectTopic = (topicId: string) => {
   emit('update-active-topic', topicId);
 };
 
-const openQuiz = (topicId: string) => {
+// questionIds 只在复习会话里传：不传即普通整卷测验，行为与原先一致
+const openQuiz = (topicId: string, questionIds?: string[]) => {
   if (props.mobile) return;
   pushHistory();
   // 测验和所属文章保持同一位置：从测验返回时才知道该回哪一篇
@@ -424,6 +430,7 @@ const openQuiz = (topicId: string) => {
     emit('update-active-topic', topicId);
   }
   pendingQuizReturn.value = '';
+  externalQuestionIds.value = questionIds && questionIds.length > 0 ? [...questionIds] : null;
   viewMode.value = 'quiz';
   refreshQuizStats();
 };
@@ -543,12 +550,14 @@ const handleLoadCode = (payload: { code: string; topicId: string; topicTitle: st
           :topic-id="quizTopicId"
           :stages="seriesStages"
           :series-title="seriesTitle"
+          :question-ids="externalQuestionIds || undefined"
           @back="goBack"
           @back-to-tutorial="backToArticle"
           @back-to-home="backToHome"
           @load-code-to-editor="handleLoadCode"
           @results-changed="refreshQuizStats"
           @next-topic="handleSelectTopic"
+          @review-finished="payload => emit('review-finished', payload)"
         />
       </template>
 

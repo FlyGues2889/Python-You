@@ -18,8 +18,8 @@ import type { QuizWrongRecord, TopicQuiz } from '../../types/quiz';
 import { useI18n } from '../../utils/i18n';
 
 const emit = defineEmits<{
-  /** 去该题所属主题的测验页重新作答 */
-  (e: 'open-quiz-topic', topicId: string): void;
+  /** 去该题所属主题的测验页重新作答；带 questionIds 时进入该主题的复习会话 */
+  (e: 'open-quiz-topic', payload: { topicId: string; questionIds?: string[] }): void;
   /** 空态引导：回学习首页开始学习 */
   (e: 'open-tutorial'): void;
 }>();
@@ -264,10 +264,32 @@ const seriesOptions = computed(() => {
     .map(series => ({ id: series.id, title: series.title }));
 });
 
-const firstDue = computed(() => rows.value.find(row => row.due) || null);
+// 复习会话队列：先按系列分组，再把同主题的到期题收成一组，逐主题进入
+const reviewQueue = computed(() => {
+  const queue: { topicId: string; topicTitle: string; seriesTitle: string; questionIds: string[] }[] = [];
+  for (const group of seriesGroups.value) {
+    const byTopic = new Map<string, { topicId: string; topicTitle: string; seriesTitle: string; questionIds: string[] }>();
+    for (const row of group.rows) {
+      if (!row.due) continue;
+      const entry = byTopic.get(row.record.topicId) || {
+        topicId: row.record.topicId,
+        topicTitle: row.topicTitle,
+        seriesTitle: row.seriesTitle,
+        questionIds: [],
+      };
+      entry.questionIds.push(row.record.questionId);
+      byTopic.set(row.record.topicId, entry);
+    }
+    queue.push(...byTopic.values());
+  }
+  return queue;
+});
+
+const nextReview = computed(() => reviewQueue.value[0] || null);
 
 const startReview = () => {
-  if (firstDue.value) emit('open-quiz-topic', firstDue.value.record.topicId);
+  const target = nextReview.value;
+  if (target) emit('open-quiz-topic', { topicId: target.topicId, questionIds: [...target.questionIds] });
 };
 
 const intervalDays = (row: WrongRow) => REVIEW_INTERVALS[row.scheduleStep];
@@ -341,7 +363,7 @@ onBeforeUnmount(() => {
     <div class="wrongbook-wrapper">
       <header class="wrongbook-head">
         <h2 class="head-title">{{ t('navWrongBook') }}</h2>
-        <m3e-button variant="filled" size="small" :disabled="!firstDue" @click="startReview">
+        <m3e-button variant="filled" size="small" :disabled="!nextReview" @click="startReview">
           <span slot="icon" class="material-symbols-rounded">play_arrow</span>
           {{ t('wrongBookStartReview') }}
         </m3e-button>
@@ -451,7 +473,7 @@ onBeforeUnmount(() => {
 
               <div slot="trailing" class="item-actions">
                 <m3e-button variant="tonal" size="small" :title="t('wrongBookReanswer')"
-                  @click="emit('open-quiz-topic', row.record.topicId)">
+                  @click="emit('open-quiz-topic', { topicId: row.record.topicId })">
                   <span slot="icon" class="material-symbols-rounded">refresh</span>
                   <span class="action-text">{{ t('wrongBookReanswer') }}</span>
                 </m3e-button>
