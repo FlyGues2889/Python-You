@@ -3,6 +3,10 @@ on:
   push:
     tags:
       - 'v*'
+
+permissions:
+  contents: write
+
 jobs:
   release:
     strategy:
@@ -52,7 +56,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          prev="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          prev="$(git describe --tags --abbrev=0 --exclude "${GITHUB_REF_NAME}" "${GITHUB_REF_NAME}" 2>/dev/null || true)"
           if [ -n "$prev" ]; then
             git log "$prev..HEAD" --no-merges --pretty=format:'%s' > commits.txt
           else
@@ -115,6 +119,11 @@ jobs:
 
           $outPath = Join-Path $env:GITHUB_WORKSPACE 'release-notes.md'
           [System.IO.File]::WriteAllText($outPath, $content, (New-Object System.Text.UTF8Encoding($false)))
+
+          # Version entry without the fixed intro, reused by CHANGELOG
+          $date = (Get-Date).ToString('yyyy-MM-dd')
+          $entry = "## $($env:GITHUB_REF_NAME) - $date`n`n" + (($changes -join "`n").Trim())
+          [System.IO.File]::WriteAllText((Join-Path $env:GITHUB_WORKSPACE 'changelog-entry.md'), $entry + "`n", (New-Object System.Text.UTF8Encoding($false)))
           Write-Host "release notes written"
 
       - name: Upload green version
@@ -126,3 +135,30 @@ jobs:
           body_path: ${{ github.workspace }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Append to CHANGELOG
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:GITHUB_WORKSPACE
+          $entry = (Get-Content (Join-Path $root 'changelog-entry.md') -Raw -Encoding utf8).TrimEnd()
+          $path = Join-Path $root 'CHANGELOG.md'
+          $doc = (Get-Content $path -Raw -Encoding utf8) -replace "`r`n", "`n"
+
+          $m = [regex]::Match($doc, '(?m)^## ')
+          if ($m.Success) {
+            $updated = $doc.Substring(0, $m.Index) + $entry + "`n`n" + $doc.Substring($m.Index)
+          } else {
+            $updated = $doc.TrimEnd() + "`n`n" + $entry + "`n"
+          }
+          $updated = ($updated -replace "`r`n", "`n")
+          [System.IO.File]::WriteAllText($path, $updated, (New-Object System.Text.UTF8Encoding($false)))
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add CHANGELOG.md
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { Write-Host 'CHANGELOG unchanged, skip commit'; exit 0 }
+          git commit -m "docs: update CHANGELOG for $($env:GITHUB_REF_NAME) [skip ci]"
+          git push origin 'HEAD:main'
