@@ -47,14 +47,9 @@ export default defineConfig(async () => ({
           rename: { stripBase: true },
         },
         {
-          // npm 包自带 matplotlib 全家桶的 wheel：复制进产物后，这组常用库离线可用。
-          // 其余内置包由 Worker 在启动时探测 CDN 镜像；探测失败则回退本地目录。
-          src: "node_modules/pyodide/*.whl",
-          dest: "pyodide",
-          rename: { stripBase: true },
-        },
-        {
-          // 随应用携带的兜底 wheel：CDN 不可达时 micropip 与网络兼容层仍能加载
+          // 随应用携带的 wheel（含 matplotlib 全家桶与兜底包）：复制进产物后离线可用。
+          // 不再从 node_modules/pyodide 取：pyodide 的 npm 包不带这些 whl，
+          // 干净安装下该 glob 匹配为空会让构建直接失败（CI 上必现，本地因旧版本残留而侥幸通过）。
           src: "src/assets/pyodide/*.whl",
           dest: "pyodide",
           rename: { stripBase: true },
