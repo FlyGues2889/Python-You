@@ -68,14 +68,6 @@ const openWeb = () => {
         <span>{{ t('platform') }}</span>
       </p>
 
-      <section class="info-card signing">
-        <div class="info-head">
-          <span class="material-symbols-rounded">verified_user</span>
-          <h2>{{ t('signingTitle') }}</h2>
-        </div>
-        <p>{{ t('signingText') }}</p>
-      </section>
-
       <section class="info-card">
         <div class="info-head">
           <span class="material-symbols-rounded">alt_route</span>
@@ -211,12 +203,6 @@ const openWeb = () => {
   background-color: var(--surface-container);
 }
 
-.signing {
-  margin-top: 36px;
-  background-color: var(--primary-container);
-  color: var(--on-primary-container);
-}
-
 .info-head {
   display: flex;
   align-items: center;
@@ -234,11 +220,6 @@ const openWeb = () => {
   font-size: 1.125rem;
 }
 
-.signing .info-head .material-symbols-rounded {
-  background-color: color-mix(in srgb, var(--on-primary-container) 14%, transparent);
-  color: var(--on-primary-container);
-}
-
 .info-head h2 {
   margin: 0;
   font-size: 0.9375rem;
@@ -249,10 +230,6 @@ const openWeb = () => {
   margin: 10px 0 0;
   font-size: 0.875rem;
   line-height: 1.7;
-}
-
-.signing p {
-  opacity: 0.92;
 }
 
 .info-list {
@@ -320,10 +297,6 @@ const openWeb = () => {
   .info-card {
     border-radius: 20px;
     padding: 18px;
-  }
-
-  .signing {
-    margin-top: 28px;
   }
 }
 </style>

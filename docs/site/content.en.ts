@@ -113,11 +113,6 @@ export const PAGES: DocPage[] = [
     </tbody>
   </table>
 </section>
-
-<section>
-  <h2>Code signing</h2>
-  <p>The desktop installer is code-signed for free by SignPath.io, with a certificate issued by the SignPath Foundation.</p>
-</section>
 `,
   },
   {
