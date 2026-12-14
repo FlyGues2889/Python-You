@@ -3007,9 +3007,14 @@ m3e-nav-rail {
   flex: none;
 }
 
-/* 网页端标题栏右侧要留出全屏按钮（.windows-controls 为 fixed 定位）的空间 */
+/* 网页端标题栏右侧要留出全屏按钮（.windows-controls 为 fixed 定位）的空间；
+   网页端只有一个图标按钮，不按桌面窗口按钮那样贴死右边，留 8px 与工具栏的 12px 缩进呼应 */
 .app-container[data-env="web"] .windows-title-bar {
-  padding-right: 2.5rem;
+  padding-right: 3rem;
+}
+
+.app-container[data-env="web"] .windows-controls {
+  right: 8px;
 }
 
 /* ---- 编辑器操作工具栏：位于三面栏 Split Pane 上方，横贯整个工作区宽度 ---- */
