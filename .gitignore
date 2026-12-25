@@ -61,3 +61,16 @@ problem.md
 
 # 项目临时存放的插件
 plugins/
+
+# CoLoop 运行态文件（只留本地，不入库）
+.project-os/tasks.json
+.project-os/memory.json
+.project-os/knowledge.json
+.project-os/knowledge.md
+.project-os/task-meta.json
+.project-os/gates.json
+.project-os/unattended.json
+.project-os/map-snapshots.json
+.project-os/skills/
+.project-os/exports/
+.project-os/audit/
