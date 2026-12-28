@@ -6,6 +6,7 @@ import { resolveCodeTheme } from '../utils/theme';
 import { nativePython } from '../utils/nativePython';
 import { nativeApi } from '../utils/native';
 import { nativeUpdater, type UpdateInfo } from '../utils/nativeUpdater';
+import { AUTO_UPDATE_SOURCE, resolveUpdateSourceMode, selectDownloadUrls, sourceAllowed } from '../utils/updateSources';
 import { appUpdate } from '../utils/appUpdate';
 import { addBackendTask, updateBackendTask, finishBackendTask } from '../utils/backendTasks';
 import PageHeader from './PageHeader.vue';
@@ -291,11 +292,36 @@ if (isDesktop) {
   nativeApi.appVersion().then(v => { aboutVersion.value = v; }).catch(() => { /* 取不到就用兜底版本号 */ });
 }
 
-// 从下载地址反推仓库地址，供更新弹窗展示；未检查到更新时用默认仓库兜底
-const updateRepoUrl = computed(() => {
-  const match = (updateInfo.value?.downloadUrl || '').match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)/);
-  return match ? `https://github.com/${match[1]}/${match[2]}` : 'https://github.com/FlyGues2889/Python-You';
+// 仓库地址由后端给出（清单的 repoUrl 或回落时拼出的地址），不再从下载链接正则反推
+const updateRepoUrl = computed(() => updateInfo.value?.repoUrl || 'https://github.com/FlyGues2889/Python-You');
+
+// 下载源：配置里保存的 id 不在当前清单或该版本缺校验值时按 auto 处理
+const updateHasSha = computed(() => !!updateInfo.value?.expectedSha256);
+const updateSourceMode = computed(() =>
+  resolveUpdateSourceMode(updateInfo.value?.sources, props.config.updateSource, updateHasSha.value)
+);
+// 缺校验值时只列出 GitHub 源（其它源后端也会拒绝）
+const updateSourceOptions = computed(() =>
+  (updateInfo.value?.sources || []).filter((source) => sourceAllowed(source, updateHasSha.value))
+);
+const sourceOptionLabel = (source: { label: string; latencyMs: number | null }) => {
+  if (!updateInfo.value?.hasUpdate) return source.label;
+  const latency = source.latencyMs === null ? t('updateSourceUnavailable') : `${source.latencyMs} ms`;
+  return `${source.label} · ${latency}`;
+};
+const updateSourceSubtitle = computed(() => {
+  if (updateInfo.value && !updateHasSha.value) return t('updateSourceNoHash');
+  const mode = updateSourceMode.value;
+  if (mode !== AUTO_UPDATE_SOURCE) {
+    const chosen = updateInfo.value?.sources?.find((source) => source.id === mode);
+    if (chosen) return t('updateSourceFixed').replace('{source}', sourceOptionLabel(chosen));
+  }
+  return t('updateSourceSubtitle');
 });
+const onUpdateSourceChange = (e: Event) => {
+  const value = String((e.target as any).value || AUTO_UPDATE_SOURCE);
+  props.config.updateSource = value === AUTO_UPDATE_SOURCE ? AUTO_UPDATE_SOURCE : value;
+};
 
 const openUpdateRepo = async () => {
   try {
@@ -377,6 +403,12 @@ const handleCheckUpdate = async () => {
 const startUpdate = async () => {
   const info = updateInfo.value;
   if (!info) return;
+  const urls = selectDownloadUrls(info.sources, props.config.updateSource, !!info.expectedSha256);
+  if (urls.length === 0) {
+    updateStage.value = 'error';
+    updateError.value = t('updateSourceNone');
+    return;
+  }
   const token = ++downloadToken;
   cancelling = false;
   updateStage.value = 'downloading';
@@ -387,12 +419,17 @@ const startUpdate = async () => {
     stopProgressListener = await nativeUpdater.onProgress(p => {
       if (token !== downloadToken) return; // 上一轮下载的残留事件
       const percent = Math.min(100, Math.max(0, Math.round(p)));
-      // 只接受单调递增：服务端长度与实际字节数不符时不来回跳
+      // 0 表示后端切换到下一个源，允许重置；其余只接受单调递增，长度不符时不来回跳
+      if (percent === 0) {
+        updatePercent.value = 0;
+        updateBackendTask(UPDATE_TASK_ID, { progress: 0 });
+        return;
+      }
       if (updatePercent.value !== null && percent < updatePercent.value) return;
       updatePercent.value = percent;
       updateBackendTask(UPDATE_TASK_ID, { progress: percent });
     });
-    await nativeUpdater.download(info.downloadUrl, info.expectedSha256);
+    await nativeUpdater.download(urls, info.expectedSha256);
     if (token !== downloadToken) return;
     stopProgress();
     finishBackendTask(UPDATE_TASK_ID, 'done');
@@ -789,6 +826,24 @@ const clearLocalData = () => {
                       }}</span>
                       {{ canInstallUpdate ? t('updateNow') : t('checkUpdate') }}
                     </m3e-button>
+                  </div>
+                </m3e-list-item>
+
+                <!-- 更新源：默认自动选延迟最低的源，也可固定某个源 -->
+                <m3e-list-item>
+                  <span slot="leading" class="material-symbols-rounded">cloud_download</span>
+                  {{ t('updateSourceLabel') }}
+                  <span slot="supporting-text">{{ updateSourceSubtitle }}</span>
+                  <div slot="trailing" class="settings-trailing">
+                    <m3e-select class="theme-select update-source-select" @change="onUpdateSourceChange">
+                      <m3e-option :value="AUTO_UPDATE_SOURCE" :selected="updateSourceMode === AUTO_UPDATE_SOURCE">
+                        {{ t('updateSourceAuto') }}
+                      </m3e-option>
+                      <m3e-option v-for="source in updateSourceOptions" :key="source.id" :value="source.id"
+                        :selected="updateSourceMode === source.id">
+                        {{ sourceOptionLabel(source) }}
+                      </m3e-option>
+                    </m3e-select>
                   </div>
                 </m3e-list-item>
 
@@ -1196,6 +1251,11 @@ const clearLocalData = () => {
   padding: 0.8rem 1rem 0.8rem 1.4rem;
   border: 1.6px solid var(--border-color-muted);
   border-radius: var(--m3e-select-container-shape, 8px);
+}
+
+/* 更新源选择：宽度容纳「名称 · 延迟」 */
+.update-source-select {
+  width: 14rem;
 }
 
 /* 解释器选择：更宽的宽度容纳路径，右侧按钮与选择框留 4dp 间隔 */

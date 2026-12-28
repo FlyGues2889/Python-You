@@ -88,6 +88,8 @@ export interface AppConfig {
   demoMode?: boolean;
   /** 关闭启动时的自动更新检查（默认开启，见 utils/appUpdate.ts） */
   disableUpdateCheck?: boolean;
+  /** 更新下载源：'auto'（按延迟选择）或清单里的源 id；缺失按 auto 处理 */
+  updateSource?: string;
   /** 分离编辑器窗口时是否在主窗口布局中保留占位（默认否） */
   detachedKeepLayout?: boolean;
   interpreter?: string; // 'auto' | 'pyodide' | 本机解释器 id（python_detect versions[].id）

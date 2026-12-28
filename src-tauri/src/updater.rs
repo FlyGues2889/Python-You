@@ -6,13 +6,14 @@
 //! 是 0.3.5 / 0.3.51 / 0.3.52 / 0.3.6 / 0.3.62 / 0.3.7 / 0.3.71 / 0.3.72 / 0.3.73 / 0.3.74 这种「系列号 + 修订号」写法，数值与字符串
 //! 都排不出正确顺序，按号比迟早会判错方向。
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
 
-use crate::download::{stream_download, USER_AGENT};
+use crate::download::{stream_download, CANCELLED, USER_AGENT};
 
 /// 取消标志：设置页点「取消下载」时置位，下载循环每个分块检查一次
 static CANCEL_DOWNLOAD: AtomicBool = AtomicBool::new(false);
@@ -20,13 +21,27 @@ static CANCEL_DOWNLOAD: AtomicBool = AtomicBool::new(false);
 /// 构建期固化（见 build.rs）
 const REPO: &str = env!("PYTHON_YOU_REPO");
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// 站点托管的版本清单：自更新优先读它，失败再回落 GitHub API
+const MANIFEST_URL: &str = env!("PYTHON_YOU_MANIFEST_URL");
 /// Release 资产命名约定：Python-You-green-<版本>-windows-x64.exe
 const ASSET_SUFFIX: &str = "-windows-x64.exe";
 const ASSET_PATTERN: &str = r"Python-You-green-(.+)-windows-x64\.exe";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// 单源测速的超时：连得上但迟迟不回的直接记为不可用
+const PROBE_TIMEOUT: Duration = Duration::from_secs(6);
 /// 下载中的临时文件与替换脚本都放系统临时目录
 const NEW_EXE_NAME: &str = "python-you-new.exe";
 const SCRIPT_NAME: &str = "python-you-update.bat";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadSource {
+    pub id: String,
+    pub label: String,
+    pub url: String,
+    /// 探测到的响应延迟（毫秒）；None 表示不可用
+    pub latency_ms: Option<u32>,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +52,37 @@ pub struct UpdateInfo {
     pub notes: String,
     pub download_url: String,
     pub expected_sha256: Option<String>,
+    pub repo_url: String,
+    /// 下载候选源：有新版时按延迟升序（不可用在后），下载按此顺序回退
+    pub sources: Vec<DownloadSource>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    schema: u32,
+    version: String,
+    tag: String,
+    published_at: String,
+    #[serde(default)]
+    repo_url: String,
+    notes: String,
+    asset: ManifestAsset,
+    sources: Vec<ManifestSource>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ManifestAsset {
+    name: String,
+    size: u64,
+    sha256: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ManifestSource {
+    id: String,
+    label: String,
+    url: String,
 }
 
 /// 本程序的构建时间（秒级 epoch，构建期由 build.rs 写入）
@@ -64,13 +110,171 @@ fn temp_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(name)
 }
 
-#[tauri::command]
-pub async fn check_update() -> Result<UpdateInfo, String> {
-    let client = reqwest::Client::builder()
-        .timeout(REQUEST_TIMEOUT)
-        .build()
-        .map_err(|e| format!("初始化网络客户端失败：{e}"))?;
+fn is_valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
 
+/// 是否 GitHub 官方主机（忽略大小写）；镜像前缀地址的主机不是它
+fn is_github_host(url: &str) -> bool {
+    url.strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next())
+        .is_some_and(|host| host.eq_ignore_ascii_case("github.com") || host.eq_ignore_ascii_case("www.github.com"))
+}
+
+/// 下载源是否允许：非 GitHub 官方地址必须带校验值，否则镜像可投递任意文件
+fn source_download_allowed(url: &str, has_sha: bool) -> bool {
+    has_sha || is_github_host(url)
+}
+
+/// 解析并校验站点清单；任何字段不合约定都返回 Err，由调用方回落到 GitHub API
+fn parse_manifest(text: &str) -> Result<Manifest, String> {
+    let mut manifest: Manifest = serde_json::from_str(text).map_err(|e| format!("清单不是合法 JSON：{e}"))?;
+    if manifest.schema != 1 {
+        return Err(format!("清单 schema 不受支持：{}", manifest.schema));
+    }
+    manifest.version = manifest.version.trim().to_string();
+    if manifest.version.is_empty() {
+        return Err("清单缺少 version".to_string());
+    }
+    if manifest.tag != format!("v{}", manifest.version) {
+        return Err(format!("清单 tag 与 version 不一致：{} / {}", manifest.tag, manifest.version));
+    }
+    if published_epoch(&manifest.published_at).is_none() {
+        return Err(format!("清单 publishedAt 无法解析：{}", manifest.published_at));
+    }
+    let re = regex::Regex::new(ASSET_PATTERN).map_err(|e| format!("资产名正则无效：{e}"))?;
+    let name_version = re
+        .captures(&manifest.asset.name)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string());
+    if name_version.as_deref() != Some(manifest.version.as_str()) || !manifest.asset.name.ends_with(ASSET_SUFFIX) {
+        return Err(format!("清单资产名不合约定：{}", manifest.asset.name));
+    }
+    if manifest.asset.size == 0 {
+        return Err("清单资产大小非法".to_string());
+    }
+    if !is_valid_sha256(&manifest.asset.sha256) {
+        return Err("清单缺少合法的 sha256".to_string());
+    }
+    manifest.asset.sha256 = manifest.asset.sha256.to_ascii_lowercase();
+    if manifest.sources.is_empty() {
+        return Err("清单没有下载源".to_string());
+    }
+    let mut seen = HashSet::new();
+    for source in &manifest.sources {
+        if source.id.trim().is_empty() || source.url.trim().is_empty() {
+            return Err("清单存在缺少 id 或 url 的下载源".to_string());
+        }
+        if !source.url.starts_with("https://") {
+            return Err(format!("清单下载源必须是 https：{}", source.id));
+        }
+        if !seen.insert(source.id.as_str()) {
+            return Err(format!("清单下载源 id 重复：{}", source.id));
+        }
+    }
+    let first = &manifest.sources[0];
+    if first.id != "github" || !first.url.starts_with("https://github.com/") {
+        return Err("清单首个下载源必须是 GitHub 官方地址".to_string());
+    }
+    if manifest.repo_url.trim().is_empty() {
+        manifest.repo_url = format!("https://github.com/{REPO}");
+    } else if !manifest.repo_url.starts_with("https://") {
+        return Err("清单 repoUrl 必须是 https".to_string());
+    }
+    Ok(manifest)
+}
+
+/// 稳定排序：有延迟的按升序在前，不可用的保持原顺序排在后面
+fn sort_sources_by_latency(sources: &mut [DownloadSource]) {
+    sources.sort_by_key(|s| match s.latency_ms {
+        Some(ms) => (0u8, ms),
+        None => (1u8, u32::MAX),
+    });
+}
+
+/// 探测单个源的响应延迟：只等响应头，拿到即断开，不读响应体
+async fn probe_latency(client: &reqwest::Client, url: &str) -> Option<u32> {
+    let started = Instant::now();
+    let resp = client
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .header("Range", "bytes=0-0")
+        .send()
+        .await
+        .ok()?;
+    let ok = resp.status().is_success();
+    drop(resp);
+    if !ok {
+        return None;
+    }
+    Some(started.elapsed().as_millis().min(u32::MAX as u128) as u32)
+}
+
+/// 并发探测所有下载源，按延迟重排
+async fn probe_sources(sources: &mut [DownloadSource]) {
+    let client = match reqwest::Client::builder().timeout(PROBE_TIMEOUT).build() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("[updater] 初始化测速客户端失败，跳过测速：{e}");
+            return;
+        }
+    };
+    let mut handles = Vec::with_capacity(sources.len());
+    for source in sources.iter() {
+        let client = client.clone();
+        let url = source.url.clone();
+        handles.push(tauri::async_runtime::spawn(async move { probe_latency(&client, &url).await }));
+    }
+    for (index, handle) in handles.into_iter().enumerate() {
+        sources[index].latency_ms = handle.await.ok().flatten();
+    }
+    sort_sources_by_latency(sources);
+}
+
+/// 从站点清单构造更新信息；失败返回 Err，由调用方回落 GitHub API
+async fn check_update_from_manifest(client: &reqwest::Client) -> Result<UpdateInfo, String> {
+    let resp = client
+        .get(MANIFEST_URL)
+        .header("User-Agent", USER_AGENT)
+        .send()
+        .await
+        .map_err(|e| format!("请求清单失败：{e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("清单返回 HTTP {}", resp.status().as_u16()));
+    }
+    let text = resp.text().await.map_err(|e| format!("读取清单失败：{e}"))?;
+    let manifest = parse_manifest(&text)?;
+    let published = published_epoch(&manifest.published_at)
+        .ok_or_else(|| format!("清单发布时间无法解析：{}", manifest.published_at))?;
+    let build_time = build_time_epoch().ok_or_else(|| "本地构建时间缺失，无法比较新旧".to_string())?;
+    let mut sources: Vec<DownloadSource> = manifest
+        .sources
+        .into_iter()
+        .map(|s| DownloadSource { id: s.id, label: s.label, url: s.url, latency_ms: None })
+        .collect();
+    let has_update = manifest.version != CURRENT_VERSION && published > build_time;
+    // 没有新版就不会下载：跳过测速，避免每次启动都多发请求
+    if has_update {
+        probe_sources(&mut sources).await;
+    }
+    let download_url = sources
+        .first()
+        .map(|s| s.url.clone())
+        .ok_or_else(|| "清单没有可用的下载源".to_string())?;
+    Ok(UpdateInfo {
+        has_update,
+        current_version: CURRENT_VERSION.to_string(),
+        latest_version: manifest.version,
+        notes: manifest.notes,
+        download_url,
+        expected_sha256: Some(manifest.asset.sha256),
+        repo_url: manifest.repo_url,
+        sources,
+    })
+}
+
+/// 回落路径：直接查 GitHub Releases API（与清单化之前的行为一致）
+async fn check_update_from_api(client: &reqwest::Client) -> Result<UpdateInfo, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let resp = client
         .get(&url)
@@ -135,30 +339,78 @@ pub async fn check_update() -> Result<UpdateInfo, String> {
     Ok(UpdateInfo {
         has_update: latest_version.trim() != CURRENT_VERSION && published > build_time,
         current_version: CURRENT_VERSION.to_string(),
-        latest_version,
+        latest_version: latest_version.clone(),
         notes,
-        download_url,
+        download_url: download_url.clone(),
         expected_sha256,
+        repo_url: format!("https://github.com/{REPO}"),
+        sources: vec![DownloadSource {
+            id: "github".to_string(),
+            label: "GitHub Releases".to_string(),
+            url: download_url,
+            latency_ms: None,
+        }],
     })
 }
 
 #[tauri::command]
+pub async fn check_update() -> Result<UpdateInfo, String> {
+    let client = reqwest::Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .map_err(|e| format!("初始化网络客户端失败：{e}"))?;
+
+    match check_update_from_manifest(&client).await {
+        Ok(info) => Ok(info),
+        Err(err) => {
+            eprintln!("[updater] 读取站点清单失败，回落到 GitHub API：{err}");
+            check_update_from_api(&client).await
+        }
+    }
+}
+
+/// 按候选列表逐个下载：全部失败才报错；用户取消立即返回。
+/// 非 GitHub 官方地址没有校验值时拒绝，防止镜像投递任意文件。
+#[tauri::command]
 pub async fn download_update(
     app: AppHandle,
-    url: String,
+    urls: Vec<String>,
     expected_sha256: Option<String>,
 ) -> Result<String, String> {
+    if urls.is_empty() {
+        return Err("没有可用的下载源".to_string());
+    }
+    let sha = expected_sha256
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase());
+    if let Some(value) = &sha {
+        if !is_valid_sha256(value) {
+            return Err(format!("校验值格式无效：{value}"));
+        }
+    }
     let target = temp_path(NEW_EXE_NAME);
-    stream_download(
-        &app,
-        &url,
-        &target,
-        "download-progress",
-        Some(&CANCEL_DOWNLOAD),
-        expected_sha256.as_deref(),
-    )
-    .await?;
-    Ok(target.to_string_lossy().to_string())
+    CANCEL_DOWNLOAD.store(false, Ordering::SeqCst);
+    let mut errors: Vec<String> = Vec::new();
+    let total = urls.len();
+    for (index, url) in urls.iter().enumerate() {
+        if !source_download_allowed(url, sha.is_some()) {
+            errors.push(format!("第 {} 个下载源不是 GitHub 官方地址且缺少校验值，已拒绝", index + 1));
+            continue;
+        }
+        // 每次（重新）开始都发 0%，前端据此重置进度条
+        let _ = app.emit("download-progress", 0u8);
+        match stream_download(&app, url, &target, "download-progress", Some(&CANCEL_DOWNLOAD), sha.as_deref()).await {
+            Ok(()) => return Ok(target.to_string_lossy().to_string()),
+            Err(err) if err == CANCELLED => return Err(err),
+            Err(err) => {
+                let _ = std::fs::remove_file(&target);
+                errors.push(format!("第 {} 个源失败：{err}", index + 1));
+            }
+        }
+    }
+    Err(format!("所有下载源均失败（共 {total} 个）：{}", errors.join("；")))
 }
 
 /// 取消正在进行的下载（下载循环每个分块检查一次标志）
@@ -255,5 +507,83 @@ mod tests {
         assert!(extract_sha256("SHA256: ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789").is_some());
         // 没有哈希时返回 None（调用方跳过校验）
         assert!(extract_sha256("本版修复若干问题").is_none());
+    }
+
+    fn valid_manifest() -> serde_json::Value {
+        serde_json::json!({
+            "schema": 1,
+            "version": "1.2.3",
+            "tag": "v1.2.3",
+            "publishedAt": "2026-12-28T12:00:00Z",
+            "repoUrl": "https://github.com/o/r",
+            "notes": "sha256: 0123",
+            "asset": {
+                "name": "Python-You-green-1.2.3-windows-x64.exe",
+                "size": 42,
+                "sha256": "A".repeat(64)
+            },
+            "sources": [
+                { "id": "github", "label": "GitHub Releases", "url": "https://github.com/o/r/releases/download/v1.2.3/x.exe" },
+                { "id": "gh-proxy", "label": "gh-proxy", "url": "https://gh-proxy.com/https://github.com/o/r/x.exe" }
+            ]
+        })
+    }
+
+    #[test]
+    fn parses_valid_manifest_and_normalizes_sha() {
+        let m = parse_manifest(&valid_manifest().to_string()).expect("valid manifest");
+        assert_eq!(m.version, "1.2.3");
+        assert_eq!(m.sources.len(), 2);
+        assert_eq!(m.asset.sha256, "a".repeat(64));
+    }
+
+    #[test]
+    fn rejects_malformed_manifest() {
+        let cases: Vec<(&str, Box<dyn Fn(&mut serde_json::Value)>)> = vec![
+            ("schema", Box::new(|v| v["schema"] = serde_json::json!(2))),
+            ("tag", Box::new(|v| v["tag"] = serde_json::json!("v9.9.9"))),
+            ("asset name", Box::new(|v| v["asset"]["name"] = serde_json::json!("other.exe"))),
+            ("sha", Box::new(|v| v["asset"]["sha256"] = serde_json::json!("abc"))),
+            ("empty sources", Box::new(|v| v["sources"] = serde_json::json!([]))),
+            ("first not github", Box::new(|v| v["sources"][0] = serde_json::json!({
+                "id": "mirror", "label": "mirror", "url": "https://mirror.example.com/x.exe"
+            }))),
+            ("insecure url", Box::new(|v| v["sources"][1]["url"] = serde_json::json!("http://gh-proxy.com/x.exe"))),
+            ("duplicate id", Box::new(|v| v["sources"][1]["id"] = serde_json::json!("github"))),
+            ("publishedAt", Box::new(|v| v["publishedAt"] = serde_json::json!("2026-12-28"))),
+        ];
+        for (name, mutate) in cases {
+            let mut value = valid_manifest();
+            mutate(&mut value);
+            assert!(parse_manifest(&value.to_string()).is_err(), "expected reject: {name}");
+        }
+        assert!(parse_manifest("not json").is_err());
+    }
+
+    fn source(id: &str, latency_ms: Option<u32>) -> DownloadSource {
+        DownloadSource { id: id.to_string(), label: id.to_string(), url: format!("https://example.com/{id}"), latency_ms }
+    }
+
+    #[test]
+    fn sorts_by_latency_with_unavailable_last() {
+        let mut list = vec![source("a", None), source("b", Some(120)), source("c", None), source("d", Some(40))];
+        sort_sources_by_latency(&mut list);
+        let order: Vec<&str> = list.iter().map(|s| s.id.as_str()).collect();
+        // 不可用的两项保持原相对顺序
+        assert_eq!(order, vec!["d", "b", "a", "c"]);
+    }
+
+    #[test]
+    fn non_github_source_requires_checksum() {
+        let github = "https://github.com/o/r/releases/download/v1/x.exe";
+        let mirror = "https://gh-proxy.com/https://github.com/o/r/releases/download/v1/x.exe";
+        assert!(is_github_host(github));
+        assert!(!is_github_host(mirror));
+        assert!(!is_github_host("http://github.com/o/r/x.exe"));
+        assert!(source_download_allowed(github, false));
+        assert!(!source_download_allowed(mirror, false));
+        assert!(source_download_allowed(mirror, true));
+        assert!(is_valid_sha256(&"a".repeat(64)));
+        assert!(!is_valid_sha256(&"g".repeat(64)));
     }
 }

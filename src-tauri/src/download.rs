@@ -26,6 +26,8 @@ pub async fn stream_download(
 ) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
+        // 建连后迟迟不回响应头/卡住不收数据时尽快失败，让更新器的多源回退能生效
+        .read_timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| format!("初始化网络客户端失败：{e}"))?;
 

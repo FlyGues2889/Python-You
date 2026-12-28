@@ -79,6 +79,14 @@ export interface FileChunk {
   nextOffset: number;
 }
 
+// 更新下载源（清单给出）：latencyMs 为测速结果，null 表示探测不可用
+export interface UpdateSource {
+  id: string;
+  label: string;
+  url: string;
+  latencyMs: number | null;
+}
+
 // 自更新信息（Rust check_update 的返回）
 export interface UpdateInfo {
   hasUpdate: boolean;
@@ -88,6 +96,10 @@ export interface UpdateInfo {
   downloadUrl: string;
   /** 发布说明首行给出的 sha256；缺失时为 null（后端会跳过校验并打 warning） */
   expectedSha256: string | null;
+  /** 仓库主页（清单提供；回落 API 时由仓库名拼出） */
+  repoUrl: string;
+  /** 下载候选源：有新版时已按延迟升序排好，不可用的在末尾 */
+  sources: UpdateSource[];
 }
 
 // 独立编辑器窗口的创建参数，避免 @tauri-apps 的类型外泄到调用方
@@ -189,9 +201,9 @@ export const nativeApi = {
   checkUpdate(): Promise<UpdateInfo> {
     return invoke('check_update');
   },
-  /** 下载并校验，成功返回临时文件路径 */
-  downloadUpdate(url: string, expectedSha256: string | null): Promise<string> {
-    return invoke('download_update', { url, expectedSha256 });
+  /** 按候选列表依次下载并校验，成功返回临时文件路径 */
+  downloadUpdate(urls: string[], expectedSha256: string | null): Promise<string> {
+    return invoke('download_update', { urls, expectedSha256 });
   },
   /** 取消正在进行的下载；下载命令会以「已取消下载」失败返回 */
   cancelUpdateDownload(): Promise<void> {

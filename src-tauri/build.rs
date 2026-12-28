@@ -37,5 +37,11 @@ fn main() {
     println!("cargo:rustc-env=PYTHON_YOU_BUILD_TIME={build_time}");
     let repo = repo_slug().unwrap_or_else(|| "FlyGues2889/Python-You".to_string());
     println!("cargo:rustc-env=PYTHON_YOU_REPO={repo}");
+    // 版本清单由 GitHub Pages 托管：默认由仓库 slug 推导，构建期可用环境变量覆盖（本地联调/自定义域名）
+    let manifest_url = std::env::var("PYTHON_YOU_MANIFEST_URL").unwrap_or_else(|_| {
+        let (owner, name) = repo.split_once('/').unwrap_or(("FlyGues2889", "Python-You"));
+        format!("https://{}.github.io/{}/update/latest.json", owner.to_lowercase(), name)
+    });
+    println!("cargo:rustc-env=PYTHON_YOU_MANIFEST_URL={manifest_url}");
     tauri_build::build()
 }

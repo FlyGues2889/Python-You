@@ -14,9 +14,9 @@ export const nativeUpdater = {
     return nativeApi.checkUpdate();
   },
 
-  /** 下载并校验，成功返回临时文件路径 */
-  download(url: string, expectedSha256: string | null): Promise<string> {
-    return nativeApi.downloadUpdate(url, expectedSha256);
+  /** 按候选列表依次下载并校验，成功返回临时文件路径 */
+  download(urls: string[], expectedSha256: string | null): Promise<string> {
+    return nativeApi.downloadUpdate(urls, expectedSha256);
   },
 
   /** 取消正在进行的下载；下载命令会以「已取消下载」失败返回 */

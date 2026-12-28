@@ -21,6 +21,7 @@ export const defaultAppConfig: AppConfig = {
   autoPairQuotes: true,
   demoMode: false,
   disableUpdateCheck: false,
+  updateSource: 'auto',
   detachedKeepLayout: false,
   interpreter: 'auto',
   diagnosticsEnabled: true,
