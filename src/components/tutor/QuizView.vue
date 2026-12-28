@@ -627,7 +627,7 @@ watch(reviewProgress, (progress) => {
   height: 100%;
   margin: 0 12px 0;
   --m3e-content-pane-container-shape: 1rem;
-  --m3e-content-pane-container-color: var(--surface-1);
+  --m3e-content-pane-container-color: var(--bg-color);
   --m3e-content-pane-container-padding: 32px;
   user-select: text;
 }

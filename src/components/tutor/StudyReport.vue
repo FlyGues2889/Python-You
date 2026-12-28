@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { buildReportModel, type ReportModel } from './studyStats';
 import { exportReportHtml, exportReportPng } from './reportSvg';
 import { useI18n } from '../../utils/i18n';
+import { pushNotification } from '../../utils/notifications';
 
 const emit = defineEmits<{
   (e: 'back'): void;
@@ -49,21 +50,23 @@ onBeforeUnmount(() => document.body.classList.remove('is-printing-report'));
 
 const maxTypeCount = computed(() => Math.max(...model.value.wrong.byType.map(row => row.count), 1));
 
-const exportFailed = ref(false);
+// 导出结果统一走标题栏通知：成功给文件名，失败给原因，不在页面上留一行常驻错误
+const notifyExport = (name: string | null) => {
+  if (name) pushNotification(tf('reportExportDone', { name }));
+  else pushNotification(t('reportExportFailed'));
+};
 
 const onExportPng = async () => {
-  exportFailed.value = false;
   try {
-    await exportReportPng(model.value);
+    notifyExport(await exportReportPng(model.value));
   } catch {
-    // 极少数环境（canvas 被禁用 / SVG 图片解码失败）拿不到 PNG，退回静态页更稳妥
-    exportFailed.value = true;
+    // 极少数环境（canvas 被禁用 / SVG 图片解码失败）拿不到 PNG
+    notifyExport(null);
   }
 };
 
 const onExportHtml = () => {
-  exportFailed.value = false;
-  exportReportHtml(model.value);
+  notifyExport(exportReportHtml(model.value));
 };
 
 // 打印走系统对话框（另存为 PDF）；极端环境没有 print 实现时退回静态页导出
@@ -95,11 +98,8 @@ const onPrint = () => {
       </m3e-button>
     </div>
 
-    <p v-if="exportFailed" class="export-error">{{ t('reportExportFailed') }}</p>
-
     <section class="report-sheet">
       <header class="sheet-head">
-        <div class="brand">PY</div>
         <div class="head-text">
           <h2 class="sheet-title">{{ t('reportTitle') }}</h2>
           <p class="sheet-meta">{{ tf('reportGeneratedAt', { date: dateLabel(model.generatedAt) }) }}</p>
@@ -198,12 +198,6 @@ const onPrint = () => {
   flex: 1;
 }
 
-.export-error {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--error, #ba1a1a);
-}
-
 .report-sheet {
   padding: 28px 32px;
   border-radius: 1.25rem;
@@ -216,19 +210,6 @@ const onPrint = () => {
   align-items: center;
   gap: 14px;
   margin-bottom: 20px;
-}
-
-.brand {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background-color: #e7ecfd;
-  color: #3b5bdb;
-  font-size: 1rem;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .head-text {

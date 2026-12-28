@@ -16,6 +16,7 @@ import StudyReport from './StudyReport.vue';
 import {
   dismissOnboarding,
   getOnboardingState,
+  getStudySummary,
   resetOnboarding,
   type OnboardingState,
 } from './studyStats';
@@ -85,8 +86,37 @@ const progressMap = computed<Record<string, SeriesProgress>>(() => {
 
 const quizAverageLabel = (series: TutorialSeries): string => {
   const average = progressMap.value[series.id].quizAverage;
-  return average === null ? t('learnSeriesQuizNone') : tf('learnSeriesQuizAvg', { score: average });
+  return average === null ? '' : tf('learnSeriesQuizAvg', { score: average });
 };
+
+// 右栏概览：整体完成度与测验正确率只算「可标记完成」的主题，参考手册不拉低完成度
+const overall = computed(() => {
+  let total = 0;
+  let done = 0;
+  let correct = 0;
+  let answered = 0;
+  for (const series of seriesList.value) {
+    for (const topic of topicsOf(series)) {
+      if (topic.kind === 'reference') continue;
+      total++;
+      if (props.completedTopics?.has(topic.id)) done++;
+      const score = getTopicQuizScore(topic.id);
+      if (score.answered > 0) {
+        correct += score.correct;
+        answered += score.total;
+      }
+    }
+  }
+  return {
+    total,
+    done,
+    percent: total === 0 ? 0 : Math.round((done / total) * 100),
+    quizPercent: answered === 0 ? null : Math.round((correct / answered) * 100),
+  };
+});
+
+// 连续学习天数：首页每次返回都会重新挂载，挂载时读一次即可
+const study = getStudySummary();
 
 // 预计算每个系列的元信息（有无测验、是否可标记完成），避免模板每次重渲染都 O(n) 遍历
 const seriesMetaMap = computed<Record<string, { hasQuiz: boolean; completable: boolean }>>(() => {
@@ -100,9 +130,6 @@ const seriesMetaMap = computed<Record<string, { hasQuiz: boolean; completable: b
   }
   return map;
 });
-
-// 有测验的系列才给「测验」入口（参考手册整册无测验，按钮会指向空目录）
-const seriesHasQuiz = (series: TutorialSeries): boolean => seriesMetaMap.value[series.id]?.hasQuiz ?? false;
 
 // 「继续上次学习」：最后进入的系列 + 该系列最后读到的文章。
 // 回学习首页会把 TutorialView 的 session.seriesId 清空，所以最后系列单独存一份。
@@ -207,6 +234,14 @@ const wrongStats = computed(() => {
   return getWrongStats();
 });
 
+// 只写非零项，两个都是 0 就不写：空的「0 待复习 · 0 已掌握」只是噪音
+const wrongLine = computed(() => {
+  const parts: string[] = [];
+  if (wrongStats.value.upcoming > 0) parts.push(`${wrongStats.value.upcoming} ${t('wrongBookUpcoming')}`);
+  if (wrongStats.value.mastered > 0) parts.push(`${wrongStats.value.mastered} ${t('wrongBookMastered')}`);
+  return parts.join(' · ');
+});
+
 // 学习报告：进入后整块替换首页内容，返回即复原（不新增路由）
 const showReport = ref(false);
 
@@ -218,9 +253,9 @@ const showOnboarding = computed(() =>
   forceOnboarding.value || (!onboarding.value.dismissed && onboarding.value.done < 3));
 
 const onboardingSteps = computed(() => [
-  { key: 'pick', done: onboarding.value.picked, label: t('onboardingStepPick'), hint: t('onboardingStepPickHint') },
-  { key: 'read', done: onboarding.value.read, label: t('onboardingStepRead'), hint: t('onboardingStepReadHint') },
-  { key: 'run', done: onboarding.value.ran, label: t('onboardingStepRun'), hint: t('onboardingStepRunHint') },
+  { key: 'pick', done: onboarding.value.picked, label: t('onboardingStepPick') },
+  { key: 'read', done: onboarding.value.read, label: t('onboardingStepRead') },
+  { key: 'run', done: onboarding.value.ran, label: t('onboardingStepRun') },
 ]);
 
 const firstSeriesId = computed(() => seriesList.value.find(series => series.stages.length > 0)?.id || '');
@@ -261,13 +296,18 @@ const onOpenSearchResult = (target: TopicTarget) => {
   <m3e-content-pane class="learn-home">
     <StudyReport v-if="showReport" @back="showReport = false" />
     <div v-else class="home-wrapper">
-      <!-- 欢迎区 -->
-      <header class="home-hero">
-        <span class="material-symbols-rounded-fill home-hero-icon">school</span>
-        <h2 class="home-hero-title">{{ t('learnWelcomeTitle') }}</h2>
+      <!-- 顶部一行：标题 + 搜索（原欢迎区与搜索、动作行合并，首屏垂直空间优先留给系列） -->
+      <header class="home-top">
+        <h2 class="home-title">{{ t('learnWelcomeTitle') }}</h2>
+        <div class="home-search">
+          <m3e-search-bar class="home-search-bar" clearable @clear="searchQuery = ''">
+            <span slot="leading" class="material-symbols-rounded">search</span>
+            <input slot="input" v-model="searchQuery" :placeholder="t('learnSearchPlaceholder')" />
+          </m3e-search-bar>
+        </div>
       </header>
 
-      <!-- 首次使用引导：三步都能点，进度取自真实学习记录；可跳过，跳过之后仍能重看 -->
+      <!-- 首次使用引导：步骤本身是可点条目，走 action-list 而不是自绘按钮 -->
       <m3e-card v-if="showOnboarding" variant="outlined" class="onboarding-card">
         <div slot="header" class="onboarding-head">
           <span class="material-symbols-rounded-fill onboarding-icon">rocket_launch</span>
@@ -278,145 +318,118 @@ const onOpenSearchResult = (target: TopicTarget) => {
           <m3e-button variant="text" size="small" @click="skipOnboarding">{{ t('onboardingSkip') }}</m3e-button>
         </div>
         <div slot="content" class="onboarding-body">
-          <button v-for="step in onboardingSteps" :key="step.key" type="button" class="onboarding-step"
-            :class="{ 'is-done': step.done }" @click="onOnboardingStep(step.key)">
-            <span class="material-symbols-rounded step-icon">{{ step.done ? 'check_circle' : 'radio_button_unchecked'
-              }}</span>
-            <span class="step-text">
+          <m3e-action-list variant="segmented" class="onboarding-list home-segmented">
+            <m3e-list-action v-for="step in onboardingSteps" :key="step.key" class="onboarding-step"
+              :class="{ 'is-done': step.done }" @click="onOnboardingStep(step.key)">
+              <span slot="leading" class="material-symbols-rounded step-icon">
+                {{ step.done ? 'check_circle' : 'radio_button_unchecked' }}
+                </span>
               <span class="step-label">{{ step.label }}</span>
-              <span class="step-hint">{{ step.hint }}</span>
-            </span>
-            <span class="material-symbols-rounded step-go">chevron_right</span>
-          </button>
-          <p class="onboarding-shortcut">
-            <span class="material-symbols-rounded">keyboard</span>
-            {{ t('onboardingShortcut') }}
-          </p>
+              <span slot="trailing" class="material-symbols-rounded step-go">chevron_right</span>
+            </m3e-list-action>
+          </m3e-action-list>
         </div>
       </m3e-card>
 
-      <!-- 首页动作：学习报告；引导被跳过后从这里重看 -->
-      <div class="home-actions">
-        <m3e-button v-if="!showOnboarding" variant="text" size="small" @click="replayOnboarding">
-          <span slot="icon" class="material-symbols-rounded">replay</span>
-          {{ t('onboardingReplay') }}
-        </m3e-button>
-        <m3e-button variant="outlined" size="small" @click="showReport = true">
-          <span slot="icon" class="material-symbols-rounded">insights</span>
-          {{ t('reportButton') }}
-        </m3e-button>
-      </div>
-
-      <!-- 全站搜索：主题 + 各板块的函数 / 方法 / API（与教程侧栏同一份索引） -->
-      <div class="home-search">
-        <m3e-search-bar class="home-search-bar" clearable @clear="searchQuery = ''">
-          <span slot="leading" class="material-symbols-rounded">search</span>
-          <input slot="input" v-model="searchQuery" :placeholder="t('learnSearchPlaceholder')" />
-        </m3e-search-bar>
-      </div>
-
-      <m3e-list class="home-resume-list" variant="segmented">
-        <!-- 继续上次学习：直接回到最后进入的系列与文章 -->
-        <m3e-list-item v-if="resume" @click="emit('open-series', resume.seriesId)">
-          <span slot="leading" class="material-symbols-rounded">history</span>
-          <span slot="overline" class="next-label">{{ t('learnResumeLabel') }}</span>
-          <TutorialFormattedText :text="resume.topicTitle" />
-          <span slot="supporting-text">
-            {{ resume.seriesTitle }}
-          </span>
-          <m3e-button slot="trailing" variant="filled" size="small" @click.stop="emit('open-series', resume.seriesId)">
-            {{ t('learnResumeContinue') }}
-            <span slot="trailing-icon" class="material-symbols-rounded">arrow_forward</span>
-          </m3e-button>
-        </m3e-list-item>
-        <!-- 下一步建议：按完成度给出下一篇 / 下一组测验 -->
-        <m3e-list-item v-if="nextStep">
-          <span slot="leading" class="material-symbols-rounded">route</span>
-          <span slot="overline" class="next-label">{{ t('learnNextStepLabel') }}</span>
-          <TutorialFormattedText :text="nextStep.topicTitle" />
-          <span slot="supporting-text">
-            {{ nextStep.seriesTitle }}
-          </span>
-          <m3e-icon-button v-if="nextStep.hasQuiz && !mobile" slot="trailing" variant="outlined" size="small"
-            style="margin-right: 8px" @click="emit('open-quiz-directory', nextStep.seriesId)">
-            <span class="material-symbols-rounded">fact_check</span>
-          </m3e-icon-button>
-          <m3e-button slot="trailing" variant="filled" size="small"
-            @click="emit('open-topic', { topicId: nextStep.topicId })">
-            {{ t('learnNextStepRead') }}
-            <span slot="trailing-icon" class="material-symbols-rounded">arrow_forward</span>
-          </m3e-button>
-        </m3e-list-item>
-        <m3e-list-item v-else>
-          <span slot="leading" class="material-symbols-rounded">verified</span>
-          <span slot="overline" class="next-label">{{ t('learnNextStepLabel') }}</span>
-          {{ t('learnNextStepDone') }}
-        </m3e-list-item>
-      </m3e-list>
-
-      <!-- 错题本概览：明细、筛选与复习都在独立分页里 -->
-      <m3e-card v-if="!mobile" variant="outlined" class="wrong-card">
-        <div slot="header" class="wrong-head">
-          <span class="material-symbols-rounded-fill wrong-icon">history_edu</span>
-          <div class="wrong-head-text">
-            <div class="card-title">{{ t('navWrongBook') }}</div>
-            <div class="card-meta">
-              {{ wrongStats.total === 0
-                ? t('wrongBookEmpty')
-                : `${wrongStats.due} ${t('wrongBookDueToday')} · ${wrongStats.upcoming} ${t('wrongBookUpcoming')}` }}
-            </div>
-          </div>
-          <m3e-button variant="outlined" size="small" @click="emit('open-wrongbook')">
-            {{ t('wrongBookViewAll') }}
-            <span slot="trailing-icon" class="material-symbols-rounded">arrow_forward</span>
-          </m3e-button>
-        </div>
-      </m3e-card>
-
-      <!-- 输入即出结果视图，清空输入回到系列卡片 -->
+      <!-- 输入即出结果，清空回到首页正体 -->
       <TutorSearchResults v-if="searchQuery.trim()" class="home-search-results" :query="searchQuery"
         @open-topic="onOpenSearchResult" @close="searchQuery = ''" />
 
-      <!-- 系列卡片：简介 + 进度 + 「测验」outlined / 「进入」filled 图标按钮 -->
-      <div v-else class="series-grid">
-        <m3e-card v-for="series in seriesList" :key="series.id" variant="outlined" class="series-card"
-          :class="{ 'is-pending': series.stages.length === 0 }">
-          <div slot="header" class="card-head">
-            <span class="material-symbols-rounded-fill card-icon">{{ series.icon }}</span>
-            <div class="card-head-text">
-              <div class="card-title">{{ series.title }}</div>
-              <div class="card-meta">{{ tf('learnSeriesStageCount', { count: series.stages.length }) }}</div>
-            </div>
-          </div>
-
-          <div slot="content" class="card-body">
-            <p class="card-summary">{{ series.summary }}</p>
-
-            <div v-if="seriesCompletable(series)" class="card-progress">
-              <m3e-linear-progress-indicator class="progress-bar" :value="progressMap[series.id].percent">
-              </m3e-linear-progress-indicator>
-              <span class="progress-text">
-                {{ tf('learnSeriesProgress', { done: progressMap[series.id].done, total: progressMap[series.id].total })
-                }}
-              </span>
-            </div>
-          </div>
-
-          <div slot="actions" end class="card-actions">
-            <span v-if="series.stages.length === 0" class="card-chip chip-pending">{{ t('learnSeriesPending') }}</span>
-            <template v-else>
-              <span v-if="seriesHasQuiz(series) && !mobile" class="quiz-avg">{{ quizAverageLabel(series) }}</span>
-              <m3e-button v-if="seriesHasQuiz(series) && !mobile" variant="outlined" size="small" :title="t('toggleQuizCatalog')"
-                @click="emit('open-quiz-directory', series.id)">
-                <span slot="icon" class="material-symbols-rounded">fact_check</span>
-                {{ t('quizShort') }}
-              </m3e-button>
-              <m3e-icon-button variant="tonal" :title="t('learnEnterSeries')" @click="emit('open-series', series.id)">
+      <div v-else class="home-layout">
+        <div class="home-main">
+          <!-- 继续上次 + 下一步：两个可点条目，行本身就是动作，不再嵌按钮 -->
+          <m3e-action-list variant="segmented" class="continue-list home-segmented">
+            <m3e-list-action v-if="resume" class="continue-row" @click="emit('open-series', resume.seriesId)">
+              <span slot="leading" class="material-symbols-rounded continue-icon">history</span>
+              <span slot="overline" class="continue-label">{{ t('learnResumeLabel') }}</span>
+              <TutorialFormattedText :text="resume.topicTitle" />
+              <span slot="supporting-text" class="continue-meta">{{ resume.seriesTitle }}</span>
+              <m3e-icon-button width="wide" slot="trailing" variant="filled">
                 <span class="material-symbols-rounded">arrow_forward</span>
               </m3e-icon-button>
-            </template>
-          </div>
-        </m3e-card>
+            </m3e-list-action>
+            <m3e-list-action v-if="nextStep" class="continue-row" @click="emit('open-topic', { topicId: nextStep.topicId })">
+              <span slot="leading" class="material-symbols-rounded continue-icon">route</span>
+              <span slot="overline" class="continue-label">{{ t('learnNextStepLabel') }}</span>
+              <TutorialFormattedText :text="nextStep.topicTitle" />
+              <span slot="supporting-text" class="continue-meta">{{ nextStep.seriesTitle }}</span>
+              <m3e-icon-button width="wide" slot="trailing" variant="tonal">
+                <span class="material-symbols-rounded">arrow_forward</span>
+              </m3e-icon-button>
+            </m3e-list-action>
+
+            <m3e-list-action v-if="!resume && !nextStep" disabled>
+              <span slot="leading" class="material-symbols-rounded continue-icon">verified</span>
+              {{ t('learnNextStepDone') }}
+            </m3e-list-action>
+          </m3e-action-list>
+
+          <h3 class="home-section-title">{{ t('homeSeriesSection') }}</h3>
+
+          <!-- 系列：整行可点，说明走 title，详情在系列页里 -->
+          <m3e-action-list variant="segmented" class="home-series-list home-segmented">
+            <m3e-list-action v-for="series in seriesList" :key="series.id" class="series-row"
+              :disabled="series.stages.length === 0" :title="series.summary"
+              @click="emit('open-series', series.id)">
+              <span slot="leading" class="material-symbols-rounded-fill series-icon">{{ series.icon }}</span>
+              <span class="series-name">{{ series.title }}</span>
+
+              <span slot="supporting-text" class="series-support">
+                <span class="series-meta">{{ tf('learnSeriesStageCount', { count: series.stages.length }) }}</span>
+                <template v-if="series.stages.length > 0">
+                  <span v-if="seriesCompletable(series)" class="series-meta">
+                    {{ tf('learnSeriesProgress', { done: progressMap[series.id].done, total: progressMap[series.id].total }) }}
+                  </span>
+                  <span v-if="quizAverageLabel(series)" class="series-meta">{{ quizAverageLabel(series) }}</span>
+                </template>
+                <span v-else class="series-meta">{{ t('learnSeriesPending') }}</span>
+              </span>
+
+              <span slot="trailing" class="series-trailing">
+                <span v-if="seriesCompletable(series)" class="series-percent">{{ progressMap[series.id].percent }}%</span>
+                <span class="material-symbols-rounded series-go">chevron_right</span>
+              </span>
+            </m3e-list-action>
+          </m3e-action-list>
+        </div>
+
+        <aside class="home-rail">
+          <m3e-action-list variant="segmented" class="rail-links home-segmented"> 
+            <m3e-list-item>
+              {{ t('homeProgressLabel') }}
+              <div class="rail-value">{{ overall.percent }}%</div>
+              <div class="rail-sub">{{ tf('learnSeriesProgress', { done: overall.done, total: overall.total }) }}</div>
+              <m3e-linear-progress-indicator class="rail-bar" :value="overall.percent">
+              </m3e-linear-progress-indicator>
+              <div class="rail-foot">
+                <span v-if="overall.quizPercent !== null">{{ tf('homeQuizAccuracy', { percent: overall.quizPercent }) }}</span>
+                <span v-if="study.streak > 0">{{ tf('homeStreak', { days: study.streak }) }}</span>
+              </div>
+            </m3e-list-item>
+
+            <m3e-list-action @click="showReport = true">
+              <span slot="leading" class="material-symbols-rounded">insights</span>
+              {{ t('reportButton') }}
+              <span slot="trailing" class="material-symbols-rounded rail-go">chevron_right</span>
+            </m3e-list-action>
+            
+            <m3e-list-action>
+              <span slot="leading" class="material-symbols-rounded">history_edu</span>
+              {{ t('navWrongBook') }}
+              <span slot="supporting-text">
+                {{ wrongLine }}
+                <span v-if="wrongStats.due > 0" class="rail-badge"> · {{ t('wrongBookDueToday') }} {{ wrongStats.due }}</span>
+              </span>
+              <span slot="trailing" class="material-symbols-rounded">open_in_new</span>
+            </m3e-list-action>
+
+            <m3e-list-action v-if="!showOnboarding" @click="replayOnboarding">
+              <span slot="leading" class="material-symbols-rounded">replay</span>
+              {{ t('onboardingReplay') }}
+              <span slot="trailing" class="material-symbols-rounded">chevron_right</span>
+            </m3e-list-action>
+          </m3e-action-list>
+        </aside>
       </div>
     </div>
   </m3e-content-pane>
@@ -430,8 +443,7 @@ const onOpenSearchResult = (target: TopicTarget) => {
   min-width: 0;
   min-height: 0;
   height: 100%;
-  /* 与文章正文/测验页同一套（--bg-color + 1rem + 12px 边距），
-     四个页面共用一块阅读区，切页不该跳色跳圆角 */
+  /* 与文章正文 / 测验页同一套（--bg-color + 1rem + 12px 边距） */
   margin: 0 12px 0;
   --m3e-content-pane-container-shape: 1rem;
   --m3e-content-pane-container-color: var(--bg-color);
@@ -444,163 +456,35 @@ const onOpenSearchResult = (target: TopicTarget) => {
   margin: 0 auto;
 }
 
-.home-hero {
+/* 顶部：标题与搜索同一行，页面从第一条内容就进入正题 */
+.home-top {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 24px 0 32px;
-  text-align: center;
+  gap: 20px;
+  margin-bottom: 20px;
 }
 
-.home-hero-icon {
-  font-size: 3rem;
-  color: var(--secondary);
-}
-
-.home-hero-title {
+.home-title {
   margin: 0;
-  font-size: 1.5rem;
-  font-weight: 700;
+  flex-shrink: 0;
+  font-size: 1.375rem;
+  font-weight: 800;
   color: var(--text-color);
 }
 
-/* 首页搜索：宽度对齐欢迎区，结果视图略宽一点便于看说明列 */
 .home-search {
-  max-width: 40rem;
-  margin: 0 auto 20px;
-}
-
-/* 继续上次学习 / 下一步建议：列表项与卡片统一使用 surface-1 底色 */
-.home-resume-list {
-  flex-direction: column;
-  max-width: 40rem;
-  margin: 0 auto 1rem;
-  --m3e-segmented-list-item-container-color: var(--surface-1);
-}
-
-/* 继续上次：一张与系列卡片同底色的窄条 */
-.home-resume {
-  max-width: 40rem;
-  margin: 0 auto 16px;
-}
-
-.resume-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: 2rem;
-  background-color: var(--surface-color);
-}
-
-.resume-icon {
-  font-size: 1.25rem;
-  color: var(--secondary);
-  flex-shrink: 0;
-}
-
-.resume-text {
   flex: 1;
   min-width: 0;
+  max-width: 460px;
+  margin-left: auto;
 }
 
-.resume-label {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.8px;
-  color: var(--text-tertiary);
+.home-search-bar {
+  width: 100%;
 }
 
-.resume-title {
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: var(--text-color);
-}
-
-.resume-topic {
-  font-size: 0.8125rem;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.home-next {
-  max-width: 52rem;
-  margin: 0 auto 16px;
-}
-
-.next-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: 1rem;
-  background-color: var(--surface-color);
-  border: 1px solid color-mix(in srgb, var(--secondary) 14%, transparent);
-}
-
-.next-card.is-done {
-  border-color: var(--border-color-muted);
-}
-
-.next-icon {
-  font-size: 1.25rem;
-  color: var(--secondary);
-  flex-shrink: 0;
-}
-
-.next-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.next-label {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.8px;
-  color: var(--text-tertiary);
-}
-
-.next-series {
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-}
-
-.next-topic {
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.next-card.is-done .next-topic {
-  font-weight: 500;
-  font-size: 0.8125rem;
-  white-space: normal;
-}
-
-.home-search-results {
-  max-width: 48rem;
-  margin: 0 auto;
-  /* 阅读区的滚动容器有 32px 内边距：吸附条跟着上移，避免条上方漏出滚动的行 */
-  --tutor-search-sticky-top: -32px;
-}
-
-/* 错题本：与系列卡片同底色、同圆角，宽度对齐「继续上次」栏 */.wrong-card {
-  max-width: 40rem;
-  margin: 0 auto 20px;
-  --m3e-card-container-shape: 1.5rem;
-  --m3e-card-container-color: var(--surface-color);
-}
-
-/* 首次引导：与错题本卡同宽，步骤整行可点 */
 .onboarding-card {
-  max-width: 40rem;
-  margin: 0 auto 12px;
+  margin: 0 0 20px;
   --m3e-card-container-shape: 1.5rem;
   --m3e-card-container-color: var(--surface-color);
 }
@@ -627,44 +511,20 @@ const onOpenSearchResult = (target: TopicTarget) => {
 .onboarding-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
 }
 
 .onboarding-step {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px;
-  border: none;
-  border-radius: 0.75rem;
-  background: transparent;
-  text-align: left;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color var(--motion-effects-fast);
-}
-
-.onboarding-step:hover {
-  background-color: color-mix(in srgb, var(--secondary) 8%, transparent);
+  --m3e-list-item-padding-block: 4px;
 }
 
 .step-icon {
   font-size: 1.125rem;
   color: var(--text-tertiary);
-  flex-shrink: 0;
 }
 
 .onboarding-step.is-done .step-icon {
   color: var(--accent-emerald-text);
-}
-
-.step-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
 }
 
 .step-label {
@@ -678,22 +538,16 @@ const onOpenSearchResult = (target: TopicTarget) => {
   text-decoration: line-through;
 }
 
-.step-hint {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-}
-
 .step-go {
   font-size: 1.125rem;
   color: var(--text-tertiary);
-  flex-shrink: 0;
 }
 
 .onboarding-shortcut {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 6px 8px 0;
+  margin: 2px 4px 0;
   font-size: 0.6875rem;
   color: var(--text-tertiary);
 }
@@ -702,133 +556,237 @@ const onOpenSearchResult = (target: TopicTarget) => {
   font-size: 0.875rem;
 }
 
-.home-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  max-width: 40rem;
-  margin: 0 auto 8px;
-}
-
-.wrong-head {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-}
-
-.wrong-icon {
-  font-size: 1.5rem;
-  color: var(--secondary);
-  flex-shrink: 0;
-}
-
-.wrong-head-text {
-  min-width: 0;
-  margin-right: auto;
-}
-
-/* 一行三张：容器留够 3×300 + 2×16 的宽度，窄窗口再自动降为两列/一列 */
-.series-grid {
+/* 主布局：左「做什么」右「到哪了」，同一 1040px 对齐基准 */
+.home-layout {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1.9fr) minmax(240px, 1fr);
+  gap: 20px;
+  align-items: start;
 }
 
-.series-card {
-  --m3e-card-container-shape: 2rem;
-  /* 底色反取 --surface-color：正文底已是 --bg-color，卡片再取同色就只剩描边 */
+.home-main {
+  min-width: 0;
+}
+
+.home-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.continue-list {
+  margin-bottom: 20px;
+}
+
+/* segmented 的默认项底色取 M3E surface，本项目深色主题下与 --bg-color 同值，默认间距又只有 2px，
+   看起来就像普通列表；统一覆盖成 surface-color + 6px 间距，四个分段列表才看得出「一块一块」。 */
+.home-segmented {
+  --m3e-segmented-list-item-container-color: var(--surface-color);
+  --m3e-segmented-list-item-disabled-container-color: var(--surface-color);
+  /* 圆角交给组件原生：分段变体自己按首/中/末项与容器外角算形状，覆盖只会让它不统一 */
+  --m3e-segmented-list-segment-gap: 6px;
+  --m3e-list-container-color: transparent;
+}
+
+.continue-icon {
+  font-size: 1.25rem;
+  color: var(--text-tertiary);
+}
+
+.continue-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-tertiary);
+}
+
+.continue-meta {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.home-section-title {
+  margin: 0 0 8px;
+  /* h3 会走 --font-headings，但这份标签是纯中文，Nunito 无 CJK 会自动回落到黑体 */
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.continue-row,
+.series-row {
+  --m3e-list-item-padding-block: 6px;
+}
+
+.series-icon {
+  font-size: 1.25rem;
+  color: var(--secondary);
+}
+
+.series-name {
+  font-weight: 600;
+}
+
+.series-support {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+/* 同一行里用间隔符分开：进度条夹在文字中间会像一条下划线 */
+.series-meta + .series-meta::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--text-tertiary);
+}
+
+.series-meta {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.series-trailing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.series-percent {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  min-width: 2.5em;
+  text-align: right;
+}
+
+.series-go {
+  font-size: 1.125rem;
+  color: var(--text-tertiary);
+}
+
+/* 右栏 */
+.rail-card {
+  --m3e-card-container-shape: 1rem;
   --m3e-card-container-color: var(--surface-color);
 }
 
-.series-card.is-pending {
-  opacity: 0.6;
+.rail-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
 }
 
-/* 卡片头部：m3e-card 默认把 header 排成列，这里改回一行 */
-.card-head {
+.rail-head {
   display: flex;
-  flex-direction: row;
   align-items: center;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
 }
 
-.card-icon {
-  font-size: 1.5rem;
-  color: var(--secondary);
-  flex-shrink: 0;
+.rail-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+  font-size: 0.6875rem;
+  font-weight: 600;
 }
 
-.card-head-text {
-  min-width: 0;
+.rail-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.card-title {
-  font-size: 1rem;
-  font-weight: 700;
+.rail-value {
+  font-family: var(--font-headings);
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.15;
   color: var(--text-color);
 }
 
-.card-meta {
+.rail-sub {
   font-size: 0.75rem;
   color: var(--text-tertiary);
-  margin-top: 2px;
 }
 
-/* 简介长短不一时把进度条压到卡片底部，保证同一行三张卡的进度条对齐 */
-.card-body {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding-top: 10px;
+.rail-bar {
+  margin: 6px 0 2px;
+  /* 细轨在 4% 时几乎看不见，加粗到 6px 才能看出「有进度」 */
+  --m3e-linear-progress-indicator-thickness: 6px;
 }
 
-.card-summary {
-  margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.65;
-  color: var(--text-secondary);
-}
-
-.card-progress {
+.rail-foot {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: auto;
-  padding-top: 14px;
-}
-
-/* 进度条用组件库的 m3e-linear-progress-indicator：厚度、圆角、轨道与活动段配色
-   都由它自己的 token 决定，这里只占位（与设置页、标题栏的进度条同一套） */
-.progress-bar {
-  flex: 1;
-  min-width: 0;
-}
-
-.progress-text {
-  font-size: 0.75rem;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.6875rem;
   color: var(--text-tertiary);
-  flex-shrink: 0;
 }
 
-.card-actions {
+.rail-wrong {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
 }
 
-.quiz-avg {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-  margin-right: auto;
+.rail-btn {
+  align-self: flex-start;
 }
 
-.card-chip {
-  font-size: 0.75rem;
-  padding: 2px 10px;
-  border-radius: 9999px;
-  border: 1px solid var(--border-color-muted);
+.rail-go {
+  font-size: 1.125rem;
   color: var(--text-tertiary);
-  margin-right: auto;
+}
+
+/* 搜索结果显示区：整幅宽度，避免又回到 48rem 的第三套宽度 */
+.home-search-results {
+  max-width: none;
+  --tutor-search-sticky-top: -32px;
+}
+
+@media (max-width: 1100px) {
+
+  /* 窄屏折叠：右栏落到主列下方，顺序是「继续 / 系列 / 概况 / 错题」 */
+  .home-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .home-rail {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+  }
+}
+
+@media (max-width: 720px) {
+  .home-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .home-search {
+    max-width: none;
+    margin-left: 0;
+  }
+
+  .home-title {
+    font-size: 1.25rem;
+  }
+
+  .rail-value {
+    font-size: 1.75rem;
+  }
 }
 </style>

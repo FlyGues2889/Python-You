@@ -50,11 +50,6 @@ const seriesFilter = ref('all');
 const typeFilter = ref<'all' | QuizQuestionType>('all');
 const statusFilter = ref<StatusFilter>('pending');
 
-const formatDate = (ts: number) => {
-  const date = new Date(ts);
-  return `${date.getMonth() + 1}月${date.getDate()}日`;
-};
-
 const records = computed<QuizWrongRecord[]>(() => {
   void wrongBookRevision.value;
   return loadWrongRecords();
@@ -292,8 +287,6 @@ const startReview = () => {
   if (target) emit('open-quiz-topic', { topicId: target.topicId, questionIds: [...target.questionIds] });
 };
 
-const intervalDays = (row: WrongRow) => REVIEW_INTERVALS[row.scheduleStep];
-
 const statusTextOf = (row: WrongRow) => {
   if (row.mastered) return t('wrongBookMastered');
   return row.due ? t('wrongBookDueToday') : t('wrongBookUpcoming');
@@ -418,7 +411,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="!hasAnyRecord" class="wrongbook-empty">
-        <EmptyState icon="fact_check" :text="t('wrongBookEmpty')" :hint="t('wrongBookEmptyHint')" />
+        <EmptyState icon="fact_check" :text="t('wrongBookEmpty')" />
         <m3e-button variant="tonal" size="small" @click="emit('open-tutorial')">
           <span slot="icon" class="material-symbols-rounded">school</span>
           {{ t('wrongBookEmptyAction') }}
@@ -438,11 +431,10 @@ onBeforeUnmount(() => {
           <m3e-list slot="items" class="group-items">
             <m3e-list-item v-for="row in group.rows" :key="row.key" class="wrong-item">
               <span slot="overline" class="item-overline">
-                <m3e-chip variant="outlined" class="row-chip">{{ row.typeLabel }}</m3e-chip>
                 <m3e-chip variant="outlined" class="row-chip" :class="{ 'is-due': row.due, 'is-mastered': row.mastered }">
                   {{ statusTextOf(row) }}
                 </m3e-chip>
-                <span class="overline-topic">{{ row.topicTitle }}</span>
+                <span class="overline-topic">{{ row.topicTitle }} · {{ row.typeLabel }}</span>
               </span>
 
               <p v-if="row.stem" class="item-stem">
@@ -451,22 +443,17 @@ onBeforeUnmount(() => {
 
               <div slot="supporting-text" class="item-support">
                 <p class="item-answer">
-                  <span class="answer-label">{{ t('wrongBookLastAnswer') }}</span>
+                  <span class="answer-label">{{ tf('wrongBookWrongCount', { count: row.wrongCount }) }} · {{ t('wrongBookLastAnswer') }}</span>
                   <span class="answer-text" :class="{ 'is-empty': row.answerText === EMPTY_LABEL }">
                     <TutorialFormattedText v-if="row.answerText !== EMPTY_LABEL" :text="row.answerText" />
                     <template v-else>{{ EMPTY_LABEL }}</template>
                   </span>
                 </p>
                 <p class="item-meta">
-                  <span>{{ tf('wrongBookWrongCount', { count: row.wrongCount }) }}</span>
-                  <span>{{ tf('wrongBookLastWrong', { date: formatDate(row.lastWrongAt) }) }}</span>
-                  <span v-if="row.mastered">{{ t('wrongBookMastered') }}</span>
-                  <span v-else>{{ row.due ? t('wrongBookDueToday') : tf('wrongBookDueDate', { date: formatDate(row.dueAt) })
-                    }}</span>
+                  <span></span>
                   <span v-if="!row.mastered" class="schedule">
                     <span v-for="step in REVIEW_INTERVALS.length" :key="step" class="schedule-dot"
                       :class="{ 'is-on': step <= row.scheduleStep + 1 }"></span>
-                    <span>{{ tf('wrongBookReviewStep', { days: intervalDays(row) }) }}</span>
                   </span>
                 </p>
               </div>
@@ -560,6 +547,8 @@ onBeforeUnmount(() => {
 }
 
 .stat-value {
+  /* 统计数字属于展示层排版，跟页面标题同一套品牌字体（Nunito 只有拉丁与数字） */
+  font-family: var(--font-headings);
   font-size: 1.5rem;
   font-weight: 800;
   line-height: 1.2;
@@ -624,6 +613,7 @@ onBeforeUnmount(() => {
 
 .group-items {
   --m3e-list-container-color: var(--bg-color);
+  margin-left: 2rem;
 }
 
 /* 行内容比默认列表项更密：三段文字 + 动作区，收紧内边距 */
@@ -722,8 +712,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin: 0;
+  margin: 0.5rem 0;
   font-size: 0.75rem;
   color: var(--text-tertiary);
 }

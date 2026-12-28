@@ -49,6 +49,8 @@ interface TutorialSession {
   mode: ViewMode;
   /** 文章视图下的当前文章；测验视图下是测验所属的那篇 */
   topicId: string;
+  /** 停在首页：此时 seriesId 为 null，但要压住「自动回到上次文章」的兜底 */
+  home?: boolean;
 }
 
 const topicIdsOf = (series: TutorialSeries): string[] => {
@@ -80,6 +82,10 @@ const readSession = (): TutorialSession => {
     const raw = safeStorage.getItem(SESSION_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as TutorialSession;
+      // 首页没有系列：先认这条，否则会被 last_topic 兜底拉回某篇文章
+      if (parsed?.home === true) {
+        return { seriesId: null, mode: 'article', topicId: parsed.topicId || '', home: true };
+      }
       const series = parsed.seriesId ? getSeriesById(parsed.seriesId) : undefined;
       if (series && series.stages.length > 0) {
         return {
@@ -121,7 +127,11 @@ let searchTargetNonce = 0;
 const pendingQuizReturn = ref('');
 
 // 系列：null = 学习首页（欢迎 + 系列卡片），选定后进入该系列的文章/测验视图
-const activeSeriesId = ref<string | null>(propSeries?.id ?? restoredSeries?.id ?? null);
+// 会话里明确停在首页时，首页优先于「外部传入的主题」与「上次系列」
+const startAtHome = session.home === true && !props.mobile;
+const activeSeriesId = ref<string | null>(
+  startAtHome ? null : (propSeries?.id ?? restoredSeries?.id ?? null)
+);
 const activeSeries = computed(() => getSeriesById(activeSeriesId.value));
 const seriesStages = computed(() => activeSeries.value?.stages || []);
 const seriesTitle = computed(() => activeSeries.value?.title || '');
@@ -328,6 +338,7 @@ watch([activeSeriesId, viewMode, () => activeTopicId.value, quizTopicId], () => 
     seriesId: activeSeriesId.value,
     mode: viewMode.value,
     topicId: viewMode.value === 'article' ? activeTopicId.value : quizTopicId.value,
+    home: activeSeriesId.value === null,
   };
   safeStorage.setItem(SESSION_KEY, JSON.stringify(payload));
 }, { immediate: true });

@@ -8,7 +8,8 @@ const PAD = 40;
 const FONT = "'Microsoft YaHei', 'PingFang SC', 'Segoe UI', system-ui, sans-serif";
 const MONO = "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace";
 
-const COLORS = {
+// 导出图的配色跟随应用外观：直接从当前主题变量里取，亮暗切换后导出即为对应一套
+const FALLBACK = {
   bg: '#f6f8fb',
   card: '#ffffff',
   border: '#e2e8f0',
@@ -16,9 +17,29 @@ const COLORS = {
   muted: '#64748b',
   accent: '#3b5bdb',
   accentSoft: '#e7ecfd',
-  warn: '#c2410c',
+  warn: '#ba1a1a',
   track: '#eef2f7',
 };
+
+const readVar = (name: string, fallback: string) => {
+  if (typeof document === 'undefined') return fallback;
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+};
+
+const paletteFromTheme = () => ({
+  bg: readVar('--bg-color', FALLBACK.bg),
+  card: readVar('--surface-color', FALLBACK.card),
+  border: readVar('--outline-variant', FALLBACK.border),
+  text: readVar('--text-color', FALLBACK.text),
+  muted: readVar('--text-secondary', FALLBACK.muted),
+  accent: readVar('--primary', FALLBACK.accent),
+  accentSoft: readVar('--md-sys-color-primary-container', FALLBACK.accentSoft),
+  warn: readVar('--md-sys-color-error', FALLBACK.warn),
+  track: readVar('--md-sys-color-surface-variant', FALLBACK.track),
+});
+
+let COLORS = paletteFromTheme();
 
 const esc = (value: string) => value
   .replace(/&/g, '&amp;')
@@ -69,6 +90,7 @@ const dateLabel = (ts: number) => {
 
 /** 生成整页报告 SVG（宽 900，高度随内容自适应） */
 export function buildReportSvg(model: ReportModel): string {
+  COLORS = paletteFromTheme();
   const seriesRows = model.series.filter(item => item.total > 0 || item.quizTotal > 0);
   const wrongTypeRows = model.wrong.byType.slice(0, 5);
   const wrongSeriesRows = model.wrong.bySeries.slice(0, 5);
@@ -180,7 +202,8 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 /** SVG → PNG（2 倍图，浅色底不透明，适合直接发群 / 贴文档） */
-export async function exportReportPng(model: ReportModel): Promise<void> {
+export async function exportReportPng(model: ReportModel): Promise<string | null> {
+  COLORS = paletteFromTheme();
   const svg = buildReportSvg(model);
   const scale = 2;
   const height = Number(/height="(\d+)"/.exec(svg)?.[1] || 1200);
@@ -202,14 +225,18 @@ export async function exportReportPng(model: ReportModel): Promise<void> {
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-    if (blob) downloadBlob(blob, `${safeName()}.png`);
+    if (!blob) return null;
+    const name = `${safeName()}.png`;
+    downloadBlob(blob, name);
+    return name;
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
 /** 导出单文件静态页（内嵌 SVG，双击即可打开、可直接发出去） */
-export function exportReportHtml(model: ReportModel): void {
+export function exportReportHtml(model: ReportModel): string {
+  COLORS = paletteFromTheme();
   const svg = buildReportSvg(model);
   const html = `<!doctype html>
 <html lang="zh-CN">
@@ -227,5 +254,7 @@ export function exportReportHtml(model: ReportModel): void {
 </head>
 <body><div class="sheet">${svg}</div></body>
 </html>`;
-  downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeName()}.html`);
+  const name = `${safeName()}.html`;
+  downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), name);
+  return name;
 }
