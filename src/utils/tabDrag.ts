@@ -26,3 +26,17 @@ export const resetTabDrag = () => {
   tabDrag.y = 0;
   tabDrag.target = null;
 };
+
+/**
+ * 把 list[from] 移到落点槽位 slot（slot 以移动前的完整列表计：落在第 slot 项之前，length 表示末尾）。
+ * 落点比原位靠后时，移除自身会让槽位左移一格，这里统一换算掉这个偏移，避免「右移一格跑两格」。
+ */
+export const moveItemToSlot = <T>(list: T[], from: number, slot?: number): boolean => {
+  if (from < 0 || from >= list.length) return false;
+  const [item] = list.splice(from, 1);
+  const insertAt = slot === undefined
+    ? list.length
+    : Math.max(0, Math.min(slot > from ? slot - 1 : slot, list.length));
+  list.splice(insertAt, 0, item);
+  return true;
+};

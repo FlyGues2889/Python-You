@@ -504,7 +504,7 @@ export default defineComponent({
 
 .pane-handle {
   position: relative;
-  /* 高于两侧内容（避免被面板内的定位元素压住而抓不到），仍低于状态栏(8)的浮层 */
+  /* 高于两侧内容（避免被面板内的定位元素压住而抓不到），低于非模态浮层与滚动条 */
   z-index: 6;
   flex: none;
   width: 8px;
@@ -517,11 +517,12 @@ export default defineComponent({
   outline: none;
 }
 
-/* 可视宽度只有 8px，手指按上去很难抓稳；用透明扩展区把命中范围加到 24px */
+/* 命中范围就取可见的 8px 条本身，不再向两侧借位：
+   借位会压进相邻面板边缘的滚动条，点滚动条反而开始拖分栏 */
 .pane-handle::after {
   content: '';
   position: absolute;
-  inset: 0 -8px;
+  inset: 0;
   touch-action: none;
 }
 
@@ -532,7 +533,7 @@ export default defineComponent({
 }
 
 .is-vertical > .pane-handle::after {
-  inset: -8px 0;
+  inset: 0;
 }
 
 .handle-line {

@@ -76,7 +76,7 @@ import { checkUpdateOnStartup, appUpdate } from './utils/appUpdate';
 import { addBackendTask, finishBackendTask } from './utils/backendTasks';
 import { setQuizQuestionResult, syncQuizCompletion, getQuizQuestionResult, getTopicQuiz } from './components/tutor/quizData';
 import type { SplitOrientation, DetachedGroupPlacement } from './composables/useEditorTabs';
-import type { TabDropTarget } from './utils/tabDrag';
+import { moveItemToSlot, type TabDropTarget } from './utils/tabDrag';
 import { useLearningSession } from './composables/useLearningSession';
 import { useEditorCommands } from './composables/useEditorCommands';
 
@@ -642,6 +642,14 @@ const handleEditorWindowMessage = (message: { type: string; target?: string; sou
     if (!group || !group.tabIds.includes(tabId)) return;
     group.activeTabId = tabId;
     if (activeGroupId.value === groupId) activeEditorTabId.value = tabId;
+    return;
+  }
+  if (message.type === 'detached:reorder-tab') {
+    const { groupId, tabId, index } = message.payload || {};
+    const group = groups.value.find((g) => g.id === groupId);
+    if (!group || typeof tabId !== 'string' || typeof index !== 'number') return;
+    // 独立窗口里的组不在主窗口布局中：只调整该组自己的顺序，不切换主窗口的活动组
+    moveItemToSlot(group.tabIds, group.tabIds.indexOf(tabId), index);
     return;
   }
   if (message.type === 'detached:save-tab') {

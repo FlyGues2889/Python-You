@@ -17,6 +17,7 @@ import {
   highlightBlockCache,
   joinBlockHtml,
   lineWindow,
+  visualWidth,
   VIEWPORT_THRESHOLD_LINES,
   type LineBlocks,
 } from '../utils/lineHighlight';
@@ -37,7 +38,8 @@ const props = withDefaults(defineProps<{
   focused?: boolean;
   /** 只有最近拆分出的编辑器组显示拆分按钮，避免多组时每栏都出现入口 */
   showSplit?: boolean;
-  /** 独立窗口里禁用标签拖拽，避免产生当前窗口无法处理的落点 */
+  /** 是否允许把标签拖到组边缘拆分；独立窗口只有单组，关闭后只保留标签条上的排序落点 */
+  tabDropSplit?: boolean;
   tabDragEnabled?: boolean;
   splitHorizontal?: 'before' | 'after';
   splitVertical?: 'before' | 'after';
@@ -52,6 +54,7 @@ const props = withDefaults(defineProps<{
   commandActive?: boolean;
 }>(), {
   showSplit: true,
+  tabDropSplit: true,
   tabDragEnabled: true,
 });
 
@@ -76,6 +79,12 @@ const emit = defineEmits<{
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const lineNumbersRef = ref<HTMLDivElement | null>(null);
 const codeHighlightRef = ref<HTMLPreElement | null>(null);
+// 代码区横向滚动：外层 wrapper 承载弹层/滚动条，scrollView 负责横向滚动，
+// scrollContent 按最长行撑宽（正文与高亮层同在内容层里一起横向移动）
+const codeAreaRef = ref<HTMLDivElement | null>(null);
+const codeScrollRef = ref<HTMLDivElement | null>(null);
+const codeContentWidth = ref(0);
+const scrollContentStyle = computed(() => (codeContentWidth.value > 0 ? { width: `${codeContentWidth.value}px` } : {}));
 
 // 运行会话状态由门面统一维护（阶段 3）：三个运行入口共用 pythonRunner.isRunning
 const isExecuting = computed(() => pythonRunner.isRunning.value);
@@ -203,9 +212,9 @@ const overlayHtml = computed(() =>
 // 所以 spacer + 块 + spacer 全部在这里拼，模板里不留任何空白。
 const overlayMarkup = computed(() => {
   const win = overlayWindow.value;
-  const height = useViewportRender.value
-    ? ` style="height:${Math.max(1, win.end - win.start) * lineHeightPx.value}px"`
-    : '';
+  // 行块高度始终按行数写死：末尾空行在 <pre> 里不产生行盒，不给高度会让图层矮一行，
+  // 滚动到底部时光标高亮层滚不到位、文字比光标低一行
+  const height = ` style="height:${Math.max(1, win.end - win.start) * lineHeightPx.value}px"`;
   const top = win.topPad > 0 ? `<div class="hl-spacer" style="height:${win.topPad}px"></div>` : '';
   const bottom = win.bottomPad > 0 ? `<div class="hl-spacer" style="height:${win.bottomPad}px"></div>` : '';
   return `${top}<div class="hl-block"${height}>${overlayHtml.value}</div>${bottom}`;
@@ -344,18 +353,19 @@ const updateScrollbarGeometry = () => {
     }
   }
 
-  // 水平条
+  // 水平条：横向滚动由 codeScrollRef 承载（textarea 横向不再滚动）
   const hTrack = hScrollbarRef.value;
   const hThumb = hScrollThumbRef.value;
-  if (hTrack && hThumb) {
-    const canH = el.scrollWidth > el.clientWidth;
+  const view = codeScrollRef.value;
+  if (hTrack && hThumb && view) {
+    const canH = view.scrollWidth > view.clientWidth + 0.5;
     hTrack.style.visibility = canH ? 'visible' : 'hidden';
     if (canH) {
       const trackW = hTrack.clientWidth;
-      const thumbW = Math.max(32, (el.clientWidth / el.scrollWidth) * trackW);
-      const maxScroll = el.scrollWidth - el.clientWidth;
+      const thumbW = Math.max(32, (view.clientWidth / view.scrollWidth) * trackW);
+      const maxScroll = view.scrollWidth - view.clientWidth;
       hThumb.style.width = `${thumbW}px`;
-      hThumb.style.left = `${(el.scrollLeft / maxScroll) * (trackW - thumbW)}px`;
+      hThumb.style.left = `${(view.scrollLeft / maxScroll) * (trackW - thumbW)}px`;
     }
   }
 };
@@ -374,23 +384,24 @@ const showScrollbars = () => {
 // 点击轨道跳转 / 按住 thumb 拖动：指针位置映射为 scrollTop/scrollLeft
 const startScrollDrag = (e: PointerEvent, axis: 'vertical' | 'horizontal') => {
   const el = textareaRef.value;
+  const view = codeScrollRef.value;
   const track = axis === 'vertical' ? vScrollbarRef.value : hScrollbarRef.value;
   const thumb = axis === 'vertical' ? vScrollThumbRef.value : hScrollThumbRef.value;
-  if (!el || !track || !thumb) return;
+  if (!track || !thumb || (axis === 'vertical' ? !el : !view)) return;
   e.preventDefault();
 
   const scrollToPointer = (ev: PointerEvent) => {
     const rect = track!.getBoundingClientRect();
     if (axis === 'vertical') {
       const thumbH = thumb!.offsetHeight;
-      const maxScroll = el.scrollHeight - el.clientHeight;
+      const maxScroll = el!.scrollHeight - el!.clientHeight;
       const ratio = maxScroll > 0 ? (ev.clientY - rect.top - thumbH / 2) / (rect.height - thumbH) : 0;
-      el.scrollTop = Math.max(0, Math.min(1, ratio)) * maxScroll;
+      el!.scrollTop = Math.max(0, Math.min(1, ratio)) * maxScroll;
     } else {
       const thumbW = thumb!.offsetWidth;
-      const maxScroll = el.scrollWidth - el.clientWidth;
+      const maxScroll = view!.scrollWidth - view!.clientWidth;
       const ratio = maxScroll > 0 ? (ev.clientX - rect.left - thumbW / 2) / (rect.width - thumbW) : 0;
-      el.scrollLeft = Math.max(0, Math.min(1, ratio)) * maxScroll;
+      view!.scrollLeft = Math.max(0, Math.min(1, ratio)) * maxScroll;
     }
   };
 
@@ -424,6 +435,16 @@ watch(
   () => nextTick(() => measureCodeViewport())
 );
 
+// 纵向滚动同步：行号列、高亮层、诊断层都是独立滚动容器，必须与 textarea 的 scrollTop 严格一致
+const syncLayerScroll = () => {
+  const el = textareaRef.value;
+  if (!el) return;
+  const top = el.scrollTop;
+  if (lineNumbersRef.value) lineNumbersRef.value.scrollTop = top;
+  if (codeHighlightRef.value) codeHighlightRef.value.scrollTop = top;
+  if (warningRef.value) warningRef.value.scrollTop = top;
+};
+
 // Sync scrolling between textarea, line numbers, and highlight layer
 const handleScroll = () => {
   hideHoverTooltip(); // 滚动时悬停提示位置失效，直接隐藏
@@ -438,26 +459,36 @@ const handleScroll = () => {
     if (viewportHeightPx.value !== textareaRef.value.clientHeight) {
       viewportHeightPx.value = textareaRef.value.clientHeight;
     }
-    if (lineNumbersRef.value) {
-      lineNumbersRef.value.scrollTop = textareaRef.value.scrollTop;
-    }
-    if (codeHighlightRef.value) {
-      codeHighlightRef.value.scrollTop = textareaRef.value.scrollTop;
-      codeHighlightRef.value.scrollLeft = textareaRef.value.scrollLeft;
-    }
-    if (warningRef.value) {
-      warningRef.value.scrollTop = textareaRef.value.scrollTop;
-      warningRef.value.scrollLeft = textareaRef.value.scrollLeft;
-    }
+    // 高亮层/诊断层与正文同在横向内容层里，横向由 codeScrollRef 统一滚动，这里同步纵向
+    syncLayerScroll();
     updateScrollbarGeometry();
     showScrollbars();
   }
 };
 
-// 内容 / 字号 / 主题变化后重算滚动条几何
+// 图层 DOM 更新会改变自身 scrollHeight：更新前写入的 scrollTop 可能被旧高度截断，
+// 更新后必须按 textarea 当前位置再同步一次，否则文字与光标相差数 px（Enter 后尤其明显）
 watch(
-  () => [props.config?.fontSize, props.config?.tabSize, props.codeTheme || props.config?.codeTheme, activeTab.value?.content],
-  () => nextTick(updateScrollbarGeometry)
+  () => [
+    overlayWindow.value,
+    linesCount.value,
+    renderedBlocks.value,
+    activeTab.value?.id,
+    scrollTopPx.value,
+    viewportHeightPx.value,
+    lineHeightPx.value,
+  ],
+  () => syncLayerScroll(),
+  { flush: 'post' }
+);
+
+// 内容 / 字号 / 主题变化后重算内容宽度与滚动条几何
+watch(
+  () => [props.config?.fontSize, props.config?.tabSize, props.codeTheme || props.config?.codeTheme, activeTab.value?.id, activeTab.value?.content],
+  () => nextTick(() => {
+    measureContentWidth();
+    updateScrollbarGeometry();
+  })
 );
 
 // Track cursor position
@@ -479,6 +510,10 @@ const updateCursorPosition = () => {
 
   // 光标已离开补全词尾：关闭弹层（点击别处、Home/End、左右键都会走到这里）
   if (completionVisible.value && !isCompletionRangeCurrent()) closeCompletions();
+
+  // 光标靠近左右边界时同步横向滚动，保证定位字符与左右边界都留出空间
+  revealCaretHorizontally();
+  revealCaretVertically();
 };
 
 /* ==================== 内容变更的唯一通道 ==================== */
@@ -631,13 +666,6 @@ const applyCursor = (line: number, col: number) => {
   el.setSelectionRange(offset, offset);
   const style = getComputedStyle(el);
   const fontSize = parseFloat(style.fontSize) || 15;
-  const paddingLeft = parseFloat(style.paddingLeft) || 12;
-  const caretX = paddingLeft + measureTextWidth((lines[targetLine - 1] ?? '').slice(0, targetColInLine), style.font);
-  if (caretX - el.scrollLeft < paddingLeft) {
-    el.scrollLeft = Math.max(0, caretX - paddingLeft);
-  } else if (caretX - el.scrollLeft > el.clientWidth - paddingLeft) {
-    el.scrollLeft = Math.max(0, caretX - el.clientWidth + paddingLeft);
-  }
   el.scrollTop = Math.max(0, (targetLine - 3) * fontSize * 1.5);
   updateCursorPosition();
 };
@@ -908,9 +936,127 @@ const measureTextWidth = (text: string, font: string): number => {
   return ctx.measureText(text).width;
 };
 
+// Tab 按制表位展开后再量宽，否则含 Tab 的行会低估光标横坐标
+const expandTabsForMeasure = (text: string, tabSize: number): string => {
+  if (!text.includes('\t')) return text;
+  let out = '';
+  for (const ch of text) {
+    if (ch === '\t') out += ' '.repeat(tabSize - (out.length % tabSize));
+    else out += ch;
+  }
+  return out;
+};
+
+/* ---- 横向滚动预留与光标留白 ----
+   textarea 原生横向滚动不把 padding-right 计入滚动范围，末字符会贴住右边界。
+   改为外层 codeScrollRef 负责横向滚动，内容层按「最长行宽 + 左内边距 + 右侧留白」撑开：
+   正文依旧铺满整个代码区，滚到最右时行末距右边界仍有 CODE_END_GAP，
+   光标移动时由 revealCaretHorizontally 维持 CODE_CARET_MARGIN 的右侧空间 */
+const CODE_END_GAP = 120;
+const CODE_CARET_MARGIN = 120;
+const CODE_CONTENT_SLACK = 24;
+
+const measureContentWidth = () => {
+  const el = textareaRef.value;
+  const area = codeAreaRef.value;
+  if (!el || !area) return;
+  const areaW = area.clientWidth;
+  const style = getComputedStyle(el);
+  const paddingLeft = parseFloat(style.paddingLeft) || 12;
+  const paddingRight = parseFloat(style.paddingRight) || CODE_END_GAP;
+  const tabSize = props.config?.tabSize || 4;
+  const text = el.value;
+  // 只对列宽（CJK 记 2 列、Tab 展开）最长的行做一次精确测宽
+  let maxCols = 0;
+  let widest = '';
+  let start = 0;
+  while (start <= text.length) {
+    const nl = text.indexOf('\n', start);
+    const line = text.slice(start, nl === -1 ? text.length : nl);
+    const expanded = line.includes('\t') ? expandTabsForMeasure(line, tabSize) : line;
+    const cols = visualWidth(expanded);
+    if (cols > maxCols) {
+      maxCols = cols;
+      widest = expanded;
+    }
+    if (nl === -1) break;
+    start = nl + 1;
+  }
+  const textW = measureTextWidth(widest, style.font);
+  const width = Math.max(areaW, Math.ceil(paddingLeft + textW + CODE_CONTENT_SLACK + paddingRight));
+  if (width !== codeContentWidth.value) {
+    codeContentWidth.value = width;
+    nextTick(updateScrollbarGeometry);
+  }
+};
+
+const revealCaretHorizontally = () => {
+  const el = textareaRef.value;
+  const view = codeScrollRef.value;
+  if (!el || !view) return;
+  const style = getComputedStyle(el);
+  const paddingLeft = parseFloat(style.paddingLeft) || 12;
+  const before = el.value.substring(0, el.selectionStart);
+  const lineText = before.slice(before.lastIndexOf('\n') + 1);
+  const caretX = paddingLeft + measureTextWidth(expandTabsForMeasure(lineText, props.config?.tabSize || 4), style.font);
+  const viewW = view.clientWidth;
+  const maxScroll = Math.max(0, view.scrollWidth - viewW);
+  let next = view.scrollLeft;
+  if (caretX - next > viewW - CODE_CARET_MARGIN) {
+    next = caretX - viewW + CODE_CARET_MARGIN;
+  }
+  if (caretX - next < paddingLeft) {
+    next = caretX - paddingLeft;
+  }
+  next = Math.max(0, Math.min(next, maxScroll));
+  if (Math.abs(next - view.scrollLeft) > 0.5) view.scrollLeft = next;
+};
+
+// 光标纵向跟随：程序化改值（Enter 自动缩进、Tab、自动配对、撤销等）会先写 value 再恢复旧 scrollTop，
+// 浏览器对光标的自动滚动因此被抹掉；光标不降落在当前视口内时补一次最小滚动
+const revealCaretVertically = () => {
+  const el = textareaRef.value;
+  if (!el) return;
+  const style = getComputedStyle(el);
+  const lineHeight = parseFloat(style.lineHeight) || (props.config?.fontSize || 15) * 1.5;
+  const paddingTop = parseFloat(style.paddingTop) || 12;
+  const caretOffset = el.selectionDirection === 'backward' ? el.selectionStart : el.selectionEnd;
+  const before = el.value.substring(0, caretOffset);
+  let caretLine = 1;
+  for (let i = 0; i < before.length; i += 1) if (before.charCodeAt(i) === 10) caretLine += 1;
+  const caretTop = paddingTop + (caretLine - 1) * lineHeight;
+  const caretBottom = caretTop + lineHeight;
+  const viewTop = el.scrollTop;
+  const viewBottom = viewTop + el.clientHeight;
+  let next = viewTop;
+  if (caretTop < viewTop) next = caretTop;
+  else if (caretBottom > viewBottom) next = caretBottom - el.clientHeight;
+  if (Math.abs(next - viewTop) <= 0.5) return;
+  const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+  el.scrollTop = Math.max(0, Math.min(next, maxScroll));
+  handleScroll();
+};
+
+// 方向键按住连发、鼠标拖选、输入法等不经过 keyup 的光标变化也要跟住
+const onDocumentSelectionChange = () => {
+  const el = textareaRef.value;
+  if (!el || document.activeElement !== el) return;
+  revealCaretHorizontally();
+  revealCaretVertically();
+};
+
+const handleHorizontalScroll = () => {
+  hideHoverTooltip();
+  if (completionVisible.value && textareaRef.value) {
+    completionPos.value = computePopupPosition(textareaRef.value.selectionStart);
+  }
+  updateScrollbarGeometry();
+  showScrollbars();
+};
+
 const computePopupPosition = (caret: number) => {
   const el = textareaRef.value;
-  const wrapper = el?.parentElement;
+  const wrapper = codeAreaRef.value;
   if (!el || !wrapper) return { left: 12, top: 12 };
 
   const text = el.value;
@@ -926,7 +1072,7 @@ const computePopupPosition = (caret: number) => {
   const paddingTop = parseFloat(style.paddingTop) || 12;
   const paddingLeft = parseFloat(style.paddingLeft) || 12;
 
-  const caretX = paddingLeft + measureTextWidth(lines[lineIdx].slice(0, col), font) - el.scrollLeft;
+  const caretX = paddingLeft + measureTextWidth(lines[lineIdx].slice(0, col), font) - (codeScrollRef.value?.scrollLeft || 0);
   const caretY = paddingTop + lineIdx * lineHeight - el.scrollTop;
 
   const wrapperH = wrapper.clientHeight;
@@ -1010,7 +1156,7 @@ const handleTextareaMousemove = (e: MouseEvent) => {
 
 const computeHoverTooltip = (e: MouseEvent) => {
   const el = textareaRef.value;
-  const wrapper = el?.parentElement;
+  const wrapper = codeAreaRef.value;
   if (!el || !wrapper || !activeTab.value) { hideHoverTooltip(); return; }
   // 补全弹层打开时不显示悬停提示，避免互相干扰
   if (completionVisible.value) { hideHoverTooltip(); return; }
@@ -1023,7 +1169,7 @@ const computeHoverTooltip = (e: MouseEvent) => {
 
   const wrapperRect = wrapper.getBoundingClientRect();
   const yInText = e.clientY - wrapperRect.top - paddingTop + el.scrollTop;
-  const xInText = e.clientX - wrapperRect.left - paddingLeft + el.scrollLeft;
+  const xInText = e.clientX - wrapperRect.left - paddingLeft + (codeScrollRef.value?.scrollLeft || 0);
 
   const row = Math.floor(yInText / lineHeight);
   const lines = el.value.split('\n');
@@ -1746,9 +1892,7 @@ const warningOverlayHtml = computed(() => {
 // 告警层与高亮层共用同一窗口与块结构，同样整段 HTML 输出，避免 <pre> 空白节点
 const warningMarkup = computed(() => {
   const win = overlayWindow.value;
-  const height = useViewportRender.value
-    ? ` style="height:${Math.max(1, win.end - win.start) * lineHeightPx.value}px"`
-    : '';
+  const height = ` style="height:${Math.max(1, win.end - win.start) * lineHeightPx.value}px"`;
   const top = win.topPad > 0 ? `<div class="hl-spacer" style="height:${win.topPad}px"></div>` : '';
   const bottom = win.bottomPad > 0 ? `<div class="hl-spacer" style="height:${win.bottomPad}px"></div>` : '';
   return `${top}<div class="hl-block"${height}>${warningOverlayHtml.value}</div>${bottom}`;
@@ -1878,6 +2022,8 @@ const computeDropTarget = (x: number, y: number): TabDropTarget | null => {
   }
 
   // 单栏也允许拖到边缘拆分；落点不在标签条上时按组区域计算拆分方向。
+  // 独立窗口（只有单组、无拆分动作）只接受标签条上的排序落点
+  if (props.tabDropSplit === false) return null;
   const hit = document.elementFromPoint(x, y) as HTMLElement | null;
   const groupEl = hit?.closest('[data-editor-group-id]') as HTMLElement | null;
   const groupId = groupEl?.dataset.editorGroupId || '';
@@ -2024,16 +2170,20 @@ onMounted(() => {
     tabsResizeObserver = new ResizeObserver(updateTabsScrollState);
     tabsResizeObserver.observe(el);
   }
+  document.addEventListener('selectionchange', onDocumentSelectionChange);
   nextTick(() => {
+    measureContentWidth();
     updateScrollbarGeometry();
     measureCodeViewport();
     if (textareaRef.value && !editorScrollbarObserver) {
-      // 窗口 / 面板尺寸变化（split-pane 拖拽等）时重算滚动条与可视行数
+      // 窗口 / 面板尺寸变化（split-pane 拖拽等）时重算内容宽度、滚动条与可视行数
       editorScrollbarObserver = new ResizeObserver(() => {
+        measureContentWidth();
         updateScrollbarGeometry();
         measureCodeViewport();
       });
       editorScrollbarObserver.observe(textareaRef.value);
+      if (codeAreaRef.value) editorScrollbarObserver.observe(codeAreaRef.value);
     }
   });
 });
@@ -2046,6 +2196,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleAltKeyDown);
   window.removeEventListener('keyup', handleAltKeyUp);
   window.removeEventListener('blur', handleWindowBlur);
+  document.removeEventListener('selectionchange', onDocumentSelectionChange);
   tabsResizeObserver?.disconnect();
   tabsResizeObserver = null;
   editorScrollbarObserver?.disconnect();
@@ -2203,15 +2354,19 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Textarea Code Area -->
-        <div class="code-area-wrapper">
-          <pre ref="codeHighlightRef" class="code-highlight-overlay" aria-hidden="true" :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }"><code class="hljs" :style="overlayCodeStyle" v-html="overlayMarkup"></code></pre>
-          <pre ref="warningRef" class="warning-overlay" aria-hidden="true" :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }"><code :style="overlayCodeStyle" v-html="warningMarkup"></code></pre>
-          <textarea ref="textareaRef" :value="activeTab.content" wrap="off" class="code-textarea"
-            :readonly="!!activeTab.readOnly"
-            :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }" spellcheck="false"
-            autocomplete="off" autocorrect="off" autocapitalize="off" @input="handleInput" @keydown="handleKeyDown"
-            @scroll="handleScroll" @wheel="handleWheelZoom" @click="updateCursorPosition" @keyup="updateCursorPosition"
-            @blur="closeCompletions" @mousemove="handleTextareaMousemove" @mouseleave="hideHoverTooltip"></textarea>
+        <div ref="codeAreaRef" class="code-area-wrapper">
+          <div ref="codeScrollRef" class="code-scroll-view" @scroll="handleHorizontalScroll">
+            <div class="code-scroll-content" :style="scrollContentStyle">
+              <pre ref="codeHighlightRef" class="code-highlight-overlay" aria-hidden="true" :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }"><code class="hljs" :style="overlayCodeStyle" v-html="overlayMarkup"></code></pre>
+              <pre ref="warningRef" class="warning-overlay" aria-hidden="true" :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }"><code :style="overlayCodeStyle" v-html="warningMarkup"></code></pre>
+              <textarea ref="textareaRef" :value="activeTab.content" wrap="off" class="code-textarea"
+                :readonly="!!activeTab.readOnly"
+                :style="{ fontSize: `${config.fontSize || 15}px`, tabSize: config.tabSize || 4 }" spellcheck="false"
+                autocomplete="off" autocorrect="off" autocapitalize="off" @input="handleInput" @keydown="handleKeyDown"
+                @scroll="handleScroll" @wheel="handleWheelZoom" @click="updateCursorPosition" @keyup="updateCursorPosition"
+                @blur="closeCompletions" @mousemove="handleTextareaMousemove" @mouseleave="hideHoverTooltip"></textarea>
+            </div>
+          </div>
 
           <!-- 代码悬停用法提示（VS Code hover 风格）：悬停关键字/函数/模块名显示简略用法 -->
           <CodeUsageTooltip :visible="hoverTooltip.visible" :syntax="hoverTooltip.syntax"
@@ -2516,7 +2671,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: hidden;
   background-color: var(--surface-2);
-  border-radius: 1rem;
+  border-radius: 0;
 }
 
 .empty-editor-content {
@@ -2569,6 +2724,7 @@ kbd {
   z-index: 7;
   box-sizing: border-box;
   border: 2px solid var(--secondary);
+  /* 与终端焦点框一致：贴在父容器上，跟随卡片 16px 圆角 */
   border-radius: 1rem;
   opacity: 0;
   pointer-events: none;
@@ -2619,7 +2775,7 @@ kbd {
 .line-num {
   height: 1.5em;
   line-height: 1.5;
-  padding-right: 4px;
+  padding-right: 0.5rem;
   border-radius: 4px;
   cursor: pointer; /* 点一下选整行 */
   transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
@@ -2650,6 +2806,28 @@ kbd {
   height: 100%;
   overflow: hidden;
   background-color: var(--bg-color);
+}
+
+/* 横向滚动容器：隐藏原生滚动条，由自绘横向滚动条驱动；纵向仍由内部 textarea 自己滚 */
+.code-scroll-view {
+  position: absolute;
+  inset: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.code-scroll-view::-webkit-scrollbar {
+  display: none;
+}
+
+/* 内容层按最长行撑宽（--code-content-width 由脚本测量后写在内联 style 上），
+   正文与高亮层/警告层同层，横向一起移动 */
+.code-scroll-content {
+  position: relative;
+  height: 100%;
+  min-width: 100%;
+  width: 100%;
 }
 
 /* Floating Find & Replace Widget */
@@ -2753,7 +2931,8 @@ kbd {
   word-break: normal;
   word-wrap: normal;
   overflow-wrap: normal;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   tab-size: 4;
   box-sizing: border-box;
   z-index: 2;
@@ -2795,32 +2974,39 @@ kbd {
   pointer-events: none;
 }
 
-/* 默认 4px 细条；hover / 拖拽时加宽到 12px 方便抓取（垂直条右缘不动向左扩，
-   水平条底缘不动向上扩，不遮文字：textarea 底部 padding 12px） */
+/* 默认 10px；hover / 拖拽时加宽到 14px 方便抓取（垂直条右缘不动向左扩，
+   水平条底缘不动向上扩，不遮文字：textarea 底部 padding 12px）。
+   层级高于分栏把手(6)：把手命中区压进代码区时，滚动条优先响应 */
+.custom-scrollbar {
+  z-index: 7;
+}
+
 .custom-scrollbar.vertical {
   right: 0;
-  top: 2px;
-  bottom: 2px;
-  width: 4px;
+  /* 上下各让出 16px（卡片圆角半径），thumb 滑到两端也不会被圆角弧裁掉 */
+  top: 16px;
+  bottom: 16px;
+  width: 10px;
   transition: opacity var(--motion-effects), width var(--motion-spatial-fast);
 }
 
 .custom-scrollbar.vertical:hover,
 .custom-scrollbar.vertical.is-dragging {
-  width: 12px;
+  width: 14px;
 }
 
 .custom-scrollbar.horizontal {
-  left: 2px;
-  right: 2px;
+  /* 左右各让出 16px（卡片圆角半径）：滚回最左/最右时 thumb 端头不再与圆角弧相交 */
+  left: 16px;
+  right: 16px;
   bottom: 0;
-  height: 4px;
+  height: 10px;
   transition: opacity var(--motion-effects), height var(--motion-spatial-fast);
 }
 
 .custom-scrollbar.horizontal:hover,
 .custom-scrollbar.horizontal.is-dragging {
-  height: 12px;
+  height: 14px;
 }
 
 .custom-scrollbar-thumb {

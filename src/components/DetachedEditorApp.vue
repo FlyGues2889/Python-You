@@ -10,6 +10,7 @@ import { closeWindow, isWindowMaximized, maximizeWindow, minimizeWindow, onWindo
 import { nativeApi } from '../utils/native';
 import { onEditorWindowMessage, postEditorWindowMessage } from '../utils/editorWindowBus';
 import { diagnosticsCounts } from '../utils/diagnostics';
+import { moveItemToSlot } from '../utils/tabDrag';
 
 // 独立窗口只承载一个编辑器组，内容与主窗口保持同步。
 const { t, tf } = useI18n();
@@ -156,6 +157,20 @@ const selectTab = (tabId: string) => {
   });
 };
 
+// 独立窗口只有单组：标签条内可以拖动排序，排序结果回传主窗口保持两边一致
+const handleTabDrop = (payload: { tabId: string; target?: { kind?: string; index?: number } }) => {
+  const target = payload.target;
+  if (!target || target.kind !== 'tab' || typeof target.index !== 'number') return;
+  const from = tabs.value.findIndex((tab) => tab.id === payload.tabId);
+  if (from === -1 || !moveItemToSlot(tabs.value, from, target.index)) return;
+  activeTabId.value = payload.tabId;
+  void postEditorWindowMessage({
+    type: 'detached:reorder-tab',
+    source: windowId,
+    payload: { groupId, tabId: payload.tabId, index: target.index },
+  });
+};
+
 const closeTab = (tabId: string) => {
   const tab = tabs.value.find((item) => item.id === tabId);
   if (tab?.isDirty && !window.confirm(t('detachedCloseUnsaved'))) return;
@@ -272,7 +287,7 @@ onBeforeUnmount(() => {
           :active-tab-id="activeTabId"
           :focused="false"
           :show-split="false"
-          :tab-drag-enabled="false"
+          :tab-drop-split="false"
           :config="config"
           :workspace-files="[]"
           :code-theme="codeTheme"
@@ -290,7 +305,7 @@ onBeforeUnmount(() => {
           @contextmenu-editor="() => {}"
           @jump-to-file="() => {}"
           @contextmenu-tab="() => {}"
-          @tab-drop="() => {}"
+          @tab-drop="handleTabDrop"
           @split-group="() => {}"
         />
       </m3e-content-pane>

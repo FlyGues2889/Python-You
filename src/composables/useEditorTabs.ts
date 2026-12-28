@@ -9,6 +9,7 @@ import { absPath, nativeApi } from '../utils/native';
 import { safeStorage } from '../utils/storage';
 import { t } from '../utils/i18n';
 import { clearDiagnostics } from '../utils/diagnostics';
+import { moveItemToSlot } from '../utils/tabDrag';
 
 const SESSION_KEY = 'python_you_session';
 
@@ -734,9 +735,7 @@ export function useEditorTabs(deps: EditorTabsDeps) {
     if (sameGroup) {
       const from = target.tabIds.indexOf(tabId);
       if (from === -1) return;
-      target.tabIds.splice(from, 1);
-      const to = index === undefined ? target.tabIds.length : Math.max(0, Math.min(index, target.tabIds.length));
-      target.tabIds.splice(to, 0, tabId);
+      moveItemToSlot(target.tabIds, from, index);
       target.activeTabId = tabId;
       activeGroupId.value = target.id;
       activeEditorTabId.value = tabId;
@@ -753,10 +752,7 @@ export function useEditorTabs(deps: EditorTabsDeps) {
 
     if (target.tabIds.includes(tabId)) {
       if (index !== undefined) {
-        const from = target.tabIds.indexOf(tabId);
-        target.tabIds.splice(from, 1);
-        const to = Math.max(0, Math.min(index, target.tabIds.length));
-        target.tabIds.splice(to, 0, tabId);
+        moveItemToSlot(target.tabIds, target.tabIds.indexOf(tabId), index);
       }
       target.activeTabId = tabId;
       activeGroupId.value = target.id;
