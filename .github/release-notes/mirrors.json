@@ -1,5 +1,7 @@
 [
   { "id": "gh-proxy", "label": "gh-proxy（公共）", "prefix": "https://gh-proxy.com/" },
-  { "id": "ghfast", "label": "ghfast.top（公共）", "prefix": "https://ghfast.top/" },
-  { "id": "ghproxy-net", "label": "ghproxy.net（公共）", "prefix": "https://ghproxy.net/" }
+  { "id": "gh-proxy-org", "label": "gh-proxy.org（公共）", "prefix": "https://gh-proxy.org/" },
+  { "id": "gh-proxy-cc", "label": "gh-proxy.cc（公共）", "prefix": "https://www.gh-proxy.cc/" },
+  { "id": "ghproxy-net", "label": "ghproxy.net（公共）", "prefix": "https://ghproxy.net/" },
+  { "id": "ghfast", "label": "ghfast.top（公共）", "prefix": "https://ghfast.top/" }
 ]
