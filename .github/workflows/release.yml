@@ -95,3 +95,23 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md
+
+      # 版本清单由站点托管（docs/update/latest.json），自更新优先读它
+      - name: Publish update manifest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          node scripts/release-manifest.mjs --tag "$GITHUB_REF_NAME" --exe "$EXE_PATH"
+          git add docs/update/latest.json
+          if git diff --cached --quiet; then
+            echo "manifest unchanged"
+            exit 0
+          fi
+          git commit -m "chore(release): 更新版本清单 $GITHUB_REF_NAME [skip ci]"
+          git push origin main || { git pull --rebase origin main && git push origin main; }
