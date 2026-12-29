@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import AppDialog from './AppDialog.vue';
 import { ref, computed, onMounted, watch } from 'vue';
 import { pythonRunner } from '../utils/pythonRunner';
 import { ConsoleOutput, FSItem } from '../types';
@@ -655,19 +656,23 @@ const handleUninstall = async (pkgName: string) => {
     </m3e-tabs>
 
     <!-- 安装确认（NFR-5.3）：包名、来源与风险提示 -->
-    <m3e-dialog :open="!!pendingInstall" @cancel="pendingInstall = null" @closed="pendingInstall = null">
-      <span slot="header" class="pkg-dialog-title-row">
-        <span class="material-symbols-rounded pkg-dialog-icon">download</span>
-        <span class="pkg-dialog-title">{{ t('pkgConfirmTitle') }}</span>
-      </span>
+    <AppDialog :open="!!pendingInstall" @cancel="pendingInstall = null" @closed="pendingInstall = null">
+      <template #header>
+        <span class="pkg-dialog-title-row">
+          <span class="material-symbols-rounded pkg-dialog-icon">download</span>
+          <span class="pkg-dialog-title">{{ t('pkgConfirmTitle') }}</span>
+        </span>
+      </template>
       <p class="pkg-dialog-desc">{{ installTargetText }}</p>
       <p class="pkg-dialog-desc is-risk">{{ t('pkgConfirmRisk') }}</p>
-      <div slot="actions" class="pkg-dialog-actions">
-        <m3e-button variant="text" size="small" @click="pendingInstall = null">{{ t('cancel') }}</m3e-button>
-        <m3e-button variant="filled" size="small" @click="handleConfirmInstall">{{ t('pkgConfirmInstall') }}
-        </m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="pkg-dialog-actions">
+          <m3e-button variant="text" size="small" @click="pendingInstall = null">{{ t('cancel') }}</m3e-button>
+          <m3e-button variant="filled" size="small" @click="handleConfirmInstall">{{ t('pkgConfirmInstall') }}
+          </m3e-button>
+        </div>
+      </template>
+    </AppDialog>
   </m3e-content-pane>
 </template>
 

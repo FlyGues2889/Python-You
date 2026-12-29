@@ -6,6 +6,7 @@ import { toDisplayLines, displayTextOf } from '../utils/consoleLines';
 import { semanticClassOf, isCollapsible, isImage } from '../utils/consoleView';
 import { useReplInput } from '../utils/replInput';
 import { useI18n } from '../utils/i18n';
+import ChartPreviewDialog from './ChartPreviewDialog.vue';
 import { pythonRunner } from '../utils/pythonRunner';
 import { uid } from '../utils/id';
 import { diagnosticsCounts, diagnosticsFiles, diagnosticsState, requestJumpTo } from '../utils/diagnostics';
@@ -20,7 +21,6 @@ const emit = defineEmits<{
   (e: 'clear'): void;
   (e: 'contextmenu-terminal', event: MouseEvent): void;
   (e: 'add-console-output', output: ConsoleOutput): void;
-  (e: 'add-log', output: ConsoleOutput): void;
 }>();
 
 const { t, tf } = useI18n();
@@ -61,7 +61,6 @@ const canShowImages = computed(() => pythonRunner.capabilities.value.images);
 const logLine = (type: ConsoleOutput['type'], text: string) => {
   const out: ConsoleOutput = { id: uid(), type, text, timestamp: new Date().toLocaleTimeString() };
   emit('add-console-output', out);
-  emit('add-log', out);
 };
 
 // 输入模型与交互终端共用（历史、多行续行、粘贴多行）。就是一个普通终端：
@@ -103,12 +102,6 @@ const openTail = computed(() => {
 const displayLines = computed(() => (openTail.value ? allLines.value.slice(0, -1) : allLines.value));
 // 计数按显示行算：流式输出会把同一行拆成很多片段，按片段数会虚高
 const lineCount = computed(() => allLines.value.length);
-
-const inputPlaceholder = computed(() => {
-  if (openTail.value) return t('replFeedingPlaceholder');
-  if (pythonRunner.isRunning.value) return t('replRunningPlaceholder');
-  return '';
-});
 
 const terminalContainerRef = ref<HTMLDivElement | null>(null);
 
@@ -250,16 +243,17 @@ onUnmounted(() => {
              其余时候显示本终端的提示符 >>> / ... -->
           <span v-if="openTail" class="terminal-input-tail">{{ displayTextOf(openTail) }}</span>
           <span v-else class="terminal-input-prompt">{{ prompt }}</span>
-          <input ref="inputRef" v-model="inputLine" class="terminal-input" type="text" :placeholder="inputPlaceholder"
-            autocomplete="off" autocapitalize="off" spellcheck="false" @keydown.enter.prevent="handleEnter"
-            @keydown="handleKeyDown" @focus="ensureInputVisible" @input="onTerminalInput" @paste="handlePaste" />
+          <input ref="inputRef" v-model="inputLine" class="terminal-input" type="text"
+            :aria-label="t('terminalInputAria')" autocomplete="off" autocapitalize="off" spellcheck="false"
+            @keydown.enter.prevent="handleEnter" @keydown="handleKeyDown" @focus="ensureInputVisible"
+            @input="onTerminalInput" @paste="handlePaste" />
         </div>
       </m3e-content-pane>
 
-      <button v-if="userScrolledAway" type="button" class="terminal-jump-latest" :title="t('scrollToLatest')"
+      <m3e-icon-button v-if="userScrolledAway" type="button" class="terminal-jump-latest" :title="t('scrollToLatest')" variant="outlined" size="extra-small" width="wide"
         @click="jumpToLatest">
         <span class="material-symbols-rounded">arrow_downward</span>
-      </button>
+      </m3e-icon-button>
     </div>
 
     <!-- 问题列表：按打开的文件分组；错误 / 警告在文件下一级平铺，靠行首图标区分 -->
@@ -291,19 +285,7 @@ onUnmounted(() => {
       </m3e-action-list>
     </div>
 
-    <!-- 图表放大查看（终端里高度受限，细节看不清时可以点开） -->
-    <m3e-dialog class="chart-preview-dialog" :open="!!previewImage" @cancel="previewImage = null"
-      @closed="previewImage = null">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="m3e-dialog-title">{{ t('chartPreviewTitle') }}</span>
-      </span>
-      <div v-if="previewImage" class="chart-preview-stage">
-        <img class="chart-preview" :src="previewImage" alt="matplotlib chart" />
-      </div>
-      <div slot="actions" class="chart-preview-actions">
-        <m3e-button variant="filled" size="small" @click="previewImage = null">{{ t('closeTitle') }}</m3e-button>
-      </div>
-    </m3e-dialog>
+    <ChartPreviewDialog :open="!!previewImage" :src="previewImage" @close="previewImage = null" />
   </div>
 </template>
 
@@ -380,25 +362,10 @@ onUnmounted(() => {
   right: 14px;
   bottom: 14px;
   z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid var(--border-color-muted);
-  border-radius: 50%;
-  background-color: var(--surface-variant);
-  color: var(--text-color);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
   cursor: pointer;
   transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
 }
 
-.terminal-jump-latest:hover {
-  background-color: var(--secondary-container);
-  color: var(--secondary);
-}
 
 .terminal-jump-latest .material-symbols-rounded {
   font-size: 18px;
@@ -549,34 +516,6 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-/* 弹窗宽度取屏幕能给的最宽（全局 m3e-dialog 限到 26rem，图表预览需要更宽），
-   图片只在这个宽度里等比缩放，不反过来决定弹窗有多宽 */
-.chart-preview-dialog {
-  --m3e-dialog-max-width: min(92vw, 1200px);
-  --m3e-dialog-min-width: min(92vw, 1200px);
-}
-
-.chart-preview-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: min(70vh, 720px);
-}
-
-.chart-preview {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  border-radius: 12px;
-  background: #fff;
-}
-
-.chart-preview-actions {
-  display: flex;
-  justify-content: flex-end;
-}
 
 .terminal-img {
   max-width: min(100%, 460px);
@@ -623,11 +562,6 @@ onUnmounted(() => {
   font-size: inherit;
   color: inherit;
   caret-color: var(--primary);
-}
-
-.terminal-input::placeholder {
-  color: var(--text-secondary);
-  opacity: 1;
 }
 
 /* ---------- 输出 / 问题 标签页（与编辑器标签同款，无关闭按钮） ---------- */

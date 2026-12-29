@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppDialog from './AppDialog.vue';
 import { computed } from 'vue';
 import { useI18n } from '../utils/i18n';
 import type { InstalledPlugin, PluginPermission } from '../types/plugin';
@@ -31,11 +32,13 @@ const permissionIcon = (permission: PluginPermission) => {
 </script>
 
 <template>
-  <m3e-dialog class="permission-dialog" :open="open" @cancel="emit('cancel')" @closed="emit('cancel')">
-    <span slot="header" class="permission-title-row">
-      <span class="material-symbols-rounded permission-title-icon">shield_person</span>
-      <span class="permission-title">{{ t('pluginEnableTitle') }}</span>
-    </span>
+  <AppDialog class="permission-dialog" :open="open" @cancel="emit('cancel')" @closed="emit('cancel')">
+    <template #header>
+      <span class="permission-title-row">
+        <span class="material-symbols-rounded permission-title-icon">shield_person</span>
+        <span class="permission-title">{{ t('pluginEnableTitle') }}</span>
+      </span>
+    </template>
 
     <div class="permission-body">
       <p class="permission-lead">
@@ -58,11 +61,13 @@ const permissionIcon = (permission: PluginPermission) => {
       </m3e-callout>
     </div>
 
-    <div slot="actions" class="permission-actions">
-      <m3e-button variant="text" size="small" @click="emit('cancel')">{{ t('cancel') }}</m3e-button>
-      <m3e-button variant="filled" size="small" @click="emit('confirm')">{{ t('pluginEnableConfirm') }}</m3e-button>
-    </div>
-  </m3e-dialog>
+    <template #actions>
+      <div class="permission-actions">
+        <m3e-button variant="text" size="small" @click="emit('cancel')">{{ t('cancel') }}</m3e-button>
+        <m3e-button variant="filled" size="small" @click="emit('confirm')">{{ t('pluginEnableConfirm') }}</m3e-button>
+      </div>
+    </template>
+  </AppDialog>
 </template>
 
 <style scoped>

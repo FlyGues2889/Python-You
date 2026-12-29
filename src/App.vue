@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import AppDialog from './components/AppDialog.vue';
 import { ref, reactive, onMounted, onBeforeUnmount, watch, computed, nextTick, provide } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useConfigStore } from './stores/config';
@@ -8,7 +9,7 @@ import { useEditorStore, setEditorPluginRescanHook, setEditorDidSaveHook } from 
 import { FSItem, ConsoleOutput, EditorTab } from './types';
 import type { PaletteCommand } from './types/palette';
 import { DEFAULT_WORKSPACE_ITEMS } from './utils/defaultWorkspace';
-import { pythonRunner } from './utils/pythonRunner';
+import { pythonRunner, replRunner } from './utils/pythonRunner';
 import { useI18n } from './utils/i18n';
 import type { MessageKey } from './utils/i18n';
 import FileTree from './components/FileTree.vue';
@@ -709,6 +710,8 @@ watch(activeGroupId, (id) => {
 });
 // REPL 交互终端会话记录：提升到 App 级，切换页面时保留；内存态，应用重启自动清空
 const replLogs = ref<ConsoleOutput[]>([]);
+// REPL 通道独立于工作区运行：侧栏据此显示小型运行徽标
+const replRunning = computed(() => replRunner.isRunning.value);
 
 // 本地工作区根目录（Tauri 原生文件系统模式），null 表示纯虚拟工作区：见 stores/workspace.ts
 const engineLabel = computed(() => {
@@ -2190,7 +2193,7 @@ onBeforeUnmount(() => {
       <m3e-nav-item v-if="!isWebEnv" data-tab="console" :selected="activeNavTab === 'console'" @click="activeNavTab = 'console'">
         <span slot="icon" class="material-symbols-rounded">terminal</span>
         <span slot="selected-icon" class="material-symbols-rounded-fill">terminal</span>
-        {{ t('navConsole') }}
+        {{ t('navConsole') }}<span v-if="replRunning" class="nav-repl-badge" role="status" :title="t('replRunningBadge')" :aria-label="t('replRunningBadge')"></span>
       </m3e-nav-item>
       <m3e-nav-item v-if="!isWebEnv" data-tab="packages" :selected="activeNavTab === 'packages'" @click="activeNavTab = 'packages'">
         <span slot="icon" class="material-symbols-rounded">package_2</span>
@@ -2334,22 +2337,6 @@ onBeforeUnmount(() => {
           <span class="web-env-text">{{ t('webEnvBanner') }}</span>
         </div>
 
-        <div class="windows-controls">
-          <m3e-icon-button v-if="canToggleFullscreen" id="titlebar-fullscreen" size="extra-small"
-            :title="isDocumentFullscreen ? t('exitFullscreen') : t('enterFullscreen')" @click="toggleFullscreen">
-            <span class="material-symbols-rounded">{{ isDocumentFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span>
-          </m3e-icon-button>
-          <m3e-icon-button v-if="!isWebEnv" id="titlebar-minimize" size="extra-small" :title="t('minimize')" @click="minimizeWindow">
-            <span class="material-symbols-rounded">minimize</span>
-          </m3e-icon-button>
-          <m3e-icon-button v-if="!isWebEnv" id="titlebar-maximize" size="extra-small"
-            :title="isWindowMaximizedState ? t('restoreWindow') : t('maximize')" @click="handleMaximizeToggle">
-            <span class="material-symbols-rounded">{{ isWindowMaximizedState ? 'select_window' : 'crop_7_5' }}</span>
-          </m3e-icon-button>
-          <m3e-icon-button v-if="!isWebEnv" id="titlebar-close" size="extra-small" :title="t('close')" @click="closeWindow">
-            <span class="material-symbols-rounded">close</span>
-          </m3e-icon-button>
-        </div>
       </div>
 
       <!-- Main Layout Workspace -->
@@ -2439,10 +2426,11 @@ onBeforeUnmount(() => {
 
           <!-- 右侧操作区：帮助 + 教程边栏入口 -->
           <div class="toolbar-group toolbar-group-end">
-            <m3e-icon-button size="extra-small" :disabled="!isTutorialPaneCollapsed"
+            <m3e-button size="extra-small" :disabled="!isTutorialPaneCollapsed"
               :title="t('openTutorialPane')" @click="openEditorTutorialPane">
-              <span class="material-symbols-rounded">school</span>
-            </m3e-icon-button>
+              <span class="material-symbols-rounded" slot="icon">school</span>
+              {{ t('tutorialEditorPaneEmptyTitle') }}
+            </m3e-button>
             <m3e-icon-button size="extra-small" class="marginBtn" :title="t('helpTitle')" @click="isHelpOpen = true">
               <span class="material-symbols-rounded">help</span>
             </m3e-icon-button>
@@ -2478,7 +2466,7 @@ onBeforeUnmount(() => {
                     @pointerdown.capture="focusTerminal" @focusin="focusTerminal">
                     <TerminalPanel :outputs="consoleOutputs" :code-theme="resolvedCodeTheme"
                       :demo-mode="!!config.demoMode" @clear="consoleOutputs = []"
-                      @add-console-output="out => consoleOutputs.push(out)" @add-log="out => replLogs.push(out)"
+                      @add-console-output="out => consoleOutputs.push(out)"
                       @contextmenu-terminal="e => openContextMenu(e, 'terminal', null, 'run')" />
                     <div class="terminal-focus-ring" aria-hidden="true"></div>
                   </div>
@@ -2515,7 +2503,6 @@ onBeforeUnmount(() => {
           <!-- Interactive Python REPL Console View -->
           <REPLConsole v-else-if="activeNavTab === 'console'" :config="config" :logs="replLogs"
             :code-theme="resolvedCodeTheme" @add-log="out => replLogs.push(out)" @clear-logs="replLogs = []"
-            @add-console-output="out => consoleOutputs.push(out)"
             @contextmenu-terminal="e => openContextMenu(e, 'terminal', null, 'repl')" />
 
           <!-- Package Manager View -->
@@ -2542,61 +2529,92 @@ onBeforeUnmount(() => {
         @plugin-item-click="handlePluginStatusClick" @click.stop />
     </div>
 
+    <div class="windows-controls">
+      <m3e-icon-button v-if="canToggleFullscreen" id="titlebar-fullscreen" size="extra-small"
+        :title="isDocumentFullscreen ? t('exitFullscreen') : t('enterFullscreen')" @click="toggleFullscreen">
+        <span class="material-symbols-rounded">{{ isDocumentFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span>
+      </m3e-icon-button>
+      <m3e-icon-button v-if="!isWebEnv" id="titlebar-minimize" size="extra-small" :title="t('minimize')" @click="minimizeWindow">
+        <span class="material-symbols-rounded">minimize</span>
+      </m3e-icon-button>
+      <m3e-icon-button v-if="!isWebEnv" id="titlebar-maximize" size="extra-small"
+        :title="isWindowMaximizedState ? t('restoreWindow') : t('maximize')" @click="handleMaximizeToggle">
+        <span class="material-symbols-rounded">{{ isWindowMaximizedState ? 'select_window' : 'crop_7_5' }}</span>
+      </m3e-icon-button>
+      <m3e-icon-button v-if="!isWebEnv" id="titlebar-close" size="extra-small" :title="t('close')" @click="closeWindow">
+        <span class="material-symbols-rounded">close</span>
+      </m3e-icon-button>
+    </div>
+
     <!-- App Initialization Loading Modal -->
     <MD3LoadingModal :show="isInitializing" :status="t(loadingStatus)" />
 
     <!-- Delete Confirmation Dialog -->
-    <m3e-dialog :open="isDeleteDialogOpen" @cancel="isDeleteDialogOpen = false" @closed="isDeleteDialogOpen = false">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="material-symbols-rounded m3e-dialog-icon is-danger">warning</span>
-        <span class="m3e-dialog-title">{{ t('confirmDeleteTitle') }}</span>
-      </span>
+    <AppDialog :open="isDeleteDialogOpen" @cancel="isDeleteDialogOpen = false" @closed="isDeleteDialogOpen = false">
+      <template #header>
+        <span class="m3e-dialog-title-row">
+          <span class="material-symbols-rounded m3e-dialog-icon is-danger">warning</span>
+          <span class="m3e-dialog-title">{{ t('confirmDeleteTitle') }}</span>
+        </span>
+      </template>
       <p class="m3e-dialog-desc">{{ deleteConfirmMsg }}</p>
-      <div slot="actions" class="m3e-dialog-actions">
-        <m3e-button variant="text" size="small" @click="isDeleteDialogOpen = false">{{ t('cancel') }}</m3e-button>
-        <m3e-button class="dialog-danger-btn" variant="filled" size="small" @click="confirmDelete">{{ t('delete')
-        }}</m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="m3e-dialog-actions">
+          <m3e-button variant="text" size="small" @click="isDeleteDialogOpen = false">{{ t('cancel') }}</m3e-button>
+          <m3e-button class="dialog-danger-btn" variant="filled" size="small" @click="confirmDelete">{{ t('delete')
+          }}</m3e-button>
+        </div>
+      </template>
+    </AppDialog>
 
     <!-- Unsaved Changes Confirmation Dialog -->
-    <m3e-dialog :open="unsavedDialogState.isOpen" @cancel="handleUnsavedCancel" @closed="handleUnsavedCancel">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="material-symbols-rounded m3e-dialog-icon">save</span>
-        <span class="m3e-dialog-title">{{ t('unsavedChangesTitle') }}</span>
-      </span>
+    <AppDialog :open="unsavedDialogState.isOpen" @cancel="handleUnsavedCancel" @closed="handleUnsavedCancel">
+      <template #header>
+        <span class="m3e-dialog-title-row">
+          <span class="material-symbols-rounded m3e-dialog-icon">save</span>
+          <span class="m3e-dialog-title">{{ t('unsavedChangesTitle') }}</span>
+        </span>
+      </template>
       <p class="m3e-dialog-desc">{{ t('unsavedChangesMsg').replace('{name}', unsavedDialogState.tabName) }}</p>
-      <div slot="actions" class="m3e-dialog-actions">
-        <m3e-button variant="text" size="small" @click="handleUnsavedCancel">{{ t('cancel') }}</m3e-button>
-        <m3e-button variant="outlined" size="small" @click="handleUnsavedDontSave">{{ t('dontSave') }}</m3e-button>
-        <m3e-button variant="filled" size="small" @click="handleUnsavedSave">{{ t('save') }}</m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="m3e-dialog-actions">
+          <m3e-button variant="text" size="small" @click="handleUnsavedCancel">{{ t('cancel') }}</m3e-button>
+          <m3e-button variant="outlined" size="small" @click="handleUnsavedDontSave">{{ t('dontSave') }}</m3e-button>
+          <m3e-button variant="filled" size="small" @click="handleUnsavedSave">{{ t('save') }}</m3e-button>
+        </div>
+      </template>
+    </AppDialog>
 
     <!-- 保存冲突 Dialog：磁盘文件已被外部修改（NFR-5.4） -->
-    <m3e-dialog :open="!!conflictState" @cancel="handleConflictCancel" @closed="handleConflictCancel">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="material-symbols-rounded m3e-dialog-icon is-danger">sync_problem</span>
-        <span class="m3e-dialog-title">{{ t('conflictTitle') }}</span>
-      </span>
+    <AppDialog :open="!!conflictState" @cancel="handleConflictCancel" @closed="handleConflictCancel">
+      <template #header>
+        <span class="m3e-dialog-title-row">
+          <span class="material-symbols-rounded m3e-dialog-icon is-danger">sync_problem</span>
+          <span class="m3e-dialog-title">{{ t('conflictTitle') }}</span>
+        </span>
+      </template>
       <p class="m3e-dialog-desc">{{ tf('conflictMsg', { name: conflictState?.name || '' }) }}</p>
-      <div slot="actions" class="m3e-dialog-actions">
-        <m3e-button variant="text" size="small" @click="handleConflictCancel">{{ t('cancel') }}</m3e-button>
-        <m3e-button variant="filled" size="small" @click="handleConflictOverwrite">{{ t('conflictOverwrite')
-        }}</m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="m3e-dialog-actions">
+          <m3e-button variant="text" size="small" @click="handleConflictCancel">{{ t('cancel') }}</m3e-button>
+          <m3e-button variant="filled" size="small" @click="handleConflictOverwrite">{{ t('conflictOverwrite')
+          }}</m3e-button>
+        </div>
+      </template>
+    </AppDialog>
 
     <!-- 运行前依赖确认 Dialog：代码引用了未安装的第三方包（安装后自动继续运行）。
          非本机引擎（Pyodide / 演示模式）装不了第三方库：同一弹窗改为说明 + 引导安装本机 Python -->
-    <m3e-dialog :open="!!pendingDependencies" @cancel="resolveInstallConfirm(false)"
+    <AppDialog :open="!!pendingDependencies" @cancel="resolveInstallConfirm(false)"
       @closed="resolveInstallConfirm(false)">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="material-symbols-rounded m3e-dialog-icon">{{ pendingDependencies?.canInstall ? 'download' : 'block'
-        }}</span>
-        <span class="m3e-dialog-title">{{ pendingDependencies?.canInstall ? t('depsConfirmTitle') :
-          t('depsUnsupportedTitle') }}</span>
-      </span>
+      <template #header>
+        <span class="m3e-dialog-title-row">
+          <span class="material-symbols-rounded m3e-dialog-icon">{{ pendingDependencies?.canInstall ? 'download' : 'block'
+          }}</span>
+          <span class="m3e-dialog-title">{{ pendingDependencies?.canInstall ? t('depsConfirmTitle') :
+            t('depsUnsupportedTitle') }}</span>
+        </span>
+      </template>
       <template v-if="pendingDependencies?.canInstall">
         <p class="m3e-dialog-desc">{{ tf('depsConfirmMsg', { packages: pendingDependencies.packages.join('、') }) }}</p>
         <p class="m3e-dialog-desc">{{ t('pkgConfirmRisk') }}</p>
@@ -2605,26 +2623,30 @@ onBeforeUnmount(() => {
         <p class="m3e-dialog-desc">{{ t('depsUnsupportedMsg').replace('{packages}', pendingDependencies?.packages.join('、') || '') }}</p>
         <p class="m3e-dialog-desc">{{ isWebEnv ? t('depsUnsupportedHintWeb') : t('depsUnsupportedHint') }}</p>
       </template>
-      <div slot="actions" class="m3e-dialog-actions">
-        <m3e-button variant="text" size="small" @click="resolveInstallConfirm(false)">{{
-          pendingDependencies?.canInstall ? t('cancel') : t('helpGotIt') }}</m3e-button>
-        <m3e-button v-if="pendingDependencies?.canInstall" variant="filled" size="small"
-          @click="resolveInstallConfirm(true)">{{ t('depsConfirmInstall') }}</m3e-button>
-        <!-- 二级（outlined）引导按钮：桌面端才装得了本机 Python，浏览器环境不给 -->
-        <m3e-button v-else-if="nativeApi.available()" variant="outlined" size="small" @click="openInterpreterGuide">
-          <span slot="icon" class="material-symbols-rounded">download</span>
-          {{ t('depsInstallPython') }}
-        </m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="m3e-dialog-actions">
+          <m3e-button variant="text" size="small" @click="resolveInstallConfirm(false)">{{
+            pendingDependencies?.canInstall ? t('cancel') : t('helpGotIt') }}</m3e-button>
+          <m3e-button v-if="pendingDependencies?.canInstall" variant="filled" size="small"
+            @click="resolveInstallConfirm(true)">{{ t('depsConfirmInstall') }}</m3e-button>
+          <!-- 二级（outlined）引导按钮：桌面端才装得了本机 Python，浏览器环境不给 -->
+          <m3e-button v-else-if="nativeApi.available()" variant="outlined" size="small" @click="openInterpreterGuide">
+            <span slot="icon" class="material-symbols-rounded">download</span>
+            {{ t('depsInstallPython') }}
+          </m3e-button>
+        </div>
+      </template>
+    </AppDialog>
 
     <!-- 解释器版本管理器 Dialog（内容比一般弹窗宽：选择框 + 安装引导项） -->
-    <m3e-dialog class="interpreter-dialog" :open="isInterpreterOpen" @cancel="isInterpreterOpen = false"
+    <AppDialog class="interpreter-dialog" :open="isInterpreterOpen" @cancel="isInterpreterOpen = false"
       @closed="isInterpreterOpen = false">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="material-symbols-rounded m3e-dialog-icon">terminal</span>
-        <span class="m3e-dialog-title">{{ t('interpreter') }}</span>
-      </span>
+      <template #header>
+        <span class="m3e-dialog-title-row">
+          <span class="material-symbols-rounded m3e-dialog-icon">terminal</span>
+          <span class="m3e-dialog-title">{{ t('interpreter') }}</span>
+        </span>
+      </template>
       <div class="interpreter-dialog-body">
         <p class="interpreter-current-status">
           {{ interpreterError || engineLabel || t('engineLabelDefault') }}
@@ -2681,22 +2703,26 @@ onBeforeUnmount(() => {
           </m3e-list>
         </div>
       </div>
-      <div slot="actions" class="m3e-dialog-actions">
-        <m3e-button v-if="nativeApi.available()" variant="outlined" size="small" @click="handleAddInterpreter">
-          <span slot="icon" class="material-symbols-rounded">add</span>
-          {{ t('interpreterAdd') }}
-        </m3e-button>
-        <m3e-button variant="filled" size="small" @click="isInterpreterOpen = false">{{ t('helpGotIt') }}</m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="m3e-dialog-actions">
+          <m3e-button v-if="nativeApi.available()" variant="outlined" size="small" @click="handleAddInterpreter">
+            <span slot="icon" class="material-symbols-rounded">add</span>
+            {{ t('interpreterAdd') }}
+          </m3e-button>
+          <m3e-button variant="filled" size="small" @click="isInterpreterOpen = false">{{ t('helpGotIt') }}</m3e-button>
+        </div>
+      </template>
+    </AppDialog>
 
     <!-- 测验输出对比 Dialog（FR-6.5：完整期望 vs 实际，逐行高亮差异） -->
-    <m3e-dialog :open="quizCompareDialog.isOpen" @cancel="quizCompareDialog.isOpen = false"
+    <AppDialog :open="quizCompareDialog.isOpen" @cancel="quizCompareDialog.isOpen = false"
       @closed="quizCompareDialog.isOpen = false">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="material-symbols-rounded m3e-dialog-icon">task_alt</span>
-        <span class="m3e-dialog-title">{{ t('quizCompareTitle') }}</span>
-      </span>
+      <template #header>
+        <span class="m3e-dialog-title-row">
+          <span class="material-symbols-rounded m3e-dialog-icon">task_alt</span>
+          <span class="m3e-dialog-title">{{ t('quizCompareTitle') }}</span>
+        </span>
+      </template>
       <div class="quiz-compare-body">
         <div class="quiz-compare-col">
           <p class="quiz-compare-col-title">{{ t('quizExpectedTitle') }}</p>
@@ -2717,36 +2743,44 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <div slot="actions" class="m3e-dialog-actions">
-        <m3e-button variant="filled" size="small" @click="quizCompareDialog.isOpen = false">{{ t('helpGotIt')
-        }}</m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="m3e-dialog-actions">
+          <m3e-button variant="filled" size="small" @click="quizCompareDialog.isOpen = false">{{ t('helpGotIt')
+          }}</m3e-button>
+        </div>
+      </template>
+    </AppDialog>
 
     <!-- 首次启动欢迎引导 Dialog（FR-1.4） -->
-    <m3e-dialog :open="isWelcomeOpen" @cancel="isWelcomeOpen = false" @closed="isWelcomeOpen = false">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="material-symbols-rounded m3e-dialog-icon">school</span>
-        <span class="m3e-dialog-title">{{ t('welcomeDialogTitle') }}</span>
-      </span>
+    <AppDialog :open="isWelcomeOpen" @cancel="isWelcomeOpen = false" @closed="isWelcomeOpen = false">
+      <template #header>
+        <span class="m3e-dialog-title-row">
+          <span class="material-symbols-rounded m3e-dialog-icon">school</span>
+          <span class="m3e-dialog-title">{{ t('welcomeDialogTitle') }}</span>
+        </span>
+      </template>
       <m3e-content-pane class="help-dialog-body">
         <div class="help-dialog-inner">
           <p class="m3e-dialog-desc">{{ t('welcomeDialogText') }}</p>
         </div>
       </m3e-content-pane>
-      <div slot="actions" class="m3e-dialog-actions">
-        <m3e-button variant="text" size="small" @click="isWelcomeOpen = false">{{ t('enterWorkspace')
-        }}</m3e-button>
-        <m3e-button variant="filled" size="small" @click="startTutorial">{{ t('startLearning') }}</m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="m3e-dialog-actions">
+          <m3e-button variant="text" size="small" @click="isWelcomeOpen = false">{{ t('enterWorkspace')
+          }}</m3e-button>
+          <m3e-button variant="filled" size="small" @click="startTutorial">{{ t('startLearning') }}</m3e-button>
+        </div>
+      </template>
+    </AppDialog>
 
     <!-- 使用帮助 Dialog -->
-    <m3e-dialog :open="isHelpOpen" @cancel="isHelpOpen = false" @closed="isHelpOpen = false">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="material-symbols-rounded m3e-dialog-icon">help</span>
-        <span class="m3e-dialog-title">{{ t('helpTitle') }}</span>
-      </span>
+    <AppDialog :open="isHelpOpen" @cancel="isHelpOpen = false" @closed="isHelpOpen = false">
+      <template #header>
+        <span class="m3e-dialog-title-row">
+          <span class="material-symbols-rounded m3e-dialog-icon">help</span>
+          <span class="m3e-dialog-title">{{ t('helpTitle') }}</span>
+        </span>
+      </template>
       <m3e-content-pane class="help-dialog-body">
         <div class="help-dialog-inner">
           <section>
@@ -2775,10 +2809,12 @@ onBeforeUnmount(() => {
           </section>
         </div>
       </m3e-content-pane>
-      <div slot="actions" class="m3e-dialog-actions">
-        <m3e-button variant="filled" size="small" @click="isHelpOpen = false">{{ t('helpGotIt') }}</m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="m3e-dialog-actions">
+          <m3e-button variant="filled" size="small" @click="isHelpOpen = false">{{ t('helpGotIt') }}</m3e-button>
+        </div>
+      </template>
+    </AppDialog>
 
     <!-- Custom Right-Click Context Menu -->
     <ContextMenu :visible="contextMenuState.visible" :x="contextMenuState.x" :y="contextMenuState.y"
@@ -2848,6 +2884,29 @@ m3e-nav-rail {
 
 .nav-rail-settings {
   margin-top: auto;
+}
+
+/* 侧栏 REPL 运行徽标：跟在「交互终端」文字后的小圆点，不改动侧栏图标本身 */
+.nav-repl-badge {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background-color: var(--primary);
+  vertical-align: middle;
+  animation: nav-repl-badge-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes nav-repl-badge-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
 }
 
 .app-main-column {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppDialog from '../AppDialog.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import EmptyState from '../selfComponents/emptyState.vue';
 import TutorialFormattedText from './TutorialFormattedText.vue';
@@ -479,17 +480,21 @@ onBeforeUnmount(() => {
       </m3e-list>
     </div>
 
-    <m3e-dialog :open="!!removeTarget" @cancel="closeRemoveDialog" @closed="closeRemoveDialog">
-      <span slot="header" class="dialog-title">
-        <span class="material-symbols-rounded dialog-icon is-danger">delete_forever</span>
-        {{ t('wrongBookRemoveTitle') }}
-      </span>
+    <AppDialog :open="!!removeTarget" @cancel="closeRemoveDialog" @closed="closeRemoveDialog">
+      <template #header>
+        <span class="dialog-title">
+          <span class="material-symbols-rounded dialog-icon is-danger">delete_forever</span>
+          {{ t('wrongBookRemoveTitle') }}
+        </span>
+      </template>
       <p class="dialog-desc">{{ t('wrongBookRemoveConfirm') }}</p>
-      <div slot="actions" class="dialog-actions">
-        <m3e-button variant="text" size="small" @click="closeRemoveDialog">{{ t('cancel') }}</m3e-button>
-        <m3e-button variant="filled" size="small" @click="confirmRemove">{{ t('wrongBookRemove') }}</m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="dialog-actions">
+          <m3e-button variant="text" size="small" @click="closeRemoveDialog">{{ t('cancel') }}</m3e-button>
+          <m3e-button variant="filled" size="small" @click="confirmRemove">{{ t('wrongBookRemove') }}</m3e-button>
+        </div>
+      </template>
+    </AppDialog>
   </m3e-content-pane>
 </template>
 

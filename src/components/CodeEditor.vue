@@ -2986,13 +2986,13 @@ kbd {
   /* 上下各让出 16px（卡片圆角半径），thumb 滑到两端也不会被圆角弧裁掉 */
   top: 16px;
   bottom: 16px;
-  width: 10px;
+  width: 8px;
   transition: opacity var(--motion-effects), width var(--motion-spatial-fast);
 }
 
 .custom-scrollbar.vertical:hover,
 .custom-scrollbar.vertical.is-dragging {
-  width: 14px;
+  width: 12px;
 }
 
 .custom-scrollbar.horizontal {
@@ -3000,13 +3000,13 @@ kbd {
   left: 16px;
   right: 16px;
   bottom: 0;
-  height: 10px;
+  height: 8px;
   transition: opacity var(--motion-effects), height var(--motion-spatial-fast);
 }
 
 .custom-scrollbar.horizontal:hover,
 .custom-scrollbar.horizontal.is-dragging {
-  height: 14px;
+  height: 12px;
 }
 
 .custom-scrollbar-thumb {
@@ -3015,7 +3015,7 @@ kbd {
   height: 100%;
   border-radius: 9999px;
   background: color-mix(in srgb, var(--outline) 30%, transparent);
-  transition: background-color var(--motion-effects);
+  transition: all var(--motion-effects);
 }
 
 /* 显示状态：滚动中 / 拖拽中 / 悬停 */
@@ -3027,7 +3027,7 @@ kbd {
 }
 
 .code-area-wrapper:hover .custom-scrollbar-thumb {
-  background: color-mix(in srgb, var(--outline) 60%, transparent);
+  background: color-mix(in srgb, var(--outline) 50%, transparent);
 }
 
 /* Code Completion Popup */

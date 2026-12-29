@@ -2,12 +2,13 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { ConsoleOutput, AppConfig } from '../types';
 import { nativePython } from '../utils/nativePython';
-import { pythonRunner } from '../utils/pythonRunner';
+import { pythonRunner, replRunner } from '../utils/pythonRunner';
 import { paneScroller, watchPaneScroll, whenPaneScroller } from '../utils/contentPane';
 import { toDisplayLines, displayTextOf } from '../utils/consoleLines';
 import { semanticClassOf, isCollapsible, isImage } from '../utils/consoleView';
 import { useReplInput } from '../utils/replInput';
 import { useI18n } from '../utils/i18n';
+import ChartPreviewDialog from './ChartPreviewDialog.vue';
 import { uid } from '../utils/id';
 
 const props = defineProps<{
@@ -19,7 +20,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'add-log', output: ConsoleOutput): void;
   (e: 'clear-logs'): void;
-  (e: 'add-console-output', output: ConsoleOutput): void;
   (e: 'contextmenu-terminal', event: MouseEvent): void;
 }>();
 
@@ -34,7 +34,7 @@ const replWelcome = computed(() => {
   if (label && label !== 'Pyodide') {
     return tf('replWelcomeLocal', { label });
   }
-  const version = pythonRunner.pyodideVersion.value;
+  const version = replRunner.pyodideVersion.value || pythonRunner.pyodideVersion.value;
   if (version) {
     return tf('replWelcomePyodideVersioned', { version });
   }
@@ -89,11 +89,16 @@ const ensurePromptVisible = () => {
 const emitReplLog = (type: ConsoleOutput['type'], text: string) => {
   const out: ConsoleOutput = { id: uid(), type, text, timestamp: new Date().toLocaleTimeString() };
   emit('add-log', out);
-  emit('add-console-output', out);
 };
 
-// 显示行：同一行的多次到达合并成一行（未结束的行也照常显示，光标不在 REPL 提示行上）
-const displayLines = computed(() => toDisplayLines(logs.value));
+const allLines = computed(() => toDisplayLines(logs.value));
+const feedingProgram = () => replRunner.awaitingInput.value && replRunner.capabilities.value.stdin;
+// 程序停在 input() 等输入：它的提示串是未结束的尾行，拿来当输入前缀，光标才接得上
+const openTail = computed(() => {
+  const last = allLines.value[allLines.value.length - 1];
+  return last?.open && feedingProgram() ? last : null;
+});
+const displayLines = computed(() => (openTail.value ? allLines.value.slice(0, -1) : allLines.value));
 
 // 输入模型（历史、多行续行 FR-4.4、粘贴多行、回车执行）与输出终端共用。
 // stateKey 让切到别的页面再回来时草稿、历史与未完成的语块仍在。
@@ -106,9 +111,11 @@ const {
   handlePaste,
 } = useReplInput({
   onLog: emitReplLog,
-  onOutput: (out) => {
-    emit('add-log', out);
-    emit('add-console-output', out);
+  onOutput: (out) => emit('add-log', out),
+  onIntercept: (line) => {
+    if (!feedingProgram()) return false;
+    replRunner.submitRunInput(line);
+    return true;
   },
   onClear: () => {
     emit('clear-logs');
@@ -116,16 +123,13 @@ const {
   },
   demoMode: () => props.config?.demoMode,
   stateKey: 'repl',
+  runner: replRunner,
 });
 
-const running = computed(() => pythonRunner.isRunning.value);
-const canStop = computed(() => running.value && pythonRunner.capabilities.value.interrupt !== 'none');
-
-const inputPlaceholder = computed(() => {
-  if (running.value) return t('replRunningPlaceholder');
-  if (isContinuation.value) return t('replContinuationPlaceholder');
-  return '';
-});
+const running = computed(() => replRunner.isRunning.value);
+// 等待输入是交互态，不算忙碌：活动指示只在程序真正执行时出现
+const busy = computed(() => running.value && !replRunner.awaitingInput.value);
+const canStop = computed(() => running.value && replRunner.capabilities.value.interrupt !== 'none');
 
 const onPromptInput = () => {
   handleInput();
@@ -134,8 +138,7 @@ const onPromptInput = () => {
 
 const stopRun = () => {
   if (!canStop.value) return;
-  emitReplLog('system', t('replStopping'));
-  void pythonRunner.stop();
+  void replRunner.stop();
 };
 
 const jumpToLatest = () => {
@@ -187,18 +190,13 @@ const clearLogs = () => {
   <div class="repl-console-container" @contextmenu.prevent="e => emit('contextmenu-terminal', e)">
     <div class="repl-header">
       <div class="repl-title">
-        <span class="material-symbols-rounded">terminal</span>
+        <span class="material-symbols-rounded" :class="{ 'repl-icon-busy': busy }">terminal</span>
         <span>{{ t('replTitle') }}</span>
       </div>
       <div class="repl-actions">
-        <span v-if="running" class="repl-running">
-          <span class="material-symbols-rounded repl-spinner">progress_activity</span>
-          {{ t('replRunning') }}
-        </span>
-        <m3e-button v-if="canStop" variant="filled" size="extra-small" :title="t('stopCode')" @click="stopRun">
-          <span slot="icon" class="material-symbols-rounded-fill">stop</span>
-          {{ t('stopCode') }}
-        </m3e-button>
+        <m3e-icon-button v-if="canStop" size="extra-small" :title="t('stopCode')" @click="stopRun">
+          <span class="material-symbols-rounded">stop</span>
+        </m3e-icon-button>
         <m3e-button variant="tonal" size="extra-small" :title="t('clearTerminalTooltip')" @click="clearLogs">
           <span slot="icon" class="material-symbols-rounded">clear_all</span>
           {{ t('clearTerminal') }}
@@ -231,33 +229,22 @@ const clearLogs = () => {
         </div>
 
         <div ref="promptRowRef" class="repl-inline-prompt">
-          <span class="prompt-symbol">{{ isContinuation ? '...' : '&gt;&gt;&gt;' }}</span>
+          <span v-if="openTail" class="repl-input-tail">{{ displayTextOf(openTail) }}</span>
+          <span v-else class="prompt-symbol">{{ isContinuation ? '...' : '&gt;&gt;&gt;' }}</span>
           <input ref="replInputRef" v-model="inputCommand" class="repl-inline-input" type="text"
-            :placeholder="inputPlaceholder" autocomplete="off" autocapitalize="off" spellcheck="false"
+            :aria-label="t('terminalInputAria')" autocomplete="off" autocapitalize="off" spellcheck="false"
             @keydown.enter.prevent="handlePromptEnter" @keydown="handleKeyDown" @focus="ensurePromptVisible"
             @input="onPromptInput" @paste="handlePaste" />
         </div>
       </m3e-content-pane>
 
-      <button v-if="userScrolledAway" type="button" class="repl-jump-latest" :title="t('scrollToLatest')"
+      <m3e-icon-button v-if="userScrolledAway" type="button" class="repl-jump-latest" :title="t('scrollToLatest')" variant="outlined" size="medium" width="wide"
         @click="jumpToLatest">
         <span class="material-symbols-rounded">arrow_downward</span>
-      </button>
+      </m3e-icon-button>
     </div>
 
-    <!-- 图表放大查看：与输出终端一致 -->
-    <m3e-dialog class="chart-preview-dialog" :open="!!previewImage" @cancel="previewImage = null"
-      @closed="previewImage = null">
-      <span slot="header" class="m3e-dialog-title-row">
-        <span class="m3e-dialog-title">{{ t('chartPreviewTitle') }}</span>
-      </span>
-      <div v-if="previewImage" class="chart-preview-stage">
-        <img class="chart-preview" :src="previewImage" alt="matplotlib chart" />
-      </div>
-      <div slot="actions" class="chart-preview-actions">
-        <m3e-button variant="filled" size="small" @click="previewImage = null">{{ t('closeTitle') }}</m3e-button>
-      </div>
-    </m3e-dialog>
+    <ChartPreviewDialog :open="!!previewImage" :src="previewImage" @close="previewImage = null" />
   </div>
 </template>
 
@@ -348,30 +335,29 @@ const clearLogs = () => {
   overflow: hidden;
 }
 
+.repl-title .material-symbols-rounded {
+  transition: color var(--motion-effects-fast);
+}
+
+/* 程序执行中：仅标题图标做呼吸式脉冲，不在终端正文/页头出现任何状态文字 */
+.repl-icon-busy {
+  color: var(--secondary);
+  animation: repl-busy-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes repl-busy-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
 .repl-actions {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.repl-running {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.repl-spinner {
-  font-size: 1rem;
-  animation: repl-spin 1s linear infinite;
-}
-
-@keyframes repl-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* 滚离底部时出现的回底入口 */
@@ -380,24 +366,8 @@ const clearLogs = () => {
   right: 16px;
   bottom: 16px;
   z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--border-color-muted);
-  border-radius: 50%;
-  background-color: var(--surface-variant);
-  color: var(--text-color);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
   cursor: pointer;
   transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
-}
-
-.repl-jump-latest:hover {
-  background-color: var(--secondary-container);
-  color: var(--secondary);
 }
 
 .repl-jump-latest .material-symbols-rounded {
@@ -536,32 +506,6 @@ const clearLogs = () => {
   cursor: zoom-in;
 }
 
-.chart-preview-dialog {
-  --m3e-dialog-max-width: min(92vw, 1200px);
-  --m3e-dialog-min-width: min(92vw, 1200px);
-}
-
-.chart-preview-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: min(70vh, 720px);
-}
-
-.chart-preview {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  border-radius: 12px;
-  background: #fff;
-}
-
-.chart-preview-actions {
-  display: flex;
-  justify-content: flex-end;
-}
 
 /* 行内输入提示行：位于输出区末尾，随内容一起滚动 */
 .repl-inline-prompt {
@@ -578,6 +522,13 @@ const clearLogs = () => {
   flex-shrink: 0;
 }
 
+/* 程序停在 input() 时的提示串作为输入前缀：与日志同色同字体，不做强调 */
+.repl-input-tail {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: inherit;
+}
+
 .repl-inline-input {
   flex: 1;
   min-width: 0;
@@ -586,15 +537,10 @@ const clearLogs = () => {
   outline: none;
   padding: 0;
   margin: 0;
-  font-family: inherit;
+  font-family: var(--font-mono);
   font-size: inherit;
   line-height: inherit;
   color: inherit;
   caret-color: var(--primary);
-}
-
-.repl-inline-input::placeholder {
-  color: var(--text-tertiary);
-  opacity: 0.7;
 }
 </style>

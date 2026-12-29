@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppDialog from './AppDialog.vue';
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { AppConfig } from '../types';
 import { useI18n } from '../utils/i18n';
@@ -930,24 +931,28 @@ const clearLocalData = () => {
     </div>
 
     <!-- 清除本地数据确认 Dialog -->
-    <m3e-dialog :open="isClearDataDialogOpen" @cancel="isClearDataDialogOpen = false"
+    <AppDialog :open="isClearDataDialogOpen" @cancel="isClearDataDialogOpen = false"
       @closed="isClearDataDialogOpen = false">
-      <span slot="header" class="settings-dialog-title-row">
-        <span class="material-symbols-rounded settings-dialog-icon is-danger">delete_forever</span>
-        <span class="settings-dialog-title">{{ t('clearDataConfirmTitle') }}</span>
-      </span>
+      <template #header>
+        <span class="settings-dialog-title-row">
+          <span class="material-symbols-rounded settings-dialog-icon is-danger">delete_forever</span>
+          <span class="settings-dialog-title">{{ t('clearDataConfirmTitle') }}</span>
+        </span>
+      </template>
       <p class="settings-dialog-desc">{{ t('clearDataConfirmMsg') }}</p>
-      <div slot="actions" class="settings-dialog-actions">
-        <m3e-button variant="text" size="small" @click="isClearDataDialogOpen = false">{{ t('cancel')
-        }}</m3e-button>
-        <m3e-button class="settings-danger-btn" variant="filled" size="small" @click="clearLocalData">
-          {{ t('clearDataConfirm') }}
-        </m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="settings-dialog-actions">
+          <m3e-button variant="text" size="small" @click="isClearDataDialogOpen = false">{{ t('cancel')
+          }}</m3e-button>
+          <m3e-button class="settings-danger-btn" variant="filled" size="small" @click="clearLocalData">
+            {{ t('clearDataConfirm') }}
+          </m3e-button>
+        </div>
+      </template>
+    </AppDialog>
 
     <!-- 检查更新弹窗：左侧状态，右侧更新日志 -->
-    <m3e-dialog class="update-dialog" :open="isUpdateDialogOpen" :aria-label="t('checkUpdate')"
+    <AppDialog class="update-dialog" :open="isUpdateDialogOpen" :aria-label="t('checkUpdate')"
       @cancel="closeUpdateDialog" @closed="closeUpdateDialog">
       <div class="update-dialog-body">
         <div class="update-dialog-status">
@@ -981,24 +986,26 @@ const clearLocalData = () => {
         </div>
       </div>
 
-      <div slot="actions" class="settings-dialog-actions">
-        <!-- 下载中只给取消；重启准备中不给动作；有新版给「稍后 / 立即更新」；其余（最新/出错/检查中）给「确定」 -->
-        <template v-if="updateStage === 'downloading'">
-          <m3e-button variant="text" size="small" @click="cancelUpdateDownload">{{ t('updateCancelDownload')
-          }}</m3e-button>
-        </template>
-        <template v-else-if="updateStage === 'preparing'">
-          <m3e-button variant="text" size="small" disabled>{{ t('updatePreparing') }}</m3e-button>
-        </template>
-        <template v-else-if="canInstallUpdate">
-          <m3e-button variant="text" size="small" @click="closeUpdateDialog">{{ t('updateLater') }}</m3e-button>
-          <m3e-button variant="filled" size="small" @click="startUpdate">{{ t('updateNow') }}</m3e-button>
-        </template>
-        <template v-else>
-          <m3e-button variant="filled" size="small" @click="closeUpdateDialog">{{ t('updateConfirm') }}</m3e-button>
-        </template>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="settings-dialog-actions">
+          <!-- 下载中只给取消；重启准备中不给动作；有新版给「稍后 / 立即更新」；其余（最新/出错/检查中）给「确定」 -->
+          <template v-if="updateStage === 'downloading'">
+            <m3e-button variant="text" size="small" @click="cancelUpdateDownload">{{ t('updateCancelDownload')
+            }}</m3e-button>
+          </template>
+          <template v-else-if="updateStage === 'preparing'">
+            <m3e-button variant="text" size="small" disabled>{{ t('updatePreparing') }}</m3e-button>
+          </template>
+          <template v-else-if="canInstallUpdate">
+            <m3e-button variant="text" size="small" @click="closeUpdateDialog">{{ t('updateLater') }}</m3e-button>
+            <m3e-button variant="filled" size="small" @click="startUpdate">{{ t('updateNow') }}</m3e-button>
+          </template>
+          <template v-else>
+            <m3e-button variant="filled" size="small" @click="closeUpdateDialog">{{ t('updateConfirm') }}</m3e-button>
+          </template>
+        </div>
+      </template>
+    </AppDialog>
   </div>
 </template>
 

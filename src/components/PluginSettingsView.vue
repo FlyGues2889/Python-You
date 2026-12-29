@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppDialog from './AppDialog.vue';
 import { computed, ref } from 'vue';
 import type { AppConfig } from '../types';
 import type { InstalledPlugin, PluginPermission, PluginSettingDescriptor } from '../types/plugin';
@@ -311,17 +312,21 @@ const regrant = (plugin: InstalledPlugin) => {
     <PluginPermissionDialog :open="!!pendingEnable" :plugin="pendingEnable"
       @confirm="confirmEnable" @cancel="pendingEnable = null" />
 
-    <m3e-dialog :open="!!pendingRemoval" @cancel="pendingRemoval = null" @closed="pendingRemoval = null">
-      <span slot="header" class="plugin-dialog-title-row">
-        <span class="material-symbols-rounded plugin-dialog-icon">extension_off</span>
-        <span class="plugin-dialog-title">{{ t('pluginRemoveTitle') }}</span>
-      </span>
+    <AppDialog :open="!!pendingRemoval" @cancel="pendingRemoval = null" @closed="pendingRemoval = null">
+      <template #header>
+        <span class="plugin-dialog-title-row">
+          <span class="material-symbols-rounded plugin-dialog-icon">extension_off</span>
+          <span class="plugin-dialog-title">{{ t('pluginRemoveTitle') }}</span>
+        </span>
+      </template>
       <p class="plugin-dialog-text">{{ tf('pluginRemoveConfirm', { name: pendingRemoval?.manifest.name || '' }) }}</p>
-      <div slot="actions" class="plugin-dialog-actions">
-        <m3e-button variant="text" size="small" @click="pendingRemoval = null">{{ t('cancel') }}</m3e-button>
-        <m3e-button variant="filled" size="small" @click="confirmRemove">{{ t('pluginRemove') }}</m3e-button>
-      </div>
-    </m3e-dialog>
+      <template #actions>
+        <div class="plugin-dialog-actions">
+          <m3e-button variant="text" size="small" @click="pendingRemoval = null">{{ t('cancel') }}</m3e-button>
+          <m3e-button variant="filled" size="small" @click="confirmRemove">{{ t('pluginRemove') }}</m3e-button>
+        </div>
+      </template>
+    </AppDialog>
   </div>
 </template>
 

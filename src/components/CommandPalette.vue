@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from '../utils/i18n';
 import type { PaletteCommand } from '../types/palette';
 import EmptyState from './selfComponents/emptyState.vue';
@@ -18,6 +18,7 @@ const query = ref('');
 const selected = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
 const listRef = ref<HTMLElement | null>(null);
+const sheetRef = ref<HTMLElement | null>(null);
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
@@ -31,13 +32,52 @@ const filtered = computed(() => {
   return list;
 });
 
+const focusableItems = () => {
+  const root = sheetRef.value;
+  const items: HTMLElement[] = [];
+  if (inputRef.value) items.push(inputRef.value);
+  if (root) {
+    root.querySelectorAll<HTMLElement>('m3e-list-item-button, m3e-button, button').forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) items.push(el);
+    });
+  }
+  return items;
+};
+
+const onWindowKeyDown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    emit('close');
+    return;
+  }
+  if (e.key !== 'Tab') return;
+  const items = focusableItems();
+  if (items.length === 0) return;
+  const current = items.indexOf(document.activeElement as HTMLElement);
+  let nextIndex: number;
+  if (current === -1) nextIndex = e.shiftKey ? items.length - 1 : 0;
+  else nextIndex = (current + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+  e.preventDefault();
+  items[nextIndex].focus({ preventScroll: true });
+};
+
 watch(() => props.open, async (open) => {
-  if (!open) return;
+  if (!open) {
+    window.removeEventListener('keydown', onWindowKeyDown, true);
+    return;
+  }
+  window.addEventListener('keydown', onWindowKeyDown, true);
   query.value = '';
   selected.value = 0;
   await nextTick();
   // 等底部面板完成打开动画与焦点接管后再聚焦搜索框
   requestAnimationFrame(() => requestAnimationFrame(() => inputRef.value?.focus()));
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onWindowKeyDown, true);
 });
 
 watch(filtered, () => {
@@ -82,7 +122,10 @@ const onKeydown = (e: KeyboardEvent) => {
 
 <template>
   <Teleport to="body">
-    <m3e-bottom-sheet class="palette-sheet" :open="open" :inert="!open" modal hideable
+    <Transition name="palette-scrim">
+      <div v-if="open" class="palette-scrim" aria-hidden="true" @click="emit('close')"></div>
+    </Transition>
+    <m3e-bottom-sheet ref="sheetRef" class="palette-sheet" :open="open" :inert="!open" hideable
       detents="fit full" detent="0" @closed="emit('close')">
       <span slot="header" class="palette-title">{{ t('commandPaletteTitle') }}</span>
 
@@ -122,8 +165,28 @@ const onKeydown = (e: KeyboardEvent) => {
 </template>
 
 <style scoped>
+/* 非模态底部面板：自带 scrim（位于窗口控制按钮之下，不遮挡右上角操作），保留原视觉 */
+.palette-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-dialog);
+  background-color: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
+}
+
+.palette-scrim-enter-active,
+.palette-scrim-leave-active {
+  transition: opacity var(--motion-effects);
+}
+
+.palette-scrim-enter-from,
+.palette-scrim-leave-to {
+  opacity: 0;
+}
+
 .palette-sheet {
   --m3e-bottom-sheet-max-width: 680px;
+  /* 高于自带 scrim、低于窗口控制按钮(35000) */
+  --m3e-bottom-sheet-z-index: calc(var(--layer-dialog) + 1);
   --m3e-bottom-sheet-container-color: var(--surface-container);
   --m3e-bottom-sheet-padding-inline: 0px;
   --m3e-bottom-sheet-padding-block: 0px;

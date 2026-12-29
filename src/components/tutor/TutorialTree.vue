@@ -823,7 +823,7 @@ const filteredStages = computed(() => {
 
 .locate-fab {
   position: absolute;
-  bottom: 3rem;
+  bottom: 1rem;
   right: 16px;
   /* 非模态浮层（后台任务 / 通知历史）打开时也要保持可点，取 FAB 层 */
   z-index: var(--layer-fab);

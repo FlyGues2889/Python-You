@@ -193,12 +193,8 @@ const zh = {
     // REPL Console
     replTitle: '交互式 REPL 终端',
     clearTerminalTooltip: '清空控制台记录',
-    replRunning: '运行中',
-    replRunningPlaceholder: '程序运行中，Ctrl+C 可停止…',
-    replContinuationPlaceholder: '继续输入，空行结束并执行',
-    replFeedingPlaceholder: '输入给正在运行的程序…',
-    replBusyKeepInput: '[INFO] 程序正在运行，按 Ctrl+C 停止，或等待结束后再提交。',
-    replStopping: '[INFO] 正在停止当前执行…',
+    terminalInputAria: '终端输入',
+    replRunningBadge: 'REPL 正在运行',
     scrollToLatest: '回到最新输出',
 
     // Package Manager
@@ -373,6 +369,10 @@ const zh = {
     findNextTitle: '下一个',
     closeTitle: '关闭',
     chartPreviewTitle: '图表预览',
+    chartZoomOut: '缩小',
+    chartZoomIn: '放大',
+    chartZoomFit: '适应窗口',
+    chartZoomActual: '实际大小 (1:1)',
     completionConfirm: '补全',
     completionInvoke: '唤起',
     quizAnswerCorrectDesc: '已通过，返回测验',

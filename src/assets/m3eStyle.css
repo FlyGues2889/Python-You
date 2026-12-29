@@ -75,6 +75,20 @@ m3e-dialog {
   --m3e-dialog-max-width: 26rem;
 }
 
+/* 自绘 AppDialog 的尺寸覆盖（原写在各自 scoped 样式里的类规则，Teleport 后不依赖父级作用域） */
+.interpreter-dialog {
+  --m3e-dialog-max-width: 48rem;
+}
+
+.update-dialog {
+  --m3e-dialog-min-width: 44rem;
+  --m3e-dialog-max-width: 52rem;
+}
+
+.permission-dialog {
+  --m3e-dialog-max-width: 40rem;
+}
+
 /* 选择框下拉面板同样限宽；内容过长的选项在面板内省略 */
 m3e-option-panel {
   --m3e-option-panel-container-max-width: 26rem;
