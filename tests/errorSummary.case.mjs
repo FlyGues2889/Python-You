@@ -33,6 +33,19 @@ test('摘要：Windows 路径与 <stdin> 的文件名只取末段', () => {
   assertEq(extractErrorSummary(stdin), "NameError：name 'x' is not defined（<stdin> 第 1 行）");
 });
 
+test('摘要：注入代码与解释器内部帧不参与定位，取真正出错的用户帧', () => {
+  const text = [
+    'Traceback (most recent call last):',
+    '  File "<stdin>", line 1, in <module>',
+    '    y = input(\'Again: \')',
+    '  File "<string>", line 14, in _py_input',
+    '    return _py_builtin_input(str(prompt))',
+    '  File "<frozen codecs>", line 322, in decode',
+    'KeyboardInterrupt',
+  ].join('\n');
+  assertEq(extractErrorSummary(text), 'KeyboardInterrupt（<stdin> 第 1 行）');
+});
+
 test('摘要：消息里再出现冒号时按第一个冒号切分', () => {
   assertEq(extractErrorSummary('File "<stdin>", line 1\nValueError: bad: value'), 'ValueError：bad: value（<stdin> 第 1 行）');
 });

@@ -12,7 +12,13 @@ import type { BackendCapabilities } from '../engine/types';
 import { uid } from './id';
 import { parseLintPayload, parseSyntaxPayload, type CodeDiagnostic, type LintResult } from './diagnostics';
 
-type Session = 'run' | 'repl' | 'pip';
+type Session = 'run' | 'repl' | 'pip' | 'term';
+type ReplKey = 'repl' | 'term';
+type SessionListener = (kind: string, text: string, partial?: boolean) => void;
+interface ReplHost {
+  ensureListener(): Promise<void>;
+  setListener(key: ReplKey, cb: SessionListener | null): void;
+}
 
 const now = () => new Date().toLocaleTimeString();
 
@@ -113,25 +119,260 @@ export function cleanReplLine(text: string): string {
   return text.replace(/^\s*(>>>|\.\.\.)\s*/, '');
 }
 
+// 独立的本机 REPL 子进程会话。两条通道各有一个：
+//   'repl' —— 交互式 REPL 终端页面；'term' —— 输出终端空闲时执行语句的第二 REPL。
+// 其余提示串等待、自动补空行、input() 哨兵与中断闭合逻辑都在这里，互不共享状态。
+class ReplSession {
+  public readonly awaitingInput = ref(false);
+  private started = false;
+  // stderr 汇流（跨行攒 traceback），换输出回调时重建
+  private stderrSink: { sink: ReturnType<typeof createStderrSink>; onOutput: (out: ConsoleOutput) => void } | null = null;
+  // stdout 行拼装器：与 run 路径一样实时送出未结束的行（input() 提示串、print(end='')）
+  private stdout = createLineAssembler();
+  // 当前输出回调：喂 stdin 时的回显要接进同一条流
+  private output: ((out: ConsoleOutput) => void) | null = null;
+  // 流尾是否存在尚未换行的已显示行（提示串等）；语句结束时补换行把这一行闭合
+  private openLine = false;
+  // 提示符解析：回到 `>>> ` 表示语句执行完毕；`... ` 表示 Python 3.13+ 复合语句还在等空行收尾
+  private promptBuf = '';
+  private ready = false;
+  private readyWaiters: Array<() => void> = [];
+  private busy = false;
+  private suiteSubmitted = false;
+  private done: (() => void) | null = null;
+
+  constructor(private readonly host: ReplHost, private readonly key: ReplKey) {}
+
+  private resetBuffers() {
+    this.stderrSink?.sink.flush();
+    this.stderrSink = null;
+    this.stdout = createLineAssembler();
+    this.awaitingInput.value = false;
+    this.promptBuf = '';
+    this.openLine = false;
+    this.ready = false;
+    this.busy = false;
+    this.suiteSubmitted = false;
+    const waiters = this.readyWaiters.splice(0);
+    waiters.forEach((resolve) => resolve());
+    this.finishStatement();
+  }
+
+  public hardReset() {
+    this.resetBuffers();
+    this.started = false;
+  }
+
+  private finishStatement() {
+    const done = this.done;
+    this.done = null;
+    if (done) done();
+  }
+
+  private pushStdout(text: string, partial: boolean, onOutput: (out: ConsoleOutput) => void) {
+    const { completeLines, partialText } = this.stdout.push(text, partial);
+    const closing = this.openLine;
+    let emitted = false;
+    for (const line of completeLines) {
+      // 与脚本运行路径共用同一套判定：REPL 里画图也直接出图
+      const image = imageFromMarkerLine(line);
+      if (image) {
+        onOutput({ id: uid(), type: 'stdout', text: '', image, timestamp: now() });
+        emitted = true;
+        continue;
+      }
+      const cleaned = cleanReplLine(line.replace(/\n+$/, ''));
+      if (cleaned) {
+        onOutput({ id: uid(), type: 'stdout', text: cleaned + '\n', timestamp: now() });
+        emitted = true;
+      } else if (closing) {
+        // 已显示过的未结束行需要一条换行把它闭合，否则会和后续输出粘成同一行
+        onOutput({ id: uid(), type: 'stdout', text: '\n', timestamp: now() });
+        emitted = true;
+      }
+    }
+    if (emitted) this.openLine = false;
+    // 未结束的行实时送出；解释器自身的裸提示符不显示
+    if (partialText && !/^[>.\s]+$/.test(partialText)) {
+      this.openLine = true;
+      onOutput({ id: uid(), type: 'stdout', text: partialText, partial: true, timestamp: now() });
+    }
+  }
+
+  // 提示符按 token 解析：碎片可能是 `>`、`>> `、`..` 等任意切分，也可能多个提示符粘在同一片段
+  private pumpPrompt() {
+    for (;;) {
+      const buf = this.promptBuf.replace(/^\s+/, '');
+      if (!buf) {
+        this.promptBuf = '';
+        return;
+      }
+      if (buf.startsWith('>>>')) {
+        this.promptBuf = buf.slice(3);
+        this.onPrimaryPrompt();
+        continue;
+      }
+      if (buf.startsWith('...')) {
+        this.promptBuf = buf.slice(3);
+        this.onContinuationPrompt();
+        continue;
+      }
+      if ('>>>'.startsWith(buf) || '...'.startsWith(buf)) {
+        this.promptBuf = buf;
+        return;
+      }
+      this.promptBuf = '';
+      return;
+    }
+  }
+
+  private onPrimaryPrompt() {
+    this.suiteSubmitted = false;
+    this.awaitingInput.value = false;
+    if (!this.ready) {
+      this.ready = true;
+      this.readyWaiters.splice(0).forEach((resolve) => resolve());
+      return;
+    }
+    if (!this.busy) return;
+    this.busy = false;
+    if (this.openLine && this.output) this.pushStdout('\n', false, this.output);
+    this.finishStatement();
+  }
+
+  // `... ` 续行提示：Python 3.13+ 交互模式要等一个空行才执行复合语句。
+  // 前端已把整段作为语句发出，这里替用户补这一个空行；多条续行提示只补一次。
+  private onContinuationPrompt() {
+    if (!this.busy || this.awaitingInput.value || this.suiteSubmitted) return;
+    this.suiteSubmitted = true;
+    void nativeApi.replInput('', this.key).catch(() => {});
+  }
+
+  private forward(kind: string, text: string, onOutput: (out: ConsoleOutput) => void, partial = false) {
+    this.output = onOutput;
+    if (kind === 'stdout') {
+      this.pushStdout(text, partial, onOutput);
+    } else if (kind === 'stderr') {
+      // 注入的 input() 包装写出的哨兵：程序开始等待输入
+      let rest = text;
+      if (rest.includes('\x1e')) {
+        rest = rest.replace(/\x1e/g, '');
+        this.awaitingInput.value = true;
+        if (!rest) return;
+      }
+      // 提示符碎片不进汇流（攒进去会变成一串 `>` 的裸输出）
+      if (REPL_PROMPT_FRAGMENT.test(rest)) {
+        this.promptBuf += rest;
+        this.pumpPrompt();
+        return;
+      }
+      this.promptBuf = '';
+      // FR-4.5：REPL 与脚本运行共用同一套错误摘要（摘要置顶 + traceback 折叠）
+      if (!this.stderrSink || this.stderrSink.onOutput !== onOutput) {
+        this.stderrSink = { sink: createStderrSink(onOutput), onOutput };
+      }
+      this.stderrSink.sink.push(rest, partial);
+    } else if (kind === 'done') {
+      this.resetBuffers();
+      this.started = false;
+      this.host.setListener(this.key, null);
+      onOutput({ id: uid(), type: 'system', text: t('replSessionEnded'), timestamp: now() });
+    }
+  }
+
+  async run(statement: string, onOutput: (out: ConsoleOutput) => void, nativeRoot: string | null): Promise<unknown> {
+    await this.host.ensureListener();
+    this.host.setListener(this.key, (kind, text, partial) => this.forward(kind, text, onOutput, partial));
+
+    if (!this.started) {
+      try {
+        // 传入同一个 matplotlib 钩子：REPL 里 plt.show() 也能出图
+        await nativeApi.replStart(nativeRoot, matplotlibHook(), this.key);
+        this.started = true;
+        this.ready = false;
+        this.busy = false;
+      } catch (err: any) {
+        this.started = false;
+        this.host.setListener(this.key, null);
+        onOutput({
+          id: uid(),
+          type: 'error',
+          text: tf('replStartFailed', { err: err?.message || err }),
+          timestamp: now(),
+        });
+        return undefined;
+      }
+    }
+    // 等子进程打印首个 `>>> ` 提示符后再发语句，否则启动提示会被误当成语句结束
+    if (!this.ready) {
+      await new Promise<void>((resolve) => this.readyWaiters.push(resolve));
+    }
+    if (!this.started || !this.ready) return undefined;
+
+    // 语句在子进程里执行完毕的标志是它回到 `>>> ` 提示符；在此之前保持「运行中」
+    this.busy = true;
+    this.suiteSubmitted = false;
+    const finished = new Promise<void>((resolve) => {
+      this.done = resolve;
+    });
+    try {
+      await nativeApi.replInput(statement, this.key);
+    } catch (err: any) {
+      this.done = null;
+      this.busy = false;
+      onOutput({ id: uid(), type: 'error', text: String(err?.message || err), timestamp: now() });
+      return undefined;
+    }
+    await finished;
+    return undefined;
+  }
+
+  // 把一行喂给正在等待输入的语句：回显接在程序提示串所在行上，再写入子进程 stdin
+  public writeInput(line: string): Promise<void> {
+    this.awaitingInput.value = false;
+    if (this.output) this.pushStdout(line + '\n', false, this.output);
+    return nativeApi.replInput(line, this.key);
+  }
+
+  // 中断前先退出等待态并闭合提示串行（被取消的输入提示不该和后续输出粘在一起）
+  public beginInterrupt() {
+    if (!this.awaitingInput.value) return;
+    this.awaitingInput.value = false;
+    if (this.openLine && this.output) this.pushStdout('\n', false, this.output);
+  }
+}
+
 class NativePythonRunner {
   private detected: boolean | null = null;
   private pythonAvailable = false;
   private pythonVersion = '';
   private listenerRegistered = false;
-  private listeners: Record<Session, ((kind: string, text: string, partial?: boolean) => void) | null> = {
+  private listeners: Record<Session, SessionListener | null> = {
     run: null,
     repl: null,
+    term: null,
     pip: null,
   };
-  private replStarted = false;
-  // REPL 的 stderr 汇流（跨行攒 traceback），换会话或换输出回调时重建
-  private replStderr: { sink: ReturnType<typeof createStderrSink>; onOutput: (out: ConsoleOutput) => void } | null = null;
-  // REPL 的 stdout 行拼装器（跨事件拼「正在写的那一行」）；不发未结束的片段——
-  // 子进程的 `>>> ` 提示符正是这种片段，发出来会多出一串 `>`
-  private replStdout = createLineAssembler({ emitPartial: false });
+  // 两个独立 REPL 子进程会话：'repl' = 交互式 REPL 页面，'term' = 输出终端的第二 REPL
+  public readonly repl = new ReplSession(this, 'repl');
+  public readonly term = new ReplSession(this, 'term');
   // run 会话的 stdout 拼装器与输出通道：stdin 回显要接进同一条流里
   private runStdout = createLineAssembler();
   private runOutput: ((out: ConsoleOutput) => void) | null = null;
+  // 流尾是否存在尚未换行的已显示行（提示串等）；语句结束时补换行把这一行闭合
+  private runOpenLine = false;
+  // run 会话是否停在未结束的行上（stderr/stdout 提示串，如 input() 的提示语）
+  private runAwaitingPrompt = false;
+
+  get replAwaitingInput() {
+    return this.repl.awaitingInput;
+  }
+  get termAwaitingInput() {
+    return this.term.awaitingInput;
+  }
+  get runPromptAwaiting(): boolean {
+    return this.runAwaitingPrompt;
+  }
 
   /** 送出一段 run 会话的 stdout：完整行识别图片标记，未结束的行按 partial 送出 */
   private pushRunStdout(text: string, partial: boolean) {
@@ -143,16 +384,17 @@ class NativePythonRunner {
       if (image) onOutput({ id: uid(), type: 'stdout', text: '', image, timestamp: now() });
       else onOutput({ id: uid(), type: 'stdout', text: line + '\n', timestamp: now() });
     }
+    if (completeLines.length > 0) {
+      this.runAwaitingPrompt = false;
+      this.runOpenLine = false;
+    }
     if (partialText) {
+      this.runAwaitingPrompt = true;
+      this.runOpenLine = true;
       onOutput({ id: uid(), type: 'stdout', text: partialText, partial: true, timestamp: now() });
     }
   }
 
-  private resetReplBuffers() {
-    this.replStderr?.sink.flush();
-    this.replStderr = null;
-    this.replStdout = createLineAssembler({ emitPartial: false });
-  }
   private tempWorkspacePath: string | null = null;
   // run 会话是否正在运行：终端底部输入框据此启用（程序可能阻塞在 input()）
   public runActive = ref(false);
@@ -225,7 +467,7 @@ class NativePythonRunner {
     }
   }
 
-  private async ensureListener() {
+  public async ensureListener() {
     if (this.listenerRegistered) return;
     await nativeApi.onPythonEvent((e) => {
       const handler = this.listeners[e.session as Session];
@@ -234,6 +476,10 @@ class NativePythonRunner {
       if (handler) handler(e.kind, e.text, e.partial);
     });
     this.listenerRegistered = true;
+  }
+
+  public setListener(key: ReplKey, cb: SessionListener | null) {
+    this.listeners[key] = cb;
   }
 
   // 有本地工作区根目录时直接以它为 cwd；否则把虚拟工作区落盘到临时目录
@@ -275,6 +521,7 @@ class NativePythonRunner {
 
     return new Promise(async (resolve) => {
       this.runActive.value = true;
+      this.runAwaitingPrompt = false;
       // FR-4.5：stderr 里的 traceback 攒完整段再输出（摘要置顶 + 完整 traceback 折叠），
       // 与 Pyodide 路径同一套行为
       const stderr = createStderrSink(onOutput);
@@ -287,9 +534,12 @@ class NativePythonRunner {
         } else if (kind === 'stderr') {
           stderr.push(text, partial);
         } else if (kind === 'done') {
+          if (this.runOpenLine) this.pushRunStdout('\n', false);
           stderr.flush();
           this.listeners[session] = null;
           this.runActive.value = false;
+          this.runAwaitingPrompt = false;
+          this.runOpenLine = false;
           const duration = Math.round(performance.now() - startTime);
           onOutput({
             id: uid(),
@@ -299,9 +549,12 @@ class NativePythonRunner {
           });
           resolve({ success: text === '0', durationMs: duration, failureKind: text === '0' ? undefined : 'exitCode' });
         } else if (kind === 'error') {
+          if (this.runOpenLine) this.pushRunStdout('\n', false);
           stderr.flush();
           this.listeners[session] = null;
           this.runActive.value = false;
+          this.runAwaitingPrompt = false;
+          this.runOpenLine = false;
           emitError(onOutput, text);
           resolve({ success: false, durationMs: Math.round(performance.now() - startTime), failureKind: 'exception' });
         }
@@ -314,6 +567,7 @@ class NativePythonRunner {
       } catch (err: any) {
         this.listeners[session] = null;
         this.runActive.value = false;
+        this.runAwaitingPrompt = false;
         onOutput({
           id: uid(),
           type: 'error',
@@ -332,73 +586,31 @@ class NativePythonRunner {
     return nativeApi.runPythonInput(line);
   }
 
-  private forwardRepl(kind: string, text: string, onOutput: (out: ConsoleOutput) => void, partial = false) {
-    if (kind === 'stdout') {
-      // 只取完整行：REPL 子进程每执行一句都会先打印自己的 `>>> ` / `... ` 提示符（不带换行，
-      // 正好以未结束的片段形式到达）。界面上已经有自己的提示符，把片段显示出来会多出一串 `>`；
-      // 片段仍留在拼装器里参与拼行，整行到齐后由 cleanReplLine 统一去掉提示符。
-      const { completeLines } = this.replStdout.push(text, partial);
-      for (const line of completeLines) {
-        // 与脚本运行路径共用同一套判定：REPL 里画图也直接出图
-        const image = imageFromMarkerLine(line);
-        if (image) {
-          onOutput({ id: uid(), type: 'stdout', text: '', image, timestamp: now() });
-          continue;
-        }
-        const cleaned = cleanReplLine(line);
-        if (cleaned) onOutput({ id: uid(), type: 'stdout', text: cleaned + '\n', timestamp: now() });
-      }
-    } else if (kind === 'stderr') {
-      // 提示符碎片在进汇流之前丢掉：攒进去会变成一串 `>` 的裸输出。
-      // 真实 traceback 仍原样交给 sink，由它攒段、出摘要与可折叠详情（FR-4.5）
-      if (REPL_PROMPT_FRAGMENT.test(text)) return;
-      // FR-4.5：REPL 与脚本运行共用同一套错误摘要（摘要置顶 + traceback 折叠）
-      if (!this.replStderr || this.replStderr.onOutput !== onOutput) {
-        this.replStderr = { sink: createStderrSink(onOutput), onOutput };
-      }
-      this.replStderr.sink.push(text, partial);
-    } else if (kind === 'done') {
-      this.resetReplBuffers();
-      this.replStarted = false;
-      this.listeners['repl'] = null;
-      onOutput({ id: uid(), type: 'system', text: t('replSessionEnded'), timestamp: now() });
-    }
+  // 把一行喂给等待输入的 REPL 语句（'repl' 交互页面 / 'term' 输出终端）
+  public writeReplInput(line: string, key: ReplKey = 'repl'): Promise<void> {
+    return (key === 'term' ? this.term : this.repl).writeInput(line);
   }
 
+  // 执行一条 REPL 语句；key 选择会话（默认交互页面）
   async runREPL(
     statement: string,
     onOutput: (out: ConsoleOutput) => void,
-    nativeRoot: string | null
+    nativeRoot: string | null,
+    key: ReplKey = 'repl'
   ): Promise<any> {
-    const session: Session = 'repl';
-    await this.ensureListener();
+    return (key === 'term' ? this.term : this.repl).run(statement, onOutput, nativeRoot);
+  }
 
-    // REPL 会话是持久的，但每条语句传入的 onOutput 回调可能不同，这里始终更新
-    this.listeners[session] = (kind, text, partial) => this.forwardRepl(kind, text, onOutput, partial);
-
-    if (!this.replStarted) {
-      try {
-        // 传入同一个 matplotlib 钩子：REPL 里 plt.show() 也能出图
-        await nativeApi.replStart(nativeRoot, matplotlibHook());
-        this.replStarted = true;
-      } catch (err: any) {
-        this.replStarted = false;
-        this.listeners[session] = null;
-        onOutput({
-          id: uid(),
-          type: 'error',
-          text: tf('replStartFailed', { err: err?.message || err }),
-          timestamp: now(),
-        });
-        return undefined;
-      }
-    }
+  // 请求中断：优先走 KeyboardInterrupt 通道；没有通道时返回 false 由调用方回退为停止
+  async interrupt(session: 'run' | ReplKey, nudge: boolean): Promise<boolean> {
+    if (!this.supported) return false;
+    if (session === 'repl') this.repl.beginInterrupt();
+    else if (session === 'term') this.term.beginInterrupt();
     try {
-      await nativeApi.replInput(statement);
-    } catch (err: any) {
-      onOutput({ id: uid(), type: 'error', text: String(err?.message || err), timestamp: now() });
+      return await nativeApi.interruptPython(session, nudge);
+    } catch {
+      return false;
     }
-    return undefined;
   }
 
   // pip 会话共用：进度片段只喂后台指示器、其余输出进终端，done 事件结算成败
@@ -515,16 +727,26 @@ class NativePythonRunner {
     return entry;
   }
 
-  // 杀掉当前子进程。注意：不要清除 run 监听器，让 "done" 事件正常收尾 Promise。
-  async stop(): Promise<void> {
+  // 按会话停止本机子进程：run（脚本/pip）、repl（交互页面）、term（输出终端第二 REPL）各自独立。
+  // 注意：不要清除 run 监听器，让 "done" 事件正常收尾 Promise。
+  async stop(session: 'run' | ReplKey): Promise<void> {
+    if (session === 'run') {
+      try {
+        await nativeApi.stopPython();
+      } catch {
+        // ignore
+      }
+      this.runActive.value = false;
+      this.runAwaitingPrompt = false;
+      this.runOpenLine = false;
+      return;
+    }
     try {
-      await nativeApi.stopPython();
+      await nativeApi.stopRepl(session);
     } catch {
       // ignore
     }
-    this.resetReplBuffers();
-    this.replStarted = false;
-    this.runActive.value = false;
+    (session === 'term' ? this.term : this.repl).hardReset();
   }
 }
 

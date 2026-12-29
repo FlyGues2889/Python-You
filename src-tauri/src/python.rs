@@ -4,7 +4,9 @@
 // - 通过事件 "py-output" 把 stdout/stderr/完成信息流式推送给前端
 // - 进程保存在全局 State 中，前端可随时调用 python_stop 强制 kill（让"停止运行"真正可用）
 // - 脚本写入临时文件后以 `python -u <file>` 运行，支持超长代码，且以工作区为 cwd
+use std::collections::HashMap;
 use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -14,13 +16,18 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct PythonState {
+    // run / pip 会话进程与 REPL 会话进程分槽存放：互不干扰、可同时运行；
+    // REPL 按会话名分槽（"repl" 交互页面 / "term" 输出终端第二 REPL）
     pub proc: Mutex<Option<Child>>,
-    pub repl_stdin: Mutex<Option<ChildStdin>>,
+    pub repl_procs: Mutex<HashMap<String, Child>>,
+    // 每次拉起/停止某个 REPL 会话进程自增，旧收割线程据此退出，不再干扰新进程
+    pub repl_gens: Mutex<HashMap<String, u64>>,
+    pub repl_stdins: Mutex<HashMap<String, ChildStdin>>,
     // run 会话（python_run 启动的脚本）的 stdin：供 input() 交互写入
     pub run_stdin: Mutex<Option<ChildStdin>>,
     // 用户选择的解释器 id（"python" / "py" / "py-3.13" / 等），None = 自动选第一个可用
     pub selected_python: Mutex<Option<String>>,
-    // 当前正在运行的任务会话（run / repl / pip），用于停止时正确通知前端收尾
+    // 当前正在运行的 run / pip 会话（用于停止时正确通知前端收尾）
     pub current_session: Mutex<Option<String>>,
 }
 
@@ -28,7 +35,9 @@ impl Default for PythonState {
     fn default() -> Self {
         Self {
             proc: Mutex::new(None),
-            repl_stdin: Mutex::new(None),
+            repl_procs: Mutex::new(HashMap::new()),
+            repl_gens: Mutex::new(HashMap::new()),
+            repl_stdins: Mutex::new(HashMap::new()),
             run_stdin: Mutex::new(None),
             selected_python: Mutex::new(None),
             current_session: Mutex::new(None),
@@ -265,6 +274,107 @@ fn command_from_parts(parts: &[String]) -> Command {
     // 与 Rust/前端 UTF-8 不一致会导致中文输出乱码/丢失 → 统一 UTF-8
     cmd.env("PYTHONUTF8", "1");
     cmd
+}
+
+// 本机 Python 的中断通道：GUI 进程没有控制台，无法向隐藏子进程投递 CTRL_C_EVENT。
+// 改为子进程启动时经 sitecustomize 连回本进程的环回端口；python_interrupt 写一个 0x03，
+// 子进程内的守护线程收到后调用 raise_signal(SIGINT)，在主线程序抛出真实的 KeyboardInterrupt
+// （busy 循环与 time.sleep 都会被立即打断，REPL 会话与变量得以保留）。
+const SITE_CUSTOMIZE: &str = r#"import os as _os
+_port = _os.environ.pop('PYSTUDIO_CTRL_PORT', '')
+_key = _os.environ.pop('PYSTUDIO_CTRL_KEY', '')
+if _port and _key:
+    try:
+        import socket as _socket, signal as _signal, threading as _threading
+        _sock = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        _sock.settimeout(2.0)
+        _sock.connect(('127.0.0.1', int(_port)))
+        _sock.sendall(_key.encode('ascii') + b'\n')
+        _sock.settimeout(None)
+        def _pystudio_ctrl_loop():
+            while True:
+                try:
+                    _data = _sock.recv(1)
+                except OSError:
+                    return
+                if not _data:
+                    return
+                if _data == b'\x03':
+                    try:
+                        if _os.name == 'nt':
+                            _signal.raise_signal(_signal.SIGINT)
+                        else:
+                            _os.kill(_os.getpid(), _signal.SIGINT)
+                    except Exception:
+                        pass
+        _threading.Thread(target=_pystudio_ctrl_loop, daemon=True, name='pystudio-ctrl').start()
+    except Exception:
+        pass
+"#;
+
+static CTRL_CHANNEL: OnceLock<Option<(PathBuf, u16)>> = OnceLock::new();
+// 按会话（"run" / "repl"）分别保存中断通道：run 与 REPL 两个子进程可同时存活
+static CTRL_STREAMS: OnceLock<Mutex<HashMap<String, TcpStream>>> = OnceLock::new();
+
+fn read_ctrl_key(stream: &mut TcpStream) -> Option<String> {
+    stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
+    let mut key = Vec::new();
+    let mut byte = [0u8; 1];
+    while key.len() < 32 {
+        match stream.read(&mut byte) {
+            Ok(1) if byte[0] == b'\n' => break,
+            Ok(1) => key.push(byte[0]),
+            _ => return None,
+        }
+    }
+    if key.is_empty() {
+        return None;
+    }
+    stream.set_read_timeout(None).ok()?;
+    String::from_utf8(key).ok()
+}
+
+fn ctrl_channel() -> Option<&'static (PathBuf, u16)> {
+    CTRL_CHANNEL
+        .get_or_init(|| {
+            let dir = std::env::temp_dir().join("python_you_bootstrap");
+            std::fs::create_dir_all(&dir).ok()?;
+            std::fs::write(dir.join("sitecustomize.py"), SITE_CUSTOMIZE).ok()?;
+            let listener = TcpListener::bind("127.0.0.1:0").ok()?;
+            let port = listener.local_addr().ok()?.port();
+            CTRL_STREAMS.get_or_init(|| Mutex::new(HashMap::new()));
+            std::thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    std::thread::spawn(move || {
+                        let mut s = stream;
+                        if let Some(key) = read_ctrl_key(&mut s) {
+                            if let Some(map) = CTRL_STREAMS.get() {
+                                map.lock().unwrap().insert(key, s);
+                            }
+                        }
+                    });
+                }
+            });
+            Some((dir, port))
+        })
+        .as_ref()
+}
+
+// 给子进程注入中断通道；pythonpath 为基础 PYTHONPATH，bootstrap 目录追加在其后
+fn attach_ctrl_env(cmd: &mut Command, pythonpath: Option<&str>, key: &str) {
+    let Some((dir, port)) = ctrl_channel() else { return };
+    cmd.env("PYSTUDIO_CTRL_PORT", port.to_string());
+    cmd.env("PYSTUDIO_CTRL_KEY", key);
+    if let Some(base) = pythonpath {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let boot = dir.to_string_lossy();
+        let joined = if base.is_empty() {
+            boot.into_owned()
+        } else {
+            format!("{base}{sep}{boot}")
+        };
+        cmd.env("PYTHONPATH", joined);
+    }
 }
 
 fn emit(app: &AppHandle, kind: &str, text: &str, session: &str, partial: bool) {
@@ -518,7 +628,7 @@ pub fn python_run(
     let script = write_temp_script(&code)?;
     let mut cmd = command_from_parts(&py_parts);
     cmd.arg("-u").arg(&script);
-    cmd.env("PYTHONPATH", "."); // 让脚本可以 import 工作区里的兄弟模块
+    attach_ctrl_env(&mut cmd, Some("."), "run"); // 让脚本可以 import 工作区里的兄弟模块，并注入中断通道
     if let Some(dir) = &cwd {
         crate::fs::validate_cwd(Path::new(dir))?; // 白名单校验（NFR-5.2）
         cmd.current_dir(dir);
@@ -747,6 +857,7 @@ pub async fn python_lint(state: State<'_, PythonState>, code: String) -> Result<
     .map_err(|e| format!("诊断任务失败: {e}"))?
 }
 
+// 停止工作区运行会话（脚本 / pip）；REPL 会话独立，不受影响
 #[tauri::command]
 pub fn python_stop(app: AppHandle, state: State<PythonState>) -> Result<(), String> {
     let session = {
@@ -758,9 +869,6 @@ pub fn python_stop(app: AppHandle, state: State<PythonState>) -> Result<(), Stri
             let _ = child.kill();
             let _ = child.wait();
         }
-    }
-    if let Ok(mut guard) = state.repl_stdin.lock() {
-        guard.take();
     }
     if let Ok(mut guard) = state.run_stdin.lock() {
         guard.take();
@@ -776,27 +884,27 @@ pub fn python_repl_start(
     state: State<PythonState>,
     cwd: Option<String>,
     hook: Option<String>,
+    session: Option<String>,
 ) -> Result<(), String> {
     let py_parts = resolve_python(&state)?;
-
-    // 清理上一个会话
-    let prev_session = {
-        let mut g = state.current_session.lock().unwrap();
-        g.take()
+    // 会话白名单：交互式 REPL 页面（repl）与输出终端第二 REPL（term）各占一个子进程
+    let key = match session.as_deref() {
+        Some("term") => "term".to_string(),
+        _ => "repl".to_string(),
     };
-    if let Ok(mut guard) = state.proc.lock() {
-        if let Some(mut child) = guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-            if let Some(ps) = prev_session {
-                emit(&app, "done", "-1", &ps, false);
-            }
-        }
+
+    // 只清理该会话上一个 REPL 进程；另一个 REPL 会话与工作区运行中的脚本都不受影响
+    {
+        let mut gens = state.repl_gens.lock().unwrap();
+        *gens.entry(key.clone()).or_insert(0) += 1;
     }
-    if let Ok(mut guard) = state.repl_stdin.lock() {
-        guard.take();
+    let prev_child = state.repl_procs.lock().unwrap().remove(&key);
+    if let Some(mut child) = prev_child {
+        let _ = child.kill();
+        let _ = child.wait();
+        emit(&app, "done", "-1", &key, false);
     }
-    *state.current_session.lock().unwrap() = Some("repl".to_string());
+    state.repl_stdins.lock().unwrap().remove(&key);
 
     let mut cmd = command_from_parts(&py_parts);
     // REPL 无 tty 且 stdin 为管道（python_repl_input 写入）：help() 无参会进入
@@ -815,18 +923,30 @@ def _py_help(obj=None):
     # 非终端通道会变成 iinntt 式重复字符乱码）
     print(pydoc.plain(pydoc.render_doc(obj)))
 builtins.help = _py_help";
+    // 用户代码调用 input() 时向 stderr 写哨兵字符：前端据此进入「等待输入」状态，
+    // 把提示串当输入前缀并把回车喂回 stdin（与脚本 run 路径的 partial 提示串同一套交互）
+    const REPL_INPUT_PATCH: &str = r#"import builtins as _py_builtins, sys as _py_sys
+_py_builtin_input = _py_builtins.input
+def _py_input(prompt=''):
+    _py_sys.stderr.write('\x1e')
+    _py_sys.stderr.flush()
+    return _py_builtin_input(str(prompt))
+_py_builtins.input = _py_input"#;
     // 前端传进来的 matplotlib 出图钩子：作为交互前的初始化代码，跟 help 包装一起执行，
     // 这样 REPL 里 plt.show() 也能把图发给终端（脚本运行路径用的是同一份钩子）
-    let init = match hook {
-        Some(h) if !h.trim().is_empty() => format!("{REPL_HELP_PATCH}
-{h}"),
-        _ => REPL_HELP_PATCH.to_string(),
-    };
+    let mut parts = vec![REPL_HELP_PATCH.to_string(), REPL_INPUT_PATCH.to_string()];
+    if let Some(h) = hook {
+        if !h.trim().is_empty() {
+            parts.push(h);
+        }
+    }
+    let init = parts.join("\n");
     cmd.arg("-u").arg("-i").arg("-c").arg(init);
     if let Some(dir) = &cwd {
         crate::fs::validate_cwd(Path::new(dir))?; // 白名单校验（NFR-5.2）
         cmd.current_dir(dir);
     }
+    attach_ctrl_env(&mut cmd, Some(""), &key);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::piped());
     no_console(&mut cmd);
 
@@ -836,19 +956,24 @@ builtins.help = _py_help";
     let stderr = child.stderr.take().expect("child stderr");
 
     // 与脚本运行共用同一读取器：REPL 提示串同样是不带换行的部分行，需要实时送出
-    stream_reader(app.clone(), stdout, "stdout", "repl".to_string(), false);
-    stream_reader(app.clone(), stderr, "stderr", "repl".to_string(), false);
+    stream_reader(app.clone(), stdout, "stdout", key.clone(), false);
+    stream_reader(app.clone(), stderr, "stderr", key.clone(), false);
 
-    *state.repl_stdin.lock().unwrap() = Some(stdin);
-    *state.proc.lock().unwrap() = Some(child);
+    state.repl_stdins.lock().unwrap().insert(key.clone(), stdin);
+    state.repl_procs.lock().unwrap().insert(key.clone(), child);
+    let my_gen = *state.repl_gens.lock().unwrap().get(&key).unwrap_or(&0);
+    let harvest_key = key.clone();
 
-    // 收割线程：REPL 进程意外退出时通知前端
+    // 收割线程：REPL 进程意外退出时通知前端；换代后的旧线程直接退出
     std::thread::spawn(move || {
         loop {
             let outcome: Option<Option<i32>> = {
                 let st = app.state::<PythonState>();
-                let mut guard = st.proc.lock().unwrap();
-                let res = match guard.as_mut() {
+                if st.repl_gens.lock().unwrap().get(&harvest_key).copied() != Some(my_gen) {
+                    break;
+                }
+                let mut guard = st.repl_procs.lock().unwrap();
+                let res = match guard.get_mut(&harvest_key) {
                     Some(c) => match c.try_wait() {
                         Ok(Some(status)) => Some(Some(status.code().unwrap_or(-1))),
                         Ok(None) => None,
@@ -857,7 +982,7 @@ builtins.help = _py_help";
                     None => Some(None),
                 };
                 if matches!(res, Some(_)) {
-                    *guard = None;
+                    guard.remove(&harvest_key);
                 }
                 res
             };
@@ -865,10 +990,9 @@ builtins.help = _py_help";
                 Some(Some(code)) => {
                     {
                         let st = app.state::<PythonState>();
-                        st.repl_stdin.lock().unwrap().take();
-                        *st.current_session.lock().unwrap() = None;
+                        st.repl_stdins.lock().unwrap().remove(&harvest_key);
                     }
-                    emit(&app, "done", &code.to_string(), "repl", false);
+                    emit(&app, "done", &code.to_string(), &harvest_key, false);
                     break;
                 }
                 Some(None) => break,
@@ -882,9 +1006,13 @@ builtins.help = _py_help";
 }
 
 #[tauri::command]
-pub fn python_repl_input(state: State<PythonState>, line: String) -> Result<(), String> {
-    let mut guard = state.repl_stdin.lock().unwrap();
-    let stdin = guard.as_mut().ok_or("REPL 会话尚未启动")?;
+pub fn python_repl_input(state: State<PythonState>, line: String, session: Option<String>) -> Result<(), String> {
+    let key = match session.as_deref() {
+        Some("term") => "term",
+        _ => "repl",
+    };
+    let mut guard = state.repl_stdins.lock().unwrap();
+    let stdin = guard.get_mut(key).ok_or("REPL 会话尚未启动")?;
     let mut buf = line;
     if !buf.ends_with('\n') {
         buf.push('\n');
@@ -908,9 +1036,72 @@ pub fn python_run_input(state: State<PythonState>, line: String) -> Result<(), S
     Ok(())
 }
 
+// 向指定会话（"run" / "repl"）的本机 Python 子进程投递 KeyboardInterrupt。
+// nudge：子进程可能正阻塞在 stdin 读取（input()），信号本身唤不醒管道读，
+// 补一个换行让读返回，挂起的 SIGINT 随即在该点抛出 KeyboardInterrupt。
+// 返回 false 表示该会话没有可用的中断通道，调用方应回退到停止。
 #[tauri::command]
-pub fn python_repl_stop(app: AppHandle, state: State<PythonState>) -> Result<(), String> {
-    python_stop(app, state)
+pub fn python_interrupt(state: State<PythonState>, session: String, nudge: bool) -> Result<bool, String> {
+    let sent = match CTRL_STREAMS.get() {
+        Some(map) => {
+            let mut guard = map.lock().unwrap();
+            match guard.get_mut(&session) {
+                Some(stream) => {
+                    let ok = stream.write_all(b"\x03").is_ok() && stream.flush().is_ok();
+                    if !ok {
+                        guard.remove(&session);
+                    }
+                    ok
+                }
+                None => false,
+            }
+        }
+        None => false,
+    };
+    if !sent {
+        return Ok(false);
+    }
+    if nudge {
+        std::thread::sleep(Duration::from_millis(30));
+        if session == "run" {
+            if let Ok(mut guard) = state.run_stdin.lock() {
+                if let Some(stdin) = guard.as_mut() {
+                    let _ = stdin.write_all(b"\n");
+                    let _ = stdin.flush();
+                }
+            }
+        } else if let Ok(mut map) = state.repl_stdins.lock() {
+            if let Some(stdin) = map.get_mut(&session) {
+                let _ = stdin.write_all(b"\n");
+                let _ = stdin.flush();
+            }
+        }
+    }
+    Ok(true)
+}
+
+// 硬停止指定 REPL 会话（repl / term），不影响另一 REPL 会话与工作区运行中的脚本
+#[tauri::command]
+pub fn python_repl_stop(app: AppHandle, state: State<PythonState>, session: Option<String>) -> Result<(), String> {
+    let key = match session.as_deref() {
+        Some("term") => "term".to_string(),
+        _ => "repl".to_string(),
+    };
+    {
+        let mut gens = state.repl_gens.lock().unwrap();
+        *gens.entry(key.clone()).or_insert(0) += 1;
+    }
+    let prev_child = state.repl_procs.lock().unwrap().remove(&key);
+    let had_child = prev_child.is_some();
+    if let Some(mut child) = prev_child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    state.repl_stdins.lock().unwrap().remove(&key);
+    if had_child {
+        emit(&app, "done", "-1", &key, false);
+    }
+    Ok(())
 }
 
 // 应用退出时调用：杀掉仍存活的子进程（REPL / 运行中的脚本 / pip），避免留下孤儿进程
@@ -921,8 +1112,14 @@ pub fn shutdown(state: &PythonState) {
             let _ = child.wait();
         }
     }
-    if let Ok(mut guard) = state.repl_stdin.lock() {
-        guard.take();
+    if let Ok(mut procs) = state.repl_procs.lock() {
+        for (_, mut child) in procs.drain() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+    if let Ok(mut stdins) = state.repl_stdins.lock() {
+        stdins.clear();
     }
     if let Ok(mut guard) = state.run_stdin.lock() {
         guard.take();

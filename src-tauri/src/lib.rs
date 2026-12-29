@@ -50,6 +50,7 @@ pub fn run() {
             python::python_repl_start,
             python::python_repl_input,
             python::python_run_input,
+            python::python_interrupt,
             python::python_repl_stop,
             python::python_pip_install,
             python::download_python_installer,

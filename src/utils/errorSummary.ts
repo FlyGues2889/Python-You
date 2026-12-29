@@ -26,11 +26,12 @@ export function extractErrorSummary(text: string): string | null {
     let loc = '';
     for (let j = i - 1; j >= 0; j--) {
       const lm = lines[j].match(/File "([^"]+)".*line (\d+)/);
-      if (lm) {
-        const fname = lm[1].split(/[\\/]/).pop() || lm[1];
-        loc = tf('errorLocation', { file: fname, line: lm[2] });
-        break;
-      }
+      if (!lm) continue;
+      // 跳过解释器内部/注入代码的帧（<frozen codecs>、<string> 等），定位到真正出错的那一帧
+      if (/^<(?:string|frozen [^>]+)>$/.test(lm[1])) continue;
+      const fname = lm[1].split(/[\\/]/).pop() || lm[1];
+      loc = tf('errorLocation', { file: fname, line: lm[2] });
+      break;
     }
     if (bare && !loc) return null;
     const name = (withMessage || bare)![1];

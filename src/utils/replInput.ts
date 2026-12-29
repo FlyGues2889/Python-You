@@ -5,8 +5,22 @@
 // 行尾冒号开启的语块要等一个空行才执行（否则教学里的 if/for/def 写不完）。
 import { computed, ref, type Ref } from 'vue';
 import type { ConsoleOutput } from '../types';
+import type { BackendCapabilities } from '../engine/types';
 import { pythonRunner } from './pythonRunner';
-import { t } from './i18n';
+
+/** 输入模型只需要执行通道的这几个能力；工作区终端传 pythonRunner，REPL 传 replRunner */
+export interface ReplInputRunner {
+  isRunning: Ref<boolean>;
+  awaitingInput: Ref<boolean>;
+  capabilities: Ref<BackendCapabilities>;
+  runREPL: (
+    statement: string,
+    onOutput: (out: ConsoleOutput) => void,
+    forceDemoMode?: boolean,
+    options?: { echo?: boolean }
+  ) => Promise<unknown>;
+  interrupt: () => Promise<void>;
+}
 
 export interface ReplInputOptions {
   /** 回显与续行提示写进各自的日志 */
@@ -21,6 +35,8 @@ export interface ReplInputOptions {
   demoMode?: () => boolean | undefined;
   /** 同一 key 的草稿、历史与续行缓冲在组件卸载后保留（切页回来不丢） */
   stateKey?: string;
+  /** 所属执行通道；缺省为工作区通道（输出终端） */
+  runner?: ReplInputRunner;
 }
 
 interface ReplInputState {
@@ -131,10 +147,11 @@ const hasTextSelection = (): boolean => {
 };
 
 export const useReplInput = (opts: ReplInputOptions) => {
+  const runner = opts.runner ?? pythonRunner;
   const { input, history, historyIndex, pendingLines, suiteOpen } = stateFor(opts.stateKey);
   const isContinuation = computed(() => pendingLines.value.length > 0);
   const prompt = computed(() => (isContinuation.value ? '...' : '>>>'));
-  const running = computed(() => pythonRunner.isRunning.value);
+  const running = computed(() => runner.isRunning.value);
 
   const remember = (line: string) => {
     history.value.push(line);
@@ -147,7 +164,7 @@ export const useReplInput = (opts: ReplInputOptions) => {
   };
 
   const runStatement = async (statement: string, echo = true) => {
-    await pythonRunner.runREPL(statement, opts.onOutput, opts.demoMode?.(), { echo });
+    await runner.runREPL(statement, opts.onOutput, opts.demoMode?.(), { echo });
   };
 
   const executePending = async () => {
@@ -174,9 +191,9 @@ export const useReplInput = (opts: ReplInputOptions) => {
       return;
     }
 
-    // 并发闸门：运行中保留用户输入，不要把刚敲的命令清掉
-    if (pythonRunner.isRunning.value) {
-      opts.onLog('system', t('replBusyKeepInput'));
+    // 并发闸门：程序在算的时候，键入照常回显、回车静默（不清空、不写日志、不报错），
+    // 输入留在框里；等程序转到等待输入（如 input()）时再回车即可送入
+    if (runner.isRunning.value) {
       return;
     }
 
@@ -225,16 +242,22 @@ export const useReplInput = (opts: ReplInputOptions) => {
     if (e.isComposing) return;
     const mod = e.ctrlKey && !e.altKey && !e.metaKey;
 
-    // Ctrl+C：有选区时让浏览器复制；否则中断运行 / 清掉当前输入
+    // Ctrl+C：有选区时让浏览器复制；否则像真实终端一样在光标处回显 ^C 并换行。
+    // 程序在跑 → 投递中断（KeyboardInterrupt）；空闲 → 只清掉当前输入 / 取消续行
     if (mod && (e.key === 'c' || e.key === 'C')) {
       if (hasTextSelection()) return;
       e.preventDefault();
+      const typed = input.value;
+      const hadPending = pendingLines.value.length > 0;
       input.value = '';
       resetPending();
-      opts.onLog('input', '^C');
-      if (pythonRunner.isRunning.value && pythonRunner.capabilities.value.interrupt !== 'none') {
-        opts.onLog('system', t('replStopping'));
-        void pythonRunner.stop();
+      if (runner.isRunning.value) {
+        // 先请求中断：引擎会同步闭合被取消的提示行（如 input() 的提示串），再补 ^C 回显，
+        // 这样回显落在提示行之后而不是夹在未闭合行前面
+        if (runner.capabilities.value.interrupt !== 'none') void runner.interrupt();
+        opts.onLog('input', `${typed}^C`);
+      } else {
+        opts.onLog('input', `${hadPending ? '...' : '>>>'} ${typed}^C`);
       }
       return;
     }

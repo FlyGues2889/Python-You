@@ -3,8 +3,11 @@
 // isRunning/awaitingInput/capabilities 派生状态；stdin 分流；失败类别统一归类。
 // 后端只负责「执行 + 产出输出事件」，不自己拼帧。
 //
-// 对外仍以 pythonRunner 门面导出（src/utils/pythonRunner.ts 薄转发），组件 import 不变。
-import { computed, ref, type Ref } from 'vue';
+// 两条独立通道（lane）：
+//   - workspace（pythonRunner）：工作区脚本运行 + 输出终端
+//   - repl（replRunner）：交互式 REPL 终端
+// 两者各自拥有执行槽、后端与 Pyodide Worker，互不阻塞；仅共享本机适配器（按会话分槽）与工作区根目录。
+import { computed, ref, type ComputedRef, type Ref } from 'vue';
 import type { ConsoleOutput, FSItem, RunResult } from '../types';
 import type { BackendCapabilities, ExecutionBackend } from './types';
 import { NativeBackend } from './backends/native';
@@ -26,21 +29,34 @@ import { lexicalDiagnostics, mergeDiagnostics } from '../utils/pyLint';
 
 const now = () => new Date().toLocaleTimeString();
 
-export class ExecutionOrchestrator {
-  // 终端内 stdin：Pyodide 程序请求输入时置位，由 TerminalPanel 底部输入框回传
-  public stdinWaiting = ref(false);
-  public stdinPrompt = ref('');
+export type RunnerLane = 'workspace' | 'repl';
 
-  // 会话状态（阶段 3，三个运行入口共用）：任一引擎有执行在飞；有程序正在等 stdin。
-  // runActive 从本机适配器经后端转发读取（编排层不直接摸 nativePython）
+// 工作区根目录与最近一次同步的文件集由两条通道共享（App 只设置 / 同步一次）
+let sharedWorkspaceRoot: string | null = null;
+let sharedSyncedItems: FSItem[] = [];
+const laneRegistry: ExecutionOrchestrator[] = [];
+
+export class ExecutionOrchestrator {
+  // 终端内 stdin：Pyodide 程序请求输入时置位，由终端底部输入框回传
+  public stdinWaiting: Ref<boolean>;
+  public stdinPrompt: Ref<string>;
+
+  // 会话状态（每个通道独立）：本通道有执行在飞；有程序正在等 stdin。
   public isRunning = ref(false);
-  public readonly awaitingInput = computed(() => this.stdinWaiting.value || this.native.runActive);
+  public readonly awaitingInput: ComputedRef<boolean>;
   private stopRequested = false;
+  // 当前占用执行槽的后端：中断时据此决定投递 KeyboardInterrupt 还是终止 Worker
+  private activeBackendId: 'native' | 'pyodide' | 'demo' | null = null;
   // 当前引擎的能力描述符（由最近一次引擎选择结果更新；未运行过时按最保守的演示引擎）
   public capabilities: Ref<BackendCapabilities>;
 
   // 当前原生工作区根目录（由 App 在打开本地文件夹时设置），用于给本机 Python 指定 cwd
-  public workspaceRoot: string | null = null;
+  get workspaceRoot(): string | null {
+    return sharedWorkspaceRoot;
+  }
+  set workspaceRoot(value: string | null) {
+    sharedWorkspaceRoot = value;
+  }
 
   // Pyodide 运行时自报的 Python 版本（worker ready 后才有值），状态栏与 REPL 欢迎语用
   public pyodideVersion = ref('');
@@ -51,9 +67,22 @@ export class ExecutionOrchestrator {
   constructor(
     private readonly native: NativeBackend,
     private readonly pyodide: PyodideBackend,
-    private readonly demo: DemoBackend
+    private readonly demo: DemoBackend,
+    private readonly lane: RunnerLane = 'workspace',
+    stdinWaiting?: Ref<boolean>,
+    stdinPrompt?: Ref<string>
   ) {
+    this.stdinWaiting = stdinWaiting ?? ref(false);
+    this.stdinPrompt = stdinPrompt ?? ref('');
     this.capabilities = ref(demo.capabilities);
+    this.awaitingInput = computed(
+      () =>
+        this.stdinWaiting.value ||
+        (this.lane === 'repl'
+          ? this.native.replAwaitingInput
+          : this.native.runActive || this.native.termAwaitingInput)
+    );
+    laneRegistry.push(this);
   }
 
   /**
@@ -179,6 +208,7 @@ export class ExecutionOrchestrator {
       return { success: false, busy: true, durationMs: 0, failureKind: 'interrupted' };
     }
     this.stopRequested = false;
+    this.activeBackendId = null;
     this.isRunning.value = true;
     try {
       // 运行前依赖检查：代码引用的第三方包缺失时（经用户确认）先自动安装，再执行
@@ -190,6 +220,7 @@ export class ExecutionOrchestrator {
         this.reportUnavailable(onOutput, t('engineUnavailable'));
         return { success: false, durationMs: 0, failureKind: 'engineUnavailable' };
       }
+      this.activeBackendId = backend.id;
       this.capabilities.value = backend.capabilities;
       const result = await backend.runScript(code, workspaceFiles, onOutput);
 
@@ -204,6 +235,7 @@ export class ExecutionOrchestrator {
       return result;
     } finally {
       this.isRunning.value = false;
+      this.activeBackendId = null;
     }
   }
 
@@ -224,6 +256,7 @@ export class ExecutionOrchestrator {
     if (options?.echo !== false) {
       onOutput({ id: uid(), type: 'input', text: `>>> ${statement}`, timestamp: now() });
     }
+    this.activeBackendId = null;
     this.isRunning.value = true;
     try {
       const backend = await this.resolveBackend(forceDemoMode, onOutput);
@@ -231,10 +264,12 @@ export class ExecutionOrchestrator {
         this.reportUnavailable(onOutput, t('engineUnavailable'));
         return undefined;
       }
+      this.activeBackendId = backend.id;
       this.capabilities.value = backend.capabilities;
       return await backend.runStatement(statement, onOutput);
     } finally {
       this.isRunning.value = false;
+      this.activeBackendId = null;
     }
   }
 
@@ -258,6 +293,7 @@ export class ExecutionOrchestrator {
       if (ok) {
         this.capabilities.value = this.pyodide.capabilities;
         this.pyodideVersion.value = this.pyodide.pythonVersion;
+        if (sharedSyncedItems.length > 0) this.pyodide.syncFileSystem(sharedSyncedItems);
       }
       return ok;
     } finally {
@@ -265,8 +301,10 @@ export class ExecutionOrchestrator {
     }
   }
 
+  // 两条通道的 Pyodide Worker 各自持有文件系统，工作区文件变更时统一广播
   public syncFileSystem(items: FSItem[]) {
-    this.pyodide.syncFileSystem(items);
+    sharedSyncedItems = items;
+    for (const lane of laneRegistry) lane.pyodide.syncFileSystem(items);
   }
 
   // 终端底部输入框提交：优先回传给正在等待的 Pyodide 程序，否则写入本机子进程 stdin
@@ -277,6 +315,32 @@ export class ExecutionOrchestrator {
       this.pyodide.requestInput?.(line);
     } else if (line !== null) {
       this.native.requestInput?.(line);
+    }
+  }
+
+  // 终端里的 Ctrl+C：尽量模拟真实终端的 SIGINT，而不是直接重置引擎。
+  // - 本机引擎：投递 KeyboardInterrupt（REPL 会话与变量保留；正在 input() 时同时唤醒阻塞读）
+  // - Pyodide：WASM 无法注入中断，只能终止 Worker，会话变量与已装包随之重置（由 pyodideStopped 说明）
+  // 没有可用中断通道时回退为硬停止。
+  public async interrupt(): Promise<void> {
+    if (!this.isRunning.value) return;
+    const engine = this.activeBackendId;
+    this.stopRequested = true;
+    if (engine === 'pyodide') {
+      this.stdinWaiting.value = false;
+      this.stdinPrompt.value = '';
+      await this.pyodide.stop();
+      return;
+    }
+    if (engine === 'native') {
+      const nudge =
+        this.lane === 'repl'
+          ? this.native.replAwaitingInput
+          : this.native.runActive
+            ? this.native.runPromptAwaiting
+            : this.native.termAwaitingInput;
+      const sent = await this.native.interrupt(nudge);
+      if (!sent) await this.native.stop();
     }
   }
 
@@ -402,12 +466,31 @@ export class ExecutionOrchestrator {
   }
 }
 
-// 单例装配：stdin 状态由编排层持有，注入 Pyodide 后端；native 的 workspaceRoot 从编排层读
-const stdinWaiting = ref(false);
-const stdinPrompt = ref('');
-const nativeBackend = new NativeBackend();
-const pyodideBackend = new PyodideBackend(stdinWaiting, stdinPrompt);
-const demoBackend = new DemoBackend();
+// 单例装配：两条通道各自持有 stdin 状态、Pyodide Worker 与演示引擎；
+// 本机适配器共享（Rust 侧按 run / repl 分会话进程槽）。
+const wsStdinWaiting = ref(false);
+const wsStdinPrompt = ref('');
+const replStdinWaiting = ref(false);
+const replStdinPrompt = ref('');
 
-export const pythonRunner = new ExecutionOrchestrator(nativeBackend, pyodideBackend, demoBackend);
-nativeBackend.workspaceRootProvider = () => pythonRunner.workspaceRoot;
+const runNative = new NativeBackend('run');
+const replNative = new NativeBackend('repl');
+runNative.workspaceRootProvider = () => sharedWorkspaceRoot;
+replNative.workspaceRootProvider = () => sharedWorkspaceRoot;
+
+export const pythonRunner = new ExecutionOrchestrator(
+  runNative,
+  new PyodideBackend(wsStdinWaiting, wsStdinPrompt),
+  new DemoBackend(),
+  'workspace',
+  wsStdinWaiting,
+  wsStdinPrompt
+);
+export const replRunner = new ExecutionOrchestrator(
+  replNative,
+  new PyodideBackend(replStdinWaiting, replStdinPrompt),
+  new DemoBackend(),
+  'repl',
+  replStdinWaiting,
+  replStdinPrompt
+);

@@ -335,15 +335,23 @@ export const nativeApi = {
   stopPython(): Promise<void> {
     return invoke('python_stop');
   },
-  // hook：启动 REPL 时一并执行的 Python 初始化代码（matplotlib 出图钩子等）
-  replStart(cwd?: string | null, hook?: string | null): Promise<void> {
-    return invoke('python_repl_start', { cwd: cwd || null, hook: hook || null });
+  /** 只停止指定 REPL 子进程（"repl" 交互页面 / "term" 输出终端），不影响工作区脚本 */
+  stopRepl(session: 'repl' | 'term' = 'repl'): Promise<void> {
+    return invoke('python_repl_stop', { session });
   },
-  replInput(line: string): Promise<void> {
-    return invoke('python_repl_input', { line });
+  // hook：启动 REPL 时一并执行的 Python 初始化代码（matplotlib 出图钩子等）
+  replStart(cwd?: string | null, hook?: string | null, session: 'repl' | 'term' = 'repl'): Promise<void> {
+    return invoke('python_repl_start', { cwd: cwd || null, hook: hook || null, session });
+  },
+  replInput(line: string, session: 'repl' | 'term' = 'repl'): Promise<void> {
+    return invoke('python_repl_input', { line, session });
   },
   runPythonInput(line: string): Promise<void> {
     return invoke('python_run_input', { line });
+  },
+  // 向指定会话（"run" / "repl" / "term"）的 Python 子进程投递 KeyboardInterrupt；返回 false 表示需回退为停止
+  interruptPython(session: 'run' | 'repl' | 'term', nudge: boolean): Promise<boolean> {
+    return invoke('python_interrupt', { session, nudge });
   },
   pipInstall(pkg: string): Promise<void> {
     return invoke('python_pip_install', { pkg });
