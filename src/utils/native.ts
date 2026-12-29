@@ -79,12 +79,13 @@ export interface FileChunk {
   nextOffset: number;
 }
 
-// 更新下载源（清单给出）：latencyMs 为测速结果，null 表示探测不可用
+// 更新下载源（清单给出）：latencyMs 为响应延迟、speedKbps 为下载速度（KiB/s），null 表示探测不可用
 export interface UpdateSource {
   id: string;
   label: string;
   url: string;
   latencyMs: number | null;
+  speedKbps: number | null;
 }
 
 // 自更新信息（Rust check_update 的返回）

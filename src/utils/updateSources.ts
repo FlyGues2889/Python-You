@@ -8,6 +8,8 @@ export interface UpdateSourceLike {
   label: string;
   url: string;
   latencyMs?: number | null;
+  /** 探测到的下载速度（KiB/s） */
+  speedKbps?: number | null;
 }
 
 /** 是否 GitHub 官方主机（非官方源缺少校验值时不允许使用） */
@@ -23,7 +25,7 @@ export function sourceAllowed(source: UpdateSourceLike, hasSha: boolean): boolea
 
 /**
  * 计算本次下载要尝试的候选地址。
- * - auto / 未设置：全部可用源，保持传入顺序（后端已按延迟升序、不可用在后）
+ * - auto / 未设置：全部可用源，保持传入顺序（后端已按下载速度降序、不可用在后）
  * - 指定某个 id：只走该源；该源不存在或缺少校验而不可用时返回空数组
  */
 export function selectDownloadUrls(

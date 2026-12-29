@@ -305,10 +305,16 @@ const updateSourceMode = computed(() =>
 const updateSourceOptions = computed(() =>
   (updateInfo.value?.sources || []).filter((source) => sourceAllowed(source, updateHasSha.value))
 );
-const sourceOptionLabel = (source: { label: string; latencyMs: number | null }) => {
+const formatSpeed = (kbps: number) => (kbps >= 1024 ? `${(kbps / 1024).toFixed(1)} MB/s` : `${kbps} KB/s`);
+const sourceOptionLabel = (source: { label: string; latencyMs: number | null; speedKbps?: number | null }) => {
   if (!updateInfo.value?.hasUpdate) return source.label;
-  const latency = source.latencyMs === null ? t('updateSourceUnavailable') : `${source.latencyMs} ms`;
-  return `${source.label} · ${latency}`;
+  const speed = source.speedKbps ?? null;
+  const latency = source.latencyMs;
+  // 速度优先展示（排序也按速度），没读到数据时退回延迟，都没有就是不可用
+  const part = speed !== null && speed > 0
+    ? formatSpeed(speed)
+    : latency !== null ? `${latency} ms` : t('updateSourceUnavailable');
+  return `${source.label} · ${part}`;
 };
 const updateSourceSubtitle = computed(() => {
   if (updateInfo.value && !updateHasSha.value) return t('updateSourceNoHash');
@@ -830,7 +836,7 @@ const clearLocalData = () => {
                   </div>
                 </m3e-list-item>
 
-                <!-- 更新源：默认自动选延迟最低的源，也可固定某个源 -->
+                <!-- 更新源：默认自动选下载最快的源，也可固定某个源 -->
                 <m3e-list-item>
                   <span slot="leading" class="material-symbols-rounded">cloud_download</span>
                   {{ t('updateSourceLabel') }}

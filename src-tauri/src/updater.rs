@@ -29,6 +29,8 @@ const ASSET_PATTERN: &str = r"Python-You-green-(.+)-windows-x64\.exe";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// 单源测速的超时：连得上但迟迟不回的直接记为不可用
 const PROBE_TIMEOUT: Duration = Duration::from_secs(6);
+/// 测速读取的字节数：只拉前 256 KiB 算吞吐，够区分快慢，不会把整个安装包测一遍
+const PROBE_BYTES: usize = 256 * 1024;
 /// 下载中的临时文件与替换脚本都放系统临时目录
 const NEW_EXE_NAME: &str = "python-you-new.exe";
 const SCRIPT_NAME: &str = "python-you-update.bat";
@@ -41,6 +43,8 @@ pub struct DownloadSource {
     pub url: String,
     /// 探测到的响应延迟（毫秒）；None 表示不可用
     pub latency_ms: Option<u32>,
+    /// 探测到的下载速度（KiB/s）；None 表示没读到数据或读不动
+    pub speed_kbps: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,7 +57,7 @@ pub struct UpdateInfo {
     pub download_url: String,
     pub expected_sha256: Option<String>,
     pub repo_url: String,
-    /// 下载候选源：有新版时按延迟升序（不可用在后），下载按此顺序回退
+    /// 下载候选源：有新版时按下载速度降序（速度相同比延迟，不可用在后），下载按此顺序回退
     pub sources: Vec<DownloadSource>,
 }
 
@@ -184,33 +188,65 @@ fn parse_manifest(text: &str) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
-/// 稳定排序：有延迟的按升序在前，不可用的保持原顺序排在后面
-fn sort_sources_by_latency(sources: &mut [DownloadSource]) {
-    sources.sort_by_key(|s| match s.latency_ms {
-        Some(ms) => (0u8, ms),
-        None => (1u8, u32::MAX),
+/// 排序：速度快的在前，速度相同比延迟；只测得延迟的其次，不可用的保持原顺序垫底。
+/// 延迟低不等于下载快（有些源响应头秒回、传数据很慢），所以主序是吞吐不是延迟。
+fn sort_sources_by_speed(sources: &mut [DownloadSource]) {
+    sources.sort_by(|a, b| {
+        let rank = |s: &DownloadSource| match (s.speed_kbps, s.latency_ms) {
+            (Some(_), _) => 0u8,
+            (None, Some(_)) => 1u8,
+            (None, None) => 2u8,
+        };
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| match (a.speed_kbps, b.speed_kbps) {
+                (Some(sa), Some(sb)) => sb.cmp(&sa),
+                _ => std::cmp::Ordering::Equal,
+            })
+            .then_with(|| match (a.latency_ms, b.latency_ms) {
+                (Some(la), Some(lb)) => la.cmp(&lb),
+                _ => std::cmp::Ordering::Equal,
+            })
     });
 }
 
-/// 探测单个源的响应延迟：只等响应头，拿到即断开，不读响应体
-async fn probe_latency(client: &reqwest::Client, url: &str) -> Option<u32> {
+/// 探测单个源：延迟记「响应头到达」的耗时，速度记「读满 PROBE_BYTES 或读到 EOF」的吞吐。
+/// 服务器忽略 Range 时读满上限就断开，不会把整个安装包测一遍。
+async fn probe_source(client: &reqwest::Client, url: &str) -> (Option<u32>, Option<u32>) {
     let started = Instant::now();
-    let resp = client
+    let mut resp = match client
         .get(url)
         .header("User-Agent", USER_AGENT)
-        .header("Range", "bytes=0-0")
+        .header("Range", format!("bytes=0-{}", PROBE_BYTES - 1))
         .send()
         .await
-        .ok()?;
-    let ok = resp.status().is_success();
-    drop(resp);
-    if !ok {
-        return None;
+    {
+        Ok(r) => r,
+        Err(_) => return (None, None),
+    };
+    if !resp.status().is_success() {
+        return (None, None);
     }
-    Some(started.elapsed().as_millis().min(u32::MAX as u128) as u32)
+    let latency = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
+    let mut bytes = 0usize;
+    while bytes < PROBE_BYTES {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => bytes += chunk.len(),
+            Ok(None) => break,
+            // 响应头到了但数据读到一半失败/超时：结束读取，按已读字节数折算速度
+            Err(_) => break,
+        }
+    }
+    drop(resp);
+    if bytes == 0 {
+        return (Some(latency), None);
+    }
+    let elapsed_secs = started.elapsed().as_secs_f64().max(0.001);
+    let kbps = ((bytes as f64 / 1024.0) / elapsed_secs) as u32;
+    (Some(latency), Some(kbps.max(1)))
 }
 
-/// 并发探测所有下载源，按延迟重排
+/// 并发探测所有下载源，按下载速度重排
 async fn probe_sources(sources: &mut [DownloadSource]) {
     let client = match reqwest::Client::builder().timeout(PROBE_TIMEOUT).build() {
         Ok(c) => c,
@@ -223,12 +259,14 @@ async fn probe_sources(sources: &mut [DownloadSource]) {
     for source in sources.iter() {
         let client = client.clone();
         let url = source.url.clone();
-        handles.push(tauri::async_runtime::spawn(async move { probe_latency(&client, &url).await }));
+        handles.push(tauri::async_runtime::spawn(async move { probe_source(&client, &url).await }));
     }
     for (index, handle) in handles.into_iter().enumerate() {
-        sources[index].latency_ms = handle.await.ok().flatten();
+        let (latency_ms, speed_kbps) = handle.await.ok().unwrap_or((None, None));
+        sources[index].latency_ms = latency_ms;
+        sources[index].speed_kbps = speed_kbps;
     }
-    sort_sources_by_latency(sources);
+    sort_sources_by_speed(sources);
 }
 
 /// 从站点清单构造更新信息；失败返回 Err，由调用方回落 GitHub API
@@ -250,7 +288,7 @@ async fn check_update_from_manifest(client: &reqwest::Client) -> Result<UpdateIn
     let mut sources: Vec<DownloadSource> = manifest
         .sources
         .into_iter()
-        .map(|s| DownloadSource { id: s.id, label: s.label, url: s.url, latency_ms: None })
+        .map(|s| DownloadSource { id: s.id, label: s.label, url: s.url, latency_ms: None, speed_kbps: None })
         .collect();
     let has_update = manifest.version != CURRENT_VERSION && published > build_time;
     // 没有新版就不会下载：跳过测速，避免每次启动都多发请求
@@ -349,6 +387,7 @@ async fn check_update_from_api(client: &reqwest::Client) -> Result<UpdateInfo, S
             label: "GitHub Releases".to_string(),
             url: download_url,
             latency_ms: None,
+            speed_kbps: None,
         }],
     })
 }
@@ -563,17 +602,42 @@ mod tests {
         assert!(parse_manifest("not json").is_err());
     }
 
-    fn source(id: &str, latency_ms: Option<u32>) -> DownloadSource {
-        DownloadSource { id: id.to_string(), label: id.to_string(), url: format!("https://example.com/{id}"), latency_ms }
+    fn source(id: &str, latency_ms: Option<u32>, speed_kbps: Option<u32>) -> DownloadSource {
+        DownloadSource {
+            id: id.to_string(),
+            label: id.to_string(),
+            url: format!("https://example.com/{id}"),
+            latency_ms,
+            speed_kbps,
+        }
     }
 
     #[test]
-    fn sorts_by_latency_with_unavailable_last() {
-        let mut list = vec![source("a", None), source("b", Some(120)), source("c", None), source("d", Some(40))];
-        sort_sources_by_latency(&mut list);
+    fn sorts_by_speed_then_latency_with_unavailable_last() {
+        // d 最快排第一；b、c 速度相同比延迟，c 延迟更低排前；a 只测得延迟；e、f 不可用保持原顺序垫底
+        let mut list = vec![
+            source("a", Some(20), None),
+            source("b", Some(120), Some(900)),
+            source("c", Some(80), Some(900)),
+            source("d", Some(300), Some(5000)),
+            source("e", None, None),
+            source("f", None, None),
+        ];
+        sort_sources_by_speed(&mut list);
         let order: Vec<&str> = list.iter().map(|s| s.id.as_str()).collect();
-        // 不可用的两项保持原相对顺序
-        assert_eq!(order, vec!["d", "b", "a", "c"]);
+        assert_eq!(order, vec!["d", "c", "b", "a", "e", "f"]);
+    }
+
+    #[test]
+    fn speed_beats_low_latency() {
+        // 延迟低的并不排在前面：只要速度测得出来，就按速度排
+        let mut list = vec![
+            source("low-latency", Some(30), Some(100)),
+            source("fast", Some(800), Some(3000)),
+        ];
+        sort_sources_by_speed(&mut list);
+        let order: Vec<&str> = list.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(order, vec!["fast", "low-latency"]);
     }
 
     #[test]
