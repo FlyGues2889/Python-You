@@ -1,45 +1,45 @@
 {
   "schema": 1,
-  "version": "0.10.19",
-  "tag": "v0.10.19",
-  "publishedAt": "2026-12-29T04:40:01Z",
+  "version": "0.10.20",
+  "tag": "v0.10.20",
+  "publishedAt": "2026-12-29T15:09:46Z",
   "repoUrl": "https://github.com/FlyGues2889/Python-You",
-  "notes": "## v0.10.19 - 2026-12-29\n\n### 优化与修补\n\n- 编辑器输入更跟手：语法树按文档复用（同一文档的连续键入只做增量映射，不整篇重解析），高亮层宽度不再每次击键全量测量。\n- 终端输出加了上限保护：单次运行输出超过 4000 行时只保留最近内容，早期输出折叠成一行提示，长时间跑程序不再越积越卡。\n- 字体资源改用压缩格式：等宽字体与中文字体体积约为原来的五分之一，安装包更小，显示效果不变。\n- 站点构建链修复并通过资源校验；类型检查统一走 vue-tsc；删除了过期的类型定义。\n",
+  "notes": "## v0.10.20 - 2026-12-29\n\n### 优化与修补\n\n- 更新源改按**真实下载速度**排序：此前只测响应头到达时间（延迟），延迟低但传数据慢的源会被排在最前；现在每个源并发探测前 256 KiB 的吞吐，按速度降序排列，速度相同再比延迟，只测得到延迟或不可用的源排在最后。\n- 设置页更新源选项显示实测下载速度（如 `1.2 MB/s`），不再只显示延迟。\n",
   "asset": {
-    "name": "Python-You-green-0.10.19-windows-x64.exe",
-    "size": 77620224,
-    "sha256": "98b0744ea85d3b59790d6b802b864e33e5ada4af44e814586c84f8a8bb544525"
+    "name": "Python-You-green-0.10.20-windows-x64.exe",
+    "size": 77622272,
+    "sha256": "0cd7acadf7cf93b6ddc120b3bfb0ad777dc4560dfa32c99aff6bc501ce72a618"
   },
   "sources": [
     {
       "id": "github",
       "label": "GitHub Releases",
-      "url": "https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
+      "url": "https://github.com/FlyGues2889/Python-You/releases/download/v0.10.20/Python-You-green-0.10.20-windows-x64.exe"
     },
     {
       "id": "gh-proxy",
       "label": "gh-proxy（公共）",
-      "url": "https://gh-proxy.com/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
+      "url": "https://gh-proxy.com/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.20/Python-You-green-0.10.20-windows-x64.exe"
     },
     {
       "id": "gh-proxy-org",
       "label": "gh-proxy.org（公共）",
-      "url": "https://gh-proxy.org/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
+      "url": "https://gh-proxy.org/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.20/Python-You-green-0.10.20-windows-x64.exe"
     },
     {
       "id": "gh-proxy-cc",
       "label": "gh-proxy.cc（公共）",
-      "url": "https://www.gh-proxy.cc/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
+      "url": "https://www.gh-proxy.cc/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.20/Python-You-green-0.10.20-windows-x64.exe"
     },
     {
       "id": "ghproxy-net",
       "label": "ghproxy.net（公共）",
-      "url": "https://ghproxy.net/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
+      "url": "https://ghproxy.net/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.20/Python-You-green-0.10.20-windows-x64.exe"
     },
     {
       "id": "ghfast",
       "label": "ghfast.top（公共）",
-      "url": "https://ghfast.top/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
+      "url": "https://ghfast.top/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.20/Python-You-green-0.10.20-windows-x64.exe"
     }
   ]
 }
