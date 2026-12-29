@@ -4,7 +4,7 @@ import { ref, reactive, onMounted, onBeforeUnmount, watch, computed, nextTick, p
 import { storeToRefs } from 'pinia';
 import { useConfigStore } from './stores/config';
 import { useUiStore } from './stores/ui';
-import { useWorkspaceStore } from './stores/workspace';
+import { useWorkspaceStore, createCappedOutputPusher, MAX_CONSOLE_OUTPUTS } from './stores/workspace';
 import { useEditorStore, setEditorPluginRescanHook, setEditorDidSaveHook } from './stores/editor';
 import { FSItem, ConsoleOutput, EditorTab } from './types';
 import type { PaletteCommand } from './types/palette';
@@ -92,6 +92,7 @@ const { showToast, focusTerminal } = uiStore;
 // 工作区文件树 / 根路径 / 控制台输出见 src/stores/workspace.ts
 const workspaceStore = useWorkspaceStore();
 const { workspaceItems, workspaceRootPath, consoleOutputs } = storeToRefs(workspaceStore);
+const { appendConsoleOutput, clearConsoleOutputs } = workspaceStore;
 
 // Component refs
 const editorInstances = reactive<Record<string, any>>({});
@@ -710,6 +711,10 @@ watch(activeGroupId, (id) => {
 });
 // REPL 交互终端会话记录：提升到 App 级，切换页面时保留；内存态，应用重启自动清空
 const replLogs = ref<ConsoleOutput[]>([]);
+// REPL 输出同样受上限约束（与输出终端共用同一上限语义）
+const replCapper = createCappedOutputPusher(MAX_CONSOLE_OUTPUTS);
+const pushReplLog = (out: ConsoleOutput) => { replCapper.push(replLogs.value, out); };
+const clearReplLogs = () => { replCapper.reset(); replLogs.value = []; };
 // REPL 通道独立于工作区运行：侧栏据此显示小型运行徽标
 const replRunning = computed(() => replRunner.isRunning.value);
 
@@ -956,7 +961,7 @@ setPluginHostBridge({
         workspaceItems.value,
         (out) => {
           outputs.push({ type: out.type, text: out.text });
-          consoleOutputs.value.push(out);
+          appendConsoleOutput(out);
         },
         !!config.value.demoMode,
       );
@@ -1662,7 +1667,7 @@ const handleRunFile = async (item: FSItem) => {
   openFileInTab(item);
   activeNavTab.value = 'explorer';
 
-  consoleOutputs.value.push({
+  appendConsoleOutput({
     id: uid(),
     type: 'system',
     text: tf('infoExtractingFile', { name: item.name }),
@@ -1670,7 +1675,7 @@ const handleRunFile = async (item: FSItem) => {
   });
 
   const runResult = await pythonRunner.runCode(item.content || '', workspaceItems.value, (out) => {
-    consoleOutputs.value.push(out);
+    appendConsoleOutput(out);
   }, config.value.demoMode);
   if (runResult.busy) showToast(t('toastRunnerBusy'));
 };
@@ -1835,7 +1840,7 @@ const learning = useLearningSession({
   runCode: (code, files, onOut, demo) => pythonRunner.runCode(code, files, onOut, demo),
   getWorkspaceItems: () => workspaceItems.value,
   getDemoMode: () => !!config.value.demoMode,
-  pushConsole: (out) => { consoleOutputs.value.push(out); },
+  pushConsole: (out) => { appendConsoleOutput(out); },
   showToast,
   setActiveNavTab: (v: string) => { activeNavTab.value = v; },
   openQuizExternally: (topicId) => { tutorialViewRef.value?.openQuizExternally(topicId); },
@@ -2097,7 +2102,7 @@ const editorCtx = reactive({
     contentChange: handleContentChange,
     saveTab: handleSaveTab,
     cursorChange: onEditorCursorChange,
-    addConsoleOutput: (output: ConsoleOutput) => consoleOutputs.value.push(output),
+    addConsoleOutput: (output: ConsoleOutput) => appendConsoleOutput(output),
     contextmenuEditor: (event: MouseEvent) => openContextMenu(event, 'editor'),
     contextmenuTab: openTabContextMenu,
     contextmenuTabBar: openTabBarContextMenu,
@@ -2465,8 +2470,8 @@ onBeforeUnmount(() => {
                   <div class="terminal-pane" :class="{ 'is-focused': focusedArea === 'terminal' }"
                     @pointerdown.capture="focusTerminal" @focusin="focusTerminal">
                     <TerminalPanel :outputs="consoleOutputs" :code-theme="resolvedCodeTheme"
-                      :demo-mode="!!config.demoMode" @clear="consoleOutputs = []"
-                      @add-console-output="out => consoleOutputs.push(out)"
+                      :demo-mode="!!config.demoMode" @clear="clearConsoleOutputs"
+                      @add-console-output="appendConsoleOutput"
                       @contextmenu-terminal="e => openContextMenu(e, 'terminal', null, 'run')" />
                     <div class="terminal-focus-ring" aria-hidden="true"></div>
                   </div>
@@ -2502,12 +2507,12 @@ onBeforeUnmount(() => {
 
           <!-- Interactive Python REPL Console View -->
           <REPLConsole v-else-if="activeNavTab === 'console'" :config="config" :logs="replLogs"
-            :code-theme="resolvedCodeTheme" @add-log="out => replLogs.push(out)" @clear-logs="replLogs = []"
+            :code-theme="resolvedCodeTheme" @add-log="pushReplLog" @clear-logs="clearReplLogs"
             @contextmenu-terminal="e => openContextMenu(e, 'terminal', null, 'repl')" />
 
           <!-- Package Manager View -->
           <PackageManager v-else-if="activeNavTab === 'packages'" :workspace-files="workspaceItems"
-            @add-console-output="out => consoleOutputs.push(out)" @show-toast="showToast" />
+            @add-console-output="appendConsoleOutput" @show-toast="showToast" />
 
           <!-- Settings View -->
           <SettingsView v-else-if="activeNavTab === 'settings'" :config="config" :update-dialog-trigger="updateDialogTrigger"

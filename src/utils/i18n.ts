@@ -543,6 +543,7 @@ const zh = {
     pyodideInputTooMany: '输入次数超过上限，已自动中止执行。',
     pyodideReplInputUnsupported: '[INFO] WASM 引擎的交互终端暂不支持 input()，请把代码放入编辑器运行。',
     runnerBusy: '[INFO] 已有程序在运行，请先停止当前运行再试。',
+    outputTruncated: '[系统] 输出过长，已省略最早 {count} 行',
     demoModeRunning: '[演示模式] 正在以演示引擎执行（非真实 Python 运行）...',
     demoExecuted: '[演示模式] 演示引擎执行结束（非真实 Python 运行，结果仅供演示）。',
     demoUnsupportedWarning: '[演示模式] 警告：代码中有 {count} 处语句无法由演示引擎执行（第 {lines} 行），这些语句运行结果不完整。',

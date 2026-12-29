@@ -182,7 +182,7 @@ const provisionalBlocks = computed<LineBlocks | null>(() => {
       lines[i] = plain[i];
     }
   }
-  return reused > 0 ? { lines, maxWidth: plainBlocks.value.maxWidth } : null;
+  return reused > 0 ? { lines, maxWidth: last.blocks.maxWidth } : null;
 });
 const renderedBlocks = computed<LineBlocks>(() => activeBlocks.value || provisionalBlocks.value || plainBlocks.value);
 
@@ -832,7 +832,7 @@ const handleKeyDown = (e: KeyboardEvent) => {
   const val = el.value;
 
   // 轻量自动补空格：运算符两侧、逗号/冒号后（字符串内不处理）
-  if (!e.shiftKey && AUTO_SPACE_KEYS.has(e.key) && start === end && !isInsideStringAt(val, start, tabSize())) {
+  if (!e.shiftKey && AUTO_SPACE_KEYS.has(e.key) && start === end && !isInsideStringAt(val, start, tabSize(), activeTab.value.id)) {
     if (maybeAutoSpace(e, val, start)) return;
   }
 
@@ -861,7 +861,7 @@ const handleKeyDown = (e: KeyboardEvent) => {
     e.preventDefault();
     // 查询用「换行尚未插入」的文档：换行已存在时末尾空行会被语法树判为块外
     const docForIndent = start === end ? val : val.substring(0, start) + val.substring(end);
-    const indent = ' '.repeat(indentForNewLine(docForIndent, start, tabSize()));
+    const indent = ' '.repeat(indentForNewLine(docForIndent, start, tabSize(), activeTab.value.id));
     const newContent = val.substring(0, start) + '\n' + indent + val.substring(end);
     applyContentEdit(activeTab.value.id, newContent, start + 1 + indent.length);
     return;
@@ -1099,7 +1099,7 @@ const openCompletions = (force = false) => {
     return;
   }
   // 字符串字面量内部不自动唤起补全（如 "123" 的引号之间）
-  if (!force && isInsideStringAt(el.value, caret, tabSize())) {
+  if (!force && isInsideStringAt(el.value, caret, tabSize(), activeTab.value.id)) {
     closeCompletions();
     return;
   }

@@ -89,10 +89,12 @@ function measure(content: string): number {
   return max;
 }
 
-/** 两阶段渲染的第一相：纯文本（只有转义，没有语法分析） */
+/** 两阶段渲染的第一相：纯文本（只有转义，没有语法分析）。
+ *  maxWidth 不在这里算：大文件每次击键都要重建，全量扫描最宽行会拖慢输入回显；
+ *  横向宽度由已提交的高亮块提供（第二相 measure），过渡期间沿用上一版高亮块的宽度。 */
 export function buildPlainBlocks(content: string): LineBlocks {
   const raw = content.split('\n');
-  return { lines: raw.map(escapeHtml), maxWidth: measure(content) };
+  return { lines: raw.map(escapeHtml), maxWidth: 0 };
 }
 
 /** 第二相：整篇高亮一次，再切成行块。language 未注册时退回 highlightAuto */

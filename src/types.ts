@@ -57,21 +57,7 @@ export interface RunResult {
   busy?: boolean;
 }
 
-/** 后端能力描述符（阶段 3）：UI 问能力而不是读两个 ref 猜 */
-export interface BackendCapabilities {
-  /** 输出随执行流式送达（demo 引擎攒到结束才一次输出） */
-  streaming: boolean;
-  /** 能返回 matplotlib 图片输出 */
-  images: boolean;
-  /** 脚本运行时可请求 stdin（input() 交互） */
-  stdin: boolean;
-  /** REPL 会话可输入 */
-  replStdin: boolean;
-  /** 可中断当前执行 */
-  interrupt: boolean;
-  /** REPL 会回显表达式值 */
-  valueEcho: boolean;
-}
+/** 后端能力契约见 src/engine/types.ts 的 BackendCapabilities；这里不再保留副本 */
 
 export interface AppConfig {
   themeMode: 'light' | 'dark' | 'system';

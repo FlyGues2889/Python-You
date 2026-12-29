@@ -13,22 +13,82 @@ import { EditorState } from '@codemirror/state';
 import { IndentContext, getIndentation, indentRange, indentUnit, syntaxTree } from '@codemirror/language';
 import { pythonLanguage } from '@codemirror/lang-python';
 
-/** 同一份文档只建一次解析状态：一次按键里可能查多个位置，重复建会重复解析 */
-let cache: { doc: string; tabSize: number; state: EditorState } | null = null;
+/** 同一份文档只建一次解析状态：一次按键里可能查多个位置，重复建会重复解析。
+ *  键入的纯插入编辑（无删除/替换）复用旧状态并做坐标映射，避免每次击键整篇重新解析。
+ *  edits 记录自解析文档以来的每次纯插入（坐标按各自插入时的文档计），可能连续多步。 */
+let cache: {
+  doc: string;
+  tabSize: number;
+  docId?: string;
+  state: EditorState;
+  edits: { at: number; len: number }[];
+} | null = null;
 
-const stateFor = (doc: string, tabSize: number): EditorState => {
+/** newDoc 是否只是 oldDoc 的纯插入：首尾公共部分之外即插入段；含删除或替换时返回 null */
+const insertionEdit = (oldDoc: string, newDoc: string): { at: number; len: number } | null => {
+  const oldLen = oldDoc.length;
+  const len = newDoc.length - oldLen;
+  if (len < 0) return null;
+  const preMax = Math.min(oldLen, newDoc.length);
+  let pre = 0;
+  while (pre < preMax && oldDoc.charCodeAt(pre) === newDoc.charCodeAt(pre)) pre += 1;
+  let suf = 0;
+  while (suf < preMax - pre && oldDoc.charCodeAt(oldLen - 1 - suf) === newDoc.charCodeAt(newDoc.length - 1 - suf)) suf += 1;
+  if (pre + suf < oldLen) return null;
+  return { at: pre, len };
+};
+
+const stateFor = (doc: string, tabSize: number, docId?: string): EditorState => {
   if (cache && cache.doc === doc && cache.tabSize === tabSize) return cache.state;
+  // 只对「同一份文档」做插入复用：跨标签/跨文件时 docId 不同，宁可重建也不能串用语法树
+  if (cache && docId !== undefined && cache.docId === docId && cache.tabSize === tabSize) {
+    const ins = insertionEdit(cache.doc, doc);
+    if (ins) {
+      cache = { doc, tabSize, docId, state: cache.state, edits: [...cache.edits, ins] };
+      return cache.state;
+    }
+  }
   const state = EditorState.create({
     doc,
     extensions: [pythonLanguage, indentUnit.of(' '.repeat(tabSize))],
   });
-  cache = { doc, tabSize, state };
+  cache = { doc, tabSize, docId, state, edits: [] };
   return state;
 };
 
+/** 整篇重排/区间扫描需要新文档自己的语法树，强制重建，不落插入映射 */
+const exactStateFor = (doc: string, tabSize: number): EditorState => {
+  if (cache && cache.doc === doc && cache.tabSize === tabSize && cache.edits.length === 0) return cache.state;
+  const state = EditorState.create({
+    doc,
+    extensions: [pythonLanguage, indentUnit.of(' '.repeat(tabSize))],
+  });
+  cache = { doc, tabSize, state, edits: [] };
+  return state;
+};
+
+/** 把新文档坐标映射回解析时的文档：逐条插入自后向前还原；落在插入段内取插入起点 */
+const mapToCachedPos = (p: number): number => {
+  if (!cache || cache.edits.length === 0) return p;
+  let q = p;
+  for (let i = cache.edits.length - 1; i >= 0; i -= 1) {
+    const { at, len } = cache.edits[i];
+    if (q < at) continue;
+    if (q >= at + len) {
+      q -= len;
+      continue;
+    }
+    q = at;
+  }
+  return q;
+};
+
 /** pos 处应有的缩进列数（0 基）；null 表示该行不参与缩进（多行字符串内部） */
-const indentColumnAt = (doc: string, pos: number, tabSize: number): number | null =>
-  getIndentation(new IndentContext(stateFor(doc, tabSize)), Math.max(0, Math.min(pos, doc.length)));
+const indentColumnAt = (doc: string, pos: number, tabSize: number, docId?: string): number | null =>
+  getIndentation(
+    new IndentContext(stateFor(doc, tabSize, docId)),
+    mapToCachedPos(Math.max(0, Math.min(pos, doc.length)))
+  );
 
 /**
  * 光标是否处于字符串字面量内（自动补空格与补全据此避让）。
@@ -38,12 +98,16 @@ const indentColumnAt = (doc: string, pos: number, tabSize: number): number | nul
  * 已知边界：光标正好停在文档末尾的**已闭合**字符串之后时，会当作字符串内，
  * 直到光标离开文档末尾为止。
  */
-export const isInsideStringAt = (doc: string, pos: number, tabSize: number): boolean => {
+export const isInsideStringAt = (doc: string, pos: number, tabSize: number, docId?: string): boolean => {
   if (pos <= 0) return false;
-  const tree = syntaxTree(stateFor(doc, tabSize));
-  const start = tree.resolveInner(Math.min(pos, doc.length) - 1, 1);
+  const p = Math.min(pos, doc.length);
+  const tree = syntaxTree(stateFor(doc, tabSize, docId));
+  const mapped = mapToCachedPos(p);
+  // 无插入映射时按原始 pos 比较（可越过文档末尾，落在字符串外）；有映射时树是旧文档的，按映射坐标比较
+  const bound = cache && cache.edits.length > 0 ? mapped : pos;
+  const start = tree.resolveInner(Math.max(0, mapped - 1), 1);
   for (let node: typeof start | null = start; node; node = node.parent) {
-    if (node.name === 'String' || node.name === 'FormatString') return node.to >= pos;
+    if (node.name === 'String' || node.name === 'FormatString') return node.to >= bound;
   }
   return false;
 };
@@ -54,8 +118,8 @@ export const isInsideStringAt = (doc: string, pos: number, tabSize: number): boo
  * 「块尾空行不算块内」的规则而返回上一级（CM 自己用 simulateBreak 模拟断行，同理）。
  * 查不到缩进（正处于多行字符串内部）时沿用本行缩进。
  */
-export const indentForNewLine = (doc: string, pos: number, tabSize: number): number => {
-  const column = indentColumnAt(doc, pos, tabSize);
+export const indentForNewLine = (doc: string, pos: number, tabSize: number, docId?: string): number => {
+  const column = indentColumnAt(doc, pos, tabSize, docId);
   if (column !== null) return column;
   const line = doc.slice(doc.lastIndexOf('\n', pos - 1) + 1, pos);
   return /^ */.exec(line)?.[0].length ?? 0;
@@ -67,7 +131,7 @@ export const indentForNewLine = (doc: string, pos: number, tabSize: number): num
  */
 export const stringAndCommentRanges = (doc: string, tabSize: number): { from: number; to: number }[] => {
   const ranges: { from: number; to: number }[] = [];
-  syntaxTree(stateFor(doc, tabSize)).iterate({
+  syntaxTree(exactStateFor(doc, tabSize)).iterate({
     enter: (node) => {
       if (node.name === 'String' || node.name === 'FormatString' || node.name === 'Comment') {
         ranges.push({ from: node.from, to: node.to });
@@ -85,7 +149,7 @@ export const reindentText = (doc: string, tabSize: number): string => {
   // 否则在 Windows 上格式化一次就把整个文件的行尾改写掉
   const crlf = doc.includes('\r\n') && !doc.replace(/\r\n/g, '').includes('\n');
   const source = crlf ? doc.replace(/\r\n/g, '\n') : doc;
-  const state = stateFor(source, tabSize);
+  const state = exactStateFor(source, tabSize);
   const edits: { from: number; to: number; insert: string }[] = [];
   indentRange(state, 0, state.doc.length).iterChanges((fromA, toA, _fromB, _toB, inserted) => {
     edits.push({ from: fromA, to: toA, insert: inserted.toString() });
