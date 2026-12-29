@@ -50,6 +50,13 @@ const fail = (message) => {
   process.exit(1);
 };
 
+// 发布说明首行只给更新器校验用（`sha256: ...` 或 `<!-- sha256: ... -->`），清单与展示层都不需要
+const stripShaHeader = (text) => {
+  const lines = text.split('\n');
+  if (/^\s*(?:<!--\s*)?sha256:/i.test(lines[0] || '')) lines.shift();
+  return lines.join('\n').trimStart();
+};
+
 let manifest;
 
 if (fromApiTag) {
@@ -71,7 +78,7 @@ if (fromApiTag) {
     tag,
     publishedAt: release.published_at,
     repoUrl: `https://github.com/${repo}`,
-    notes: body,
+    notes: stripShaHeader(body),
     asset: { name: asset.name, size: asset.size, sha256: shaMatch[1].toLowerCase() },
     sources: buildSources(asset.browser_download_url),
   };
@@ -85,8 +92,8 @@ if (fromApiTag) {
   const size = statSync(exePath).size;
   const notesPath = resolve(rootDir, 'release-notes.md');
   if (!existsSync(notesPath)) fail('release-notes.md not found (run .github/release-notes/build.mjs first)');
-  const notes = readFileSync(notesPath, 'utf8').replace(/\r\n/g, '\n');
-  const firstLine = notes.split('\n')[0] || '';
+  const rawNotes = readFileSync(notesPath, 'utf8').replace(/\r\n/g, '\n');
+  const firstLine = rawNotes.split('\n')[0] || '';
   const shaMatch = firstLine.match(/sha256:\s*([0-9a-f]{64})/i);
   if (!shaMatch) fail('release-notes.md first line has no sha256');
   if (shaMatch[1].toLowerCase() !== sha256) {
@@ -112,7 +119,7 @@ if (fromApiTag) {
     tag,
     publishedAt: new Date(published).toISOString().replace(/\.\d{3}Z$/, 'Z'),
     repoUrl: `https://github.com/${repo}`,
-    notes,
+    notes: stripShaHeader(rawNotes),
     asset: { name, size, sha256 },
     sources: buildSources(githubUrl),
   };

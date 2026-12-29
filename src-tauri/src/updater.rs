@@ -505,6 +505,9 @@ mod tests {
         );
         // 大写也认，统一转小写
         assert!(extract_sha256("SHA256: ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789").is_some());
+        // 发布页隐藏形式：首行是 HTML 注释，正则仍能提取
+        let hidden = "<!-- sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef -->";
+        assert_eq!(extract_sha256(hidden).as_deref(), Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
         // 没有哈希时返回 None（调用方跳过校验）
         assert!(extract_sha256("本版修复若干问题").is_none());
     }

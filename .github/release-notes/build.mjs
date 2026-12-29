@@ -31,7 +31,8 @@ if (!section) {
 
 const intro = readFileSync('.github/release-notes/intro.md', 'utf8').replace(/\r\n/g, '\n');
 let body = intro.replace('{{SECTION}}', section);
-if (sha) body = `sha256: ${sha}\n\n${body}`;
+// 首行用 HTML 注释携带校验值：GitHub 渲染时不显示，updater 仍从首行正则提取
+if (sha) body = `<!-- sha256: ${sha} -->\n\n${body}`;
 
 writeFileSync('release-notes.md', body, 'utf8');
 console.log(`body=${body.length} section=${section.length} sha=${sha ? sha.slice(0, 12) : 'none'}`);

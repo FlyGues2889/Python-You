@@ -331,10 +331,10 @@ const openUpdateRepo = async () => {
   }
 };
 
-// 发布说明首行是 `sha256: <哈希>`，那是给更新器校验用的，不给用户看
+// 发布说明首行携带 `sha256: <哈希>`（可能是 HTML 注释形式），只给更新器校验用，不给用户看
 const updateNotesText = computed(() => {
   const lines = (updateInfo.value?.notes || '').split('\n');
-  if (/^\s*sha256:/i.test(lines[0] || '')) lines.shift();
+  if (/^\s*(?:<!--\s*)?sha256:/i.test(lines[0] || '')) lines.shift();
   return lines.join('\n').trim();
 });
 
