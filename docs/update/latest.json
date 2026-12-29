@@ -1,45 +1,45 @@
 {
   "schema": 1,
-  "version": "0.10.18",
-  "tag": "v0.10.18",
-  "publishedAt": "2026-12-29T03:31:19Z",
+  "version": "0.10.19",
+  "tag": "v0.10.19",
+  "publishedAt": "2026-12-29T04:40:01Z",
   "repoUrl": "https://github.com/FlyGues2889/Python-You",
-  "notes": "## v0.10.18 - 2026-12-29\n\n### 新变化\n\n- **图表可全窗口查看**：输出中的图表可放大到整个窗口查看，滚轮缩放、拖动平移、双击在适应窗口与实际大小间切换，触屏可双指缩放；顶部保留可拖动的标题栏，按 Esc 或点击遮罩即可退出。\n- **交互终端独立运行**：交互终端不再被正在运行的脚本或输出终端打断，脚本运行时仍可在交互终端里继续操作；运行期间导航栏「交互终端」旁会显示小圆点。\n- **程序等待输入可在终端直接回复**：程序停在输入提示时，终端输入行直接交给正在运行的程序，提示语接在输入位置之前。\n\n### 优化与修补\n\n- 弹窗与命令面板不再遮挡右上角窗口按钮，最小化、最大化与关闭始终可用。\n- 弹窗改为应用内统一实现，修正部分弹窗标题与操作按钮排版错乱。\n- 中断更即时：正在执行的循环或等待会被立即打断，交互终端中的变量与状态得以保留。\n- 输出终端与交互终端统一输入与展示规则，多行输入、历史记录与提示符行为一致。\n- 命令面板改为点击空白处关闭，键盘焦点限制在面板内。\n",
+  "notes": "## v0.10.19 - 2026-12-29\n\n### 优化与修补\n\n- 编辑器输入更跟手：语法树按文档复用（同一文档的连续键入只做增量映射，不整篇重解析），高亮层宽度不再每次击键全量测量。\n- 终端输出加了上限保护：单次运行输出超过 4000 行时只保留最近内容，早期输出折叠成一行提示，长时间跑程序不再越积越卡。\n- 字体资源改用压缩格式：等宽字体与中文字体体积约为原来的五分之一，安装包更小，显示效果不变。\n- 站点构建链修复并通过资源校验；类型检查统一走 vue-tsc；删除了过期的类型定义。\n",
   "asset": {
-    "name": "Python-You-green-0.10.18-windows-x64.exe",
-    "size": 84931584,
-    "sha256": "aa93363dc7ada6ccc2e98560473b4885a8305a787a0c74918144e7fb11a25a06"
+    "name": "Python-You-green-0.10.19-windows-x64.exe",
+    "size": 77620224,
+    "sha256": "deab767b5ea1984fd6ce5937aaf8924877954fb53fe9650a008783e1c4fb9494"
   },
   "sources": [
     {
       "id": "github",
       "label": "GitHub Releases",
-      "url": "https://github.com/FlyGues2889/Python-You/releases/download/v0.10.18/Python-You-green-0.10.18-windows-x64.exe"
+      "url": "https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
     },
     {
       "id": "gh-proxy",
       "label": "gh-proxy（公共）",
-      "url": "https://gh-proxy.com/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.18/Python-You-green-0.10.18-windows-x64.exe"
+      "url": "https://gh-proxy.com/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
     },
     {
       "id": "gh-proxy-org",
       "label": "gh-proxy.org（公共）",
-      "url": "https://gh-proxy.org/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.18/Python-You-green-0.10.18-windows-x64.exe"
+      "url": "https://gh-proxy.org/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
     },
     {
       "id": "gh-proxy-cc",
       "label": "gh-proxy.cc（公共）",
-      "url": "https://www.gh-proxy.cc/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.18/Python-You-green-0.10.18-windows-x64.exe"
+      "url": "https://www.gh-proxy.cc/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
     },
     {
       "id": "ghproxy-net",
       "label": "ghproxy.net（公共）",
-      "url": "https://ghproxy.net/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.18/Python-You-green-0.10.18-windows-x64.exe"
+      "url": "https://ghproxy.net/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
     },
     {
       "id": "ghfast",
       "label": "ghfast.top（公共）",
-      "url": "https://ghfast.top/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.18/Python-You-green-0.10.18-windows-x64.exe"
+      "url": "https://ghfast.top/https://github.com/FlyGues2889/Python-You/releases/download/v0.10.19/Python-You-green-0.10.19-windows-x64.exe"
     }
   ]
 }
